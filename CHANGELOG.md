@@ -9,6 +9,10 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ## Unreleased
 
+### Added
+
+- **The DX cluster shows who spotted each station, the mode and the time** (issue #11). In a wide tile (popped out, or the side column dragged wider) they're columns of their own; in the side column, **Details** adds a small second line under each spot with them and the comment. The mode is QSOXchange's best guess: one the comment names, FT8 or FT4 on their frequencies, else the band plan.
+
 ### Fixed
 
 - **Keyer changes are saved by the Settings window's Save.** Since 26.12.30 the Keyer tab had a Save keyer button of its own, below F12, and the window's Save didn't keep the keyer, so changes saved that way were lost (issue #12). Now Save keeps them with the rest, and Cancel drops them.

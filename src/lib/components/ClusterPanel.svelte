@@ -5,6 +5,7 @@
   import { isMyCall } from "$lib/contestinfo";
   import { api, errorText, hhmm, type ClusterStatus, type QsoRow, type Spot } from "$lib/api";
   import { logIndex } from "$lib/logindex";
+  import { spotMode } from "$lib/bandplan";
 
   let {
     spots,
@@ -43,6 +44,35 @@
   const MAX_SHOWN = 100;
   const FILTER_KEY = "qsoxchange.cluster.filter";
   const MINUTES_KEY = "qsoxchange.cluster.minutes";
+  const DETAILS_KEY = "qsoxchange.cluster.details";
+
+  /** The tile's width: wide enough (popped out, or the column dragged wider), each spot's mode, time and spotter get
+   * columns of their own. */
+  let width = $state(0);
+  const WIDE = 520;
+  let wide = $derived(width >= WIDE);
+  /** Details: a second line under each spot, with its mode, time, spotter and comment (in a wide tile, the comment). */
+  let details = $state(
+    (() => {
+      try {
+        return localStorage.getItem(DETAILS_KEY) === "1";
+      } catch {
+        return false;
+      }
+    })(),
+  );
+  $effect(() => {
+    try {
+      localStorage.setItem(DETAILS_KEY, details ? "1" : "0");
+    } catch {
+      // Not stored: the choice lasts until the app closes.
+    }
+  });
+  const modeOf = (s: Spot) => (s.band ? spotMode(s.band, s.freq_khz, s.comment) : null) ?? "";
+  /** A spot's second line: what the columns don't already show. */
+  function detailLine(s: Spot): string {
+    return (wide ? [s.comment] : [modeOf(s), hhmm(s.time), s.spotter, s.comment]).filter(Boolean).join(" · ");
+  }
   /** Time frames offered, in minutes; the app keeps two hours of spots. */
   const FRAMES = [10, 15, 30, 60, 120];
 
@@ -158,7 +188,7 @@
   let refreshNote = $state("");
 </script>
 
-<section>
+<section bind:clientWidth={width}>
   <div class="head">
     <h3>DX cluster</h3>
     <span class="dot" class:on={status.connected} title={status.error ?? status.node}></span>
@@ -219,6 +249,16 @@
         <option value={m}>{m < 60 ? `Last ${m} min` : m === 60 ? "Last hour" : `Last ${m / 60} hours`}</option>
       {/each}
     </select>
+    <button
+      class="details"
+      class:on={details}
+      onclick={() => (details = !details)}
+      aria-pressed={details}
+      title={wide
+        ? "A second line under each spot with its comment"
+        : "A second line under each spot: its mode, time (UTC), who spotted it, and the comment. Widen the tile or pop it out for them as columns."}
+      >Details</button
+    >
   </div>
   <input
     type="search"
@@ -250,7 +290,7 @@
   {/if}
 
   {#if shown.length}
-    <ul>
+    <ul class:wide>
       {#each shown as s (`${s.call}|${s.band}`)}
         <li>
           <button
@@ -270,10 +310,18 @@
             <span class="country" title={s.country}
               >{#if s.dxpedition}<span class="dxp" title="DXpedition">DXP</span>{/if}{s.country}</span
             >
+            {#if wide}
+              <span class="mono col mode">{modeOf(s)}</span>
+              <span class="mono col">{hhmm(s.time)}</span>
+              <span class="mono col spotter" title="Spotted by {s.spotter}">{s.spotter}</span>
+            {/if}
             {#if s.need}
               <span class="tag" class:band={s.need === "band"}>{s.need === "country" ? "ATNO" : s.band}</span>
             {:else}
               <span class="worked" title="Worked on {s.band}">{s.band ?? ""}</span>
+            {/if}
+            {#if details && detailLine(s)}
+              <span class="detail">{detailLine(s)}</span>
             {/if}
           </button>
         </li>
@@ -468,6 +516,42 @@
     white-space: nowrap;
   }
   /* One line per spot: a long name is cut short, and shown whole on hover. */
+  /* Wide: mode, time and spotter as columns. */
+  ul.wide li button {
+    grid-template-columns: 4.2em 6.6em 1fr 3.6em 2.8em 7.5em auto;
+  }
+  .col {
+    color: var(--muted);
+    font-size: 0.78rem;
+    white-space: nowrap;
+  }
+  .spotter {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Details: the second line, across the row. */
+  .detail {
+    grid-column: 1 / -1;
+    padding-left: calc(4.2em + 6px);
+    color: var(--muted);
+    font-size: 0.72rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-top: -2px;
+  }
+  .details {
+    flex: none;
+    font-size: 0.72rem;
+    padding: 1px 6px;
+    border-radius: 8px;
+    color: var(--muted);
+  }
+  .details.on {
+    color: var(--fg);
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+  }
   .country {
     overflow: hidden;
     text-overflow: ellipsis;
