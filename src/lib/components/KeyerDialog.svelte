@@ -27,6 +27,7 @@
     mycall = "",
     cwFirst = false,
     inline = false,
+    ondraft,
     onsave,
     onclose,
   }: {
@@ -38,16 +39,24 @@
     mycall?: string;
     /** Open on the CW messages (the entry line is in CW). */
     cwFirst?: boolean;
-    /** A tab of Settings: saved with its own button, and the window stays open. */
+    /** A tab of Settings: saved by the window's Save, with the rest (`ondraft` hands over each change). */
     inline?: boolean;
+    /** On a tab of Settings: the keyer as edited, for the window's Save to keep (its Cancel drops it). */
+    ondraft?: (config: KeyerConfig) => void;
     onsave: (config: KeyerConfig) => void;
     onclose: () => void;
   } = $props();
 
   let config = $state<KeyerConfig>(untrack(() => $state.snapshot(initial)) as KeyerConfig);
   let info = $state<KeyerInfo | null>(null);
-  /** Just saved (on the Settings tab, which stays open). */
-  let saved = $state(false);
+  // On a tab of Settings: each change goes to the window, whose Save keeps it with the rest. (A Save keyer button of
+  // its own was missed: the window's Save, which didn't keep the keyer, was the one used.)
+  const firstJson = untrack(() => JSON.stringify($state.snapshot(initial)));
+  $effect(() => {
+    if (!inline) return;
+    const now = $state.snapshot(config) as KeyerConfig;
+    if (JSON.stringify(now) !== firstJson) untrack(() => ondraft?.(now));
+  });
   let status = $state<KeyerStatus>({ playing: null, recording: null, finished: null, error: null });
   let tab = $state<KeySet>("run");
   /** Voice messages or CW. */
@@ -160,7 +169,19 @@
   }
 </script>
 
-<Modal title="Keyer" {onclose} wide {inline}>
+<!-- In a window of its own: Cancel and Save. On a tab of Settings, the window's own Save and Cancel do this. -->
+{#snippet buttons()}
+  <button onclick={onclose}>Cancel</button>
+  <button
+    class="primary"
+    onclick={() => {
+      onsave($state.snapshot(config) as KeyerConfig);
+      onclose();
+    }}>Save</button
+  >
+{/snippet}
+
+<Modal title="Keyer" {onclose} wide {inline} footer={inline ? undefined : buttons}>
   <div class="form">
     <div class="tabs kinds" role="tablist">
       <button role="tab" aria-selected={kind === "voice"} class:on={kind === "voice"} onclick={() => (kind = "voice")}>Voice (phone)</button>
@@ -367,36 +388,10 @@
     {#if message}<p class="error">{message}</p>{/if}
   </div>
 
-  {#snippet footer()}
-    {#if inline}
-      {#if saved}<span class="saved">Saved</span>{/if}
-      <button
-        class="primary"
-        onclick={() => {
-          onsave($state.snapshot(config) as KeyerConfig);
-          saved = true;
-          setTimeout(() => (saved = false), 2000);
-        }}>Save keyer</button
-      >
-    {:else}
-      <button onclick={onclose}>Cancel</button>
-      <button
-        class="primary"
-        onclick={() => {
-          onsave($state.snapshot(config) as KeyerConfig);
-          onclose();
-        }}>Save</button
-      >
-    {/if}
-  {/snippet}
 </Modal>
 
 <style>
-  .saved {
-    align-self: center;
-    color: var(--ok);
-    font-size: 0.85rem;
-  }
+
   .form {
     display: flex;
     flex-direction: column;

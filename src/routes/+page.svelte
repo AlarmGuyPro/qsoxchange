@@ -1494,6 +1494,9 @@
         settings.pnp = lookups.pnp;
         settings.lotw = lookups.lotw;
         settings.eqsl = lookups.eqsl;
+        // The Keyer tab's changes, kept with the rest.
+        if (keyerDraft) settings.keyer = keyerDraft;
+        keyerDraft = null;
         await api.saveSettings($state.snapshot(settings) as Settings);
         clusterStatus = await api.clusterConnect(lookups.cluster);
         heardStatus = await api.heardStatus();
@@ -1506,6 +1509,9 @@
     setupDialog = null;
     refocus();
   }
+
+  /** The Keyer tab's changes while Settings is open: its Save keeps them, Cancel drops them. */
+  let keyerDraft: KeyerConfig | null = null;
 
   /** Save the voice keyer settings: from its dialog, a new recording or the repeat time. */
   async function saveKeyer(keyer: KeyerConfig) {
@@ -2211,6 +2217,7 @@
     }}
     onclose={() => {
       setupDialog = null;
+      keyerDraft = null;
       refocus();
     }}
   />
@@ -2264,6 +2271,7 @@
       tci={settings.rig.kind === "tci"}
       mycall={myCall()}
       cwFirst={entry?.inCw() ?? false}
+      ondraft={(k) => (keyerDraft = k)}
       onsave={saveKeyer}
       onclose={() => (setupDialog = null)}
     />

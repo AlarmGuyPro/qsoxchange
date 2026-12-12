@@ -7,6 +7,12 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## Unreleased
+
+### Fixed
+
+- **Keyer changes are saved by the Settings window's Save.** Since 26.12.30 the Keyer tab had a Save keyer button of its own, below F12, and the window's Save didn't keep the keyer, so changes saved that way were lost (issue #12). Now Save keeps them with the rest, and Cancel drops them.
+
 ## [26.12.31] - 2026-12-12
 
 ### Added
