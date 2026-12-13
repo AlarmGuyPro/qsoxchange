@@ -27,6 +27,10 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **The DX cluster's columns line up, with headings.** In a wide tile each row's mode, time and spotter sat where its tag at the end left room, so they wandered from row to row; now every column but the country has a fixed width, and a heading row names them. Wide enough, the spot's comment has a column too.
 - **The DX cluster pops out wide enough for all of it** (860 pixels), and widens itself to that if it was left narrower.
 
+### Changed
+
+- **The log setup fits without scrolling**: contest and exchange, categories, and station details side by side (fewer columns in a narrow window), the station details two to a row.
+
 ## [26.12.32] - 2026-12-13
 
 ### Added

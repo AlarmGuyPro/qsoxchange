@@ -427,6 +427,10 @@
         {/if}
       {/if}
 
+    </section>
+
+    {#if contest?.categories.length || (contest && isRover(contest, setup))}
+    <section>
       {#if contest?.categories.length}<h3>Categories</h3>{/if}
       {#each contest?.categories ?? [] as cat (cat.key)}
         <label class:plain={!!cat.label}>
@@ -456,15 +460,20 @@
         </p>
       {/if}
     </section>
+    {/if}
 
     <section>
       <h3>{general ? "Station details" : "Station details (Cabrillo header)"}</h3>
-      {#if !general}
-        <label>Operators <input class="mono" bind:value={setup.station.operators} placeholder="VK3ABC VK3XYZ" /></label>
-      {/if}
-      <label>Name * <input bind:value={setup.station.name} /></label>
-      <label>Email * <input type="email" bind:value={setup.station.email} /></label>
-      <label>Club <input bind:value={setup.station.club} /></label>
+      <div class="row">
+        {#if !general}
+          <label>Operators <input class="mono" bind:value={setup.station.operators} placeholder="VK3ABC VK3XYZ" /></label>
+        {/if}
+        <label>Name * <input bind:value={setup.station.name} /></label>
+      </div>
+      <div class="row">
+        <label>Email * <input type="email" bind:value={setup.station.email} /></label>
+        <label>Club <input bind:value={setup.station.club} /></label>
+      </div>
       <label>Address <input bind:value={setup.station.address} /></label>
       <div class="row">
         <label>City * <input bind:value={setup.station.city} /></label>
@@ -476,7 +485,7 @@
       </div>
       {#if !general}
         <label>Location <input bind:value={setup.location} placeholder="e.g. VIC" /></label>
-        <label>Soapbox <textarea rows="3" bind:value={setup.soapbox}></textarea></label>
+        <label>Soapbox <textarea rows="2" bind:value={setup.soapbox}></textarea></label>
       {/if}
       {#each bandBonuses as b (b.category)}
         <div class="bands">
@@ -503,15 +512,18 @@
 
 
 <style>
+  /* Three columns where there's room (contest and exchange, categories, station), fewer in a narrow window: the
+     whole form fits without scrolling. */
   .grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 24px;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 20px;
   }
   section {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    min-width: 0;
   }
   h3 {
     margin: 8px 0 0;
@@ -551,10 +563,23 @@
     flex-wrap: wrap;
     gap: 4px 14px;
   }
+  /* Two to a row, each half the width: boxes shrink to fit rather than push the column wider. */
   .row {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
+  }
+  .row > label,
+  .row input,
+  section input,
+  section select,
+  section textarea {
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  label.check input {
+    width: auto;
   }
   label.coded {
     position: relative;
