@@ -1031,6 +1031,15 @@ pub fn log_rename(state: State<AppState>, id: i64, name: String) -> CmdResult<Ve
     db.logs()
 }
 
+/// Pin a log to the top of the list, or unpin it.
+#[tauri::command(async)]
+pub fn log_pin(state: State<AppState>, id: i64, pinned: bool) -> CmdResult<Vec<LogInfo>> {
+    let guard = state.database.guard();
+    let db = guard.as_ref().ok_or("Open your database first")?;
+    db.pin_log(id, pinned)?;
+    db.logs()
+}
+
 /// Take a log out of the list; its contacts stay in the file. If it's the one
 /// being worked on, it's closed.
 #[tauri::command(async)]

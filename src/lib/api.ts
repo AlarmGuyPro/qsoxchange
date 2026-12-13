@@ -379,6 +379,8 @@ export interface LogInfo {
   created: string;
   /** When it was last opened. */
   opened: string | null;
+  /** Pinned to the top of the list. */
+  pinned?: boolean;
 }
 
 /** What the start screen and the log chooser need: the open database and its logs. */
@@ -1178,6 +1180,7 @@ export const api = {
     invoke<LogView>("log_create", { name, setup }).then(fillView),
   logOpen: (id: number) => invoke<LogView>("log_open", { id }).then(fillView),
   logRename: (id: number, name: string) => invoke<LogInfo[]>("log_rename", { id, name }),
+  logPin: (id: number, pinned: boolean) => invoke<LogInfo[]>("log_pin", { id, pinned }),
   /** Take a log out of the list; its contacts stay in the database file. */
   logDelete: (id: number) => invoke<LogInfo[]>("log_delete", { id }),
   /** Add a single-log .qsox (or OpenVKCL .ovkcl) file as a new log; the file is left as it was. */

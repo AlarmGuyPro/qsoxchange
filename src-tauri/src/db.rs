@@ -95,7 +95,13 @@ pub struct LogInfo {
     pub created: String,
     /// When it was last opened.
     pub opened: Option<String>,
+    /// Pinned to the top of the list.
+    pub pinned: bool,
 }
+
+/// Where the pinned logs are kept: the database's meta table, a list of log ids, so they go with the database and an
+/// older QSOXchange (which doesn't know of pins) opens it as before.
+const PINNED_KEY: &str = "pinned_logs";
 
 fn now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -197,10 +203,33 @@ impl Database {
                     created: r.get(3)?,
                     opened: r.get(4)?,
                     qsos: r.get(5)?,
+                    pinned: false,
                 })
             })
             .map_err(err)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)
+        let mut logs = rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)?;
+        // Pinned logs first, each group in the order they were last used.
+        let pinned = self.pinned()?;
+        for l in &mut logs {
+            l.pinned = pinned.contains(&l.id);
+        }
+        logs.sort_by_key(|l| !l.pinned);
+        Ok(logs)
+    }
+
+    /// The ids of the pinned logs.
+    fn pinned(&self) -> Result<Vec<i64>, String> {
+        Ok(self.meta(PINNED_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+    }
+
+    /// Pin a log to the top of the list, or unpin it.
+    pub fn pin_log(&self, id: i64, pin: bool) -> Result<(), String> {
+        let mut ids = self.pinned()?;
+        ids.retain(|&i| i != id);
+        if pin {
+            ids.push(id);
+        }
+        self.set_meta(PINNED_KEY, &serde_json::to_string(&ids).map_err(err)?)
     }
 
     /// A new, empty log; returns its id.
@@ -628,6 +657,30 @@ mod tests {
         changed.station.callsign = "VK2ABC".into();
         store.save_setup(&changed).unwrap();
         assert_eq!(db.open_log(b).unwrap().1.station.callsign, "VK2ABC");
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn pinned_logs_come_first_and_stay_with_the_database() {
+        let d = dir("pins");
+        let path = d.join("me.qsodb");
+        let db = Database::create(&path).unwrap();
+        let a = db.create_log("General", &setup("general", "VK2YI")).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+        let b = db.create_log("CQWW CW", &setup("cqww", "VK2YI")).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+        let c = db.create_log("POTA", &setup("general", "VK2YI")).unwrap();
+        let names = |db: &Database| db.logs().unwrap().iter().map(|l| l.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&db), ["POTA", "CQWW CW", "General"], "newest first");
+        db.pin_log(a, true).unwrap();
+        assert_eq!(names(&db), ["General", "POTA", "CQWW CW"], "pinned first");
+        drop(db);
+        // Opened again: still pinned. Unpinned: back in its place.
+        let db = Database::open(&path).unwrap();
+        assert!(db.logs().unwrap()[0].pinned);
+        db.pin_log(a, false).unwrap();
+        assert_eq!(names(&db), ["POTA", "CQWW CW", "General"]);
+        let _ = (b, c);
         std::fs::remove_dir_all(d).ok();
     }
 

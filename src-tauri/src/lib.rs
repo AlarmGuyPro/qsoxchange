@@ -168,6 +168,7 @@ pub fn run() {
             commands::database_folder,
             commands::log_create,
             commands::log_rename,
+            commands::log_pin,
             commands::log_delete,
             commands::log_import,
             commands::log_import_adif,

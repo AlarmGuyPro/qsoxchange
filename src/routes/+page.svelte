@@ -1018,6 +1018,16 @@
     }
   }
 
+  /** Pin a log to the top of the list (kept in the database), or unpin it. */
+  async function pinLog(id: number, pinned: boolean) {
+    try {
+      await api.logPin(id, pinned);
+      await refreshDatabase();
+    } catch (e) {
+      say(errorText(e), true);
+    }
+  }
+
   async function deleteLog(id: number) {
     try {
       const closing = !!view && view.path.endsWith(`#${id}`);
@@ -2107,6 +2117,7 @@
             }}
             onrename={renameLog}
             ondelete={deleteLog}
+            onpin={pinLog}
             onchange={pickDatabase}
           />
         </div>
@@ -2198,6 +2209,7 @@
       }}
       onrename={renameLog}
       ondelete={deleteLog}
+      onpin={pinLog}
       onchange={() => ((chooserDialog = false), pickDatabase())}
     />
   </Modal>

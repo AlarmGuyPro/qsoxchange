@@ -14,6 +14,7 @@
     onoffer,
     onrename,
     ondelete,
+    onpin,
     onchange,
   }: {
     logs: LogInfo[];
@@ -30,6 +31,8 @@
     onoffer?: () => void;
     onrename: (id: number, name: string) => Promise<void> | void;
     ondelete: (id: number) => Promise<void> | void;
+    /** Pin a log to the top of the list, or unpin it. */
+    onpin?: (id: number, pinned: boolean) => Promise<void> | void;
     /** Choose a different database. */
     onchange?: () => void;
   } = $props();
@@ -151,6 +154,7 @@
           <tr
             class:sel={l.id === selected}
             class:open={l.id === current}
+            class:pinned={!!l.pinned}
             onclick={() => (picked = l.id)}
             ondblclick={() => onopen(l.id)}
             title="Double-click or press Enter to open"
@@ -172,7 +176,7 @@
                   }}
                 />
               {:else}
-                {l.name}{#if l.id === current}<span class="now">open</span>{/if}
+                {#if l.pinned}<span class="pin-mark" title="Pinned to the top">📌</span>{/if}{l.name}{#if l.id === current}<span class="now">open</span>{/if}
               {/if}
             </td>
             <td>{contestName(l.contest_id)}</td>
@@ -180,6 +184,16 @@
             <td class="num">{l.qsos.toLocaleString()}</td>
             <td class="muted">{when(l)}</td>
             <td class="acts">
+              {#if onpin}
+                <button
+                  class="icon pin"
+                  class:on={!!l.pinned}
+                  title={l.pinned ? "Unpin: back to its place in the list" : "Pin to the top of the list"}
+                  aria-label="{l.pinned ? 'Unpin' : 'Pin'} {l.name}"
+                  aria-pressed={!!l.pinned}
+                  onclick={(e) => (e.stopPropagation(), onpin(l.id, !l.pinned))}>📌</button
+                >
+              {/if}
               <button class="icon" title="Rename" aria-label="Rename {l.name}" onclick={(e) => (e.stopPropagation(), startRename(l))}>✎</button>
               <button
                 class="icon del"
@@ -211,6 +225,23 @@
 </div>
 
 <style>
+  /* Pinned logs: a pin by the name, and a faint line under the last of them. */
+  .pin-mark {
+    margin-right: 6px;
+    font-size: 0.8em;
+  }
+  tr.pinned + tr:not(.pinned) td {
+    border-top: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  }
+  .icon.pin {
+    filter: grayscale(1);
+    opacity: 0.45;
+  }
+  .icon.pin.on,
+  .icon.pin:hover {
+    filter: none;
+    opacity: 1;
+  }
   .search {
     width: 100%;
     box-sizing: border-box;
