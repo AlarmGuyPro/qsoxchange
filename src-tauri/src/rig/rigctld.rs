@@ -9,6 +9,8 @@ const TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct Client {
     stream: BufReader<TcpStream>,
+    /// The radio (or its Hamlib driver) said it can't report PTT: not asked again.
+    no_ptt: bool,
 }
 
 impl Client {
@@ -19,6 +21,7 @@ impl Client {
             .map_err(|e| format!("rigctld at {host}:{port}: {e}"))?;
         Ok(Client {
             stream: BufReader::new(stream),
+            no_ptt: false,
         })
     }
 
@@ -100,6 +103,24 @@ impl Client {
     /// Stop sending CW.
     pub async fn stop_morse(&mut self) -> Result<(), String> {
         self.set("\\stop_morse\n", TIMEOUT).await
+    }
+
+    /// Whether the radio is transmitting (Hamlib's `t`), or None if it can't say; a radio that answers with an
+    /// error isn't asked again on this connection.
+    pub async fn get_ptt(&mut self) -> Option<bool> {
+        if self.no_ptt {
+            return None;
+        }
+        if self.send("t\n").await.is_err() {
+            return None;
+        }
+        match self.read_line().await {
+            Ok(line) => line.trim().parse::<u8>().ok().map(|p| p != 0),
+            Err(_) => {
+                self.no_ptt = true;
+                None
+            }
+        }
     }
 
     pub async fn poll(&mut self) -> Result<(u64, String), String> {

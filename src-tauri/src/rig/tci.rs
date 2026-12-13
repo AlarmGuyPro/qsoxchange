@@ -64,6 +64,8 @@ struct Radio {
     /// cudaSDR's `active_vfo` extension: which VFO the dial is on.
     active: usize,
     mode: Option<String>,
+    /// Transmitting, from the server's `trx` (None until it has said).
+    tx: Option<bool>,
 }
 
 impl Radio {
@@ -74,6 +76,7 @@ impl Radio {
     /// Apply a text frame; true if the frequency or mode changed.
     fn apply(&mut self, text: &str) -> bool {
         let before = self.state();
+        let tx_before = self.tx;
         for (name, args) in commands(text) {
             match (name.as_str(), args.as_slice()) {
                 ("vfo", [trx, channel, hz]) if *trx == "0" => {
@@ -89,10 +92,13 @@ impl Radio {
                 ("modulation", [trx, mode]) if *trx == "0" => {
                     self.mode = Some(mode.to_ascii_uppercase());
                 }
+                ("trx", [trx, on, ..]) if *trx == "0" => {
+                    self.tx = Some(*on == "true");
+                }
                 _ => {}
             }
         }
-        self.state() != before
+        self.state() != before || self.tx != tx_before
     }
 }
 
@@ -188,6 +194,11 @@ impl Client {
         Ok(())
     }
 
+    /// Whether the radio is transmitting, as the server last said.
+    pub fn transmitting(&self) -> Option<bool> {
+        self.radio.tx
+    }
+
     /// Wait up to `wait` for the radio to change, then return its frequency and mode.
     pub async fn poll(&mut self, wait: Duration) -> Result<(u64, String), String> {
         let started = Instant::now();
@@ -279,6 +290,17 @@ mod tests {
         assert!(r.apply("active_vfo:0,1;"));
         assert_eq!(r.state(), Some((7_090_000, "LSB".into())));
         assert!(r.apply("modulation:0,cw;"));
+    }
+
+    #[test]
+    fn follows_transmitting() {
+        let mut r = Radio::default();
+        assert_eq!(r.tx, None, "not known until the server says");
+        assert!(r.apply("trx:0,true;"));
+        assert_eq!(r.tx, Some(true));
+        assert!(!r.apply("trx:1,false;"), "the second transceiver isn't followed");
+        assert!(r.apply("trx:0,false,tci;"));
+        assert_eq!(r.tx, Some(false));
     }
 
     #[test]

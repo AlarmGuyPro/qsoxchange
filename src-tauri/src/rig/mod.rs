@@ -79,6 +79,8 @@ pub struct RigStatus {
     /// Contest mode (PH, CW, RY, DG) derived from the radio's mode.
     pub mode: Option<String>,
     pub rig_mode: Option<String>,
+    /// The radio is transmitting (keyed by anything: the keyer, the microphone, WSJT-X), or None if it can't say.
+    pub transmitting: Option<bool>,
     pub error: Option<String>,
 }
 
@@ -254,6 +256,18 @@ impl Client {
         }
     }
 
+    /// Whether the radio is transmitting: asked of a polled radio after its frequency and mode, as a radio that
+    /// pushes its changes said last. None when it can't say.
+    async fn transmitting(&mut self) -> Option<bool> {
+        match self {
+            Client::Hamlib(c) => c.get_ptt().await,
+            Client::Rigctld(c) => c.get_ptt().await,
+            Client::Flrig(c) => c.get_ptt().await,
+            Client::Tci(c) => c.transmitting(),
+            Client::Flex(c) => c.transmitting(),
+        }
+    }
+
     /// Whether the radio pushes changes (TCI, FlexRadio) rather than being polled.
     fn pushes(&self) -> bool {
         matches!(self, Client::Tci(_) | Client::Flex(_))
@@ -379,12 +393,14 @@ async fn run(
                         },
                     ),
                     Ok(Some((hz, rig_mode))) => {
+                        let transmitting = client.transmitting().await;
                         let status = RigStatus {
                             connected: true,
                             freq_hz: Some(hz),
                             band: bands::from_khz(hz as f64 / 1000.0).map(|b| b.name.to_string()),
                             mode: contest_mode(&rig_mode).map(str::to_string),
                             rig_mode: Some(rig_mode),
+                            transmitting,
                             error: None,
                         };
                         publish(&app, &shared, status);

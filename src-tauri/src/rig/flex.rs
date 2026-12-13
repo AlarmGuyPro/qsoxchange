@@ -96,6 +96,11 @@ impl Radio {
             .or_else(|| self.clients.values().next())
     }
 
+    /// Whether the radio is transmitting, from the interlock (None until it has said).
+    fn transmitting(&self) -> Option<bool> {
+        (!self.interlock.is_empty()).then(|| matches!(self.interlock.as_str(), "TRANSMITTING" | "PTT_REQUESTED" | "UNKEY_REQUESTED"))
+    }
+
     /// Why the radio isn't transmitting, from the interlock, or None if it is
     /// (or hasn't said).
     fn not_transmitting(&self) -> Option<String> {
@@ -391,6 +396,11 @@ impl Client {
 
     /// Wait up to `wait` for the radio to change, then return its frequency and
     /// mode, or None while it has no slice open.
+    /// Whether the radio is transmitting, from its interlock.
+    pub fn transmitting(&self) -> Option<bool> {
+        self.radio.transmitting()
+    }
+
     pub async fn poll(&mut self, wait: Duration) -> Result<Option<(u64, String)>, String> {
         let mut deadline = Instant::now() + wait;
         loop {

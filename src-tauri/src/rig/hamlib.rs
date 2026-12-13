@@ -125,6 +125,10 @@ impl Client {
         }
     }
 
+    pub async fn get_ptt(&mut self) -> Option<bool> {
+        self.rigctld.get_ptt().await
+    }
+
     pub async fn poll(&mut self) -> Result<(u64, String), String> {
         match self.rigctld.poll().await {
             Ok(r) => Ok(r),

@@ -10,6 +10,8 @@ const TIMEOUT: Duration = Duration::from_secs(2);
 pub struct Client {
     host: String,
     port: u16,
+    /// FLRig refused `rig.get_ptt`: not asked again.
+    no_ptt: bool,
 }
 
 /// The first `<value>` in an XML-RPC response, with any type tags removed.
@@ -44,6 +46,7 @@ impl Client {
         let client = Client {
             host: host.to_string(),
             port,
+            no_ptt: false,
         };
         client.call("rig.get_xcvr").await?;
         Ok(client)
@@ -145,6 +148,20 @@ impl Client {
         }
         quiet(self.call_with("rig.set_frequency", &format!("<param><value><double>{hz}.0</double></value></param>")).await)
             .map_err(|e| format!("FLRig wouldn't tune the radio: {e}"))
+    }
+
+    /// Whether the radio is transmitting, or None if FLRig can't say (then it isn't asked again).
+    pub async fn get_ptt(&mut self) -> Option<bool> {
+        if self.no_ptt {
+            return None;
+        }
+        match self.call("rig.get_ptt").await {
+            Ok(v) => v.trim().parse::<u8>().ok().map(|p| p != 0),
+            Err(_) => {
+                self.no_ptt = true;
+                None
+            }
+        }
     }
 
     pub async fn poll(&mut self) -> Result<(u64, String), String> {

@@ -236,13 +236,15 @@ fn run(
                         s.tracking = report.tracking;
                     });
                     // Not while it's busy or set aside: retracted on purpose, it stays in until it's tuned. And not while
-                    // this station is sending a keyer message: elements shouldn't move under RF.
+                    // this station is transmitting, by the keyer or anything else: elements shouldn't move under RF.
                     let ready = !parked
                         && !report.moving
                         && !report.off
                         && !report.busy_setup
                         && report.tracking != Some(false)
-                        && app.state::<AppState>().keyer.status().playing.is_none();
+                        && app.state::<AppState>().keyer.status().playing.is_none()
+                        // Nor while the radio says it's transmitting, whatever keyed it (the microphone, WSJT-X).
+                        && rig.status().transmitting != Some(true);
                     if cfg.follow && ready {
                         follow_radio(&app, &shared, ctl.as_mut(), &rig, &cfg, &report, &mut follow);
                     }

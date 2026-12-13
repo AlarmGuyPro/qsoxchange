@@ -655,6 +655,8 @@ export interface RigStatus {
   band: string | null;
   mode: string | null;
   rig_mode: string | null;
+  /** The radio is transmitting (keyed by anything), or null if it can't say. */
+  transmitting?: boolean | null;
   error: string | null;
 }
 

@@ -1840,6 +1840,7 @@
         <span class="lcd-dim">kHz</span>
         {#if rig.rig_mode}<span class="mode">{rig.rig_mode}</span>{/if}
         <span class="lcd-dim">{rig.band ?? "out of band"}</span>
+        {#if rig.transmitting}<span class="tx" title="The radio is transmitting">TX</span>{/if}
       {:else}
         <span class="lcd-dim" title={rig.error ?? ""}>{rig.error ? "RADIO NOT RESPONDING" : "NO RADIO"}</span>
       {/if}
@@ -2712,6 +2713,16 @@
     color: var(--readout-dim);
     font-size: 0.8rem;
     letter-spacing: 0.05em;
+  }
+  /* The radio is transmitting, keyed by anything. */
+  .readout .tx {
+    padding: 0 5px;
+    border-radius: 3px;
+    background: var(--bad);
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
   }
   .mode {
     padding: 0 5px;
