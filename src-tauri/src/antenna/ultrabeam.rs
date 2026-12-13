@@ -9,6 +9,8 @@
 //!
 //! Commands used here: 1 status, 2 retract the elements, 3 go to a frequency (kHz, low byte first) with a
 //! direction (0 normal, 1 180°, 2 both ways), and 10 how far the elements have to move.
+//!
+//! As Ultrabeam's "RCU-06 – USB port description" (version 1.1, December 2019) has it, checked against it.
 
 use super::{AntennaStatus, Controller, Report};
 use std::time::{Duration, Instant};
@@ -125,7 +127,9 @@ fn parse_status(d: &[u8]) -> Option<Status> {
     })
 }
 
-/// How far through a move (0 to 100), or None when nothing is moving.
+/// How far through a move (0 to 100), or None when nothing is moving. Command 10 answers "the total distance to
+/// travel, in mm, and its completion status in units/60": the total isn't 0 while it moves, and the completion goes
+/// from 0 up to 60, whatever the distance.
 fn parse_progress(d: &[u8]) -> Option<u8> {
     if d.len() < 4 {
         return None;
