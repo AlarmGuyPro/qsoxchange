@@ -633,6 +633,20 @@ fn basic_points(def: &ContestDef, setup: &LogSetup, q: &Qso, places: &Places) ->
             };
             (*p, None)
         }
+        Points::Sac => {
+            let (Some(mine), Some(me), Some(theirs)) = (places.me_home(def), places.me.as_ref(), places.of(&q.call)) else {
+                return (0.0, None);
+            };
+            let theirs_home = def.home_dxcc().contains(&theirs.dxcc);
+            let p = match (mine, theirs_home) {
+                (true, false) if theirs.cont == "EU" => 2.0,
+                (true, false) => 3.0,
+                (false, true) if me.cont != "EU" && matches!(q.band.as_str(), "80m" | "40m") => 3.0,
+                (false, true) => 1.0,
+                _ => 0.0,
+            };
+            (p, None)
+        }
         Points::None => (0.0, None),
     }
 }
@@ -736,6 +750,10 @@ fn mult_value(def: &ContestDef, m: &Multiplier, setup: &LogSetup, q: &Qso, prefi
                 return None;
             }
             if m.call_areas.contains(&c.dxcc) {
+                if m.first_digit_area {
+                    let d = callsign::wpx_prefix(&q.call).chars().find(|c| c.is_ascii_digit()).unwrap_or('0');
+                    return Some(format!("{} {d}", c.country));
+                }
                 return Some(call_area(&q.call, c.dxcc, &c.country)?);
             }
             if m.wae && !c.wae.is_empty() { c.wae } else { c.country }

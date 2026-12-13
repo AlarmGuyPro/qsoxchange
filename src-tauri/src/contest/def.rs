@@ -109,8 +109,13 @@ pub struct ContestDef {
 pub struct HomeArea {
     /// DXCC entity numbers of the countries whose stations send a code, e.g. [291, 1] for W and VE.
     pub dxcc: Vec<u32>,
-    /// What one code is called, e.g. "State or province", "Oblast".
+    /// What one code is called, e.g. "State or province", "Oblast". Not needed where the home stations send no code
+    /// of their own (SAC).
+    #[serde(default)]
     pub label: String,
+    /// What the home stations are called in messages, e.g. "Scandinavian" ("W/VE" if not given).
+    #[serde(default)]
+    pub name: String,
     /// The valid codes. Empty takes any letters and digits.
     #[serde(default)]
     pub codes: Vec<String>,
@@ -537,6 +542,11 @@ pub enum Points {
         #[serde(default)]
         away_group: f64,
     },
+    /// The Scandinavian Activity Contest: a home (Scandinavian) station scores 2 for a European station outside
+    /// Scandinavia and 3 for one outside Europe; a station outside Scandinavia scores for Scandinavian ones only, 1
+    /// from Europe, and from outside Europe 3 on 80 and 40 m and 1 on the higher bands. Contacts within either side
+    /// score nothing.
+    Sac,
     /// Contacts are counted and not scored.
     None,
 }
@@ -632,6 +642,10 @@ pub struct Multiplier {
     /// For country multipliers: these DXCC entities count by call area (PACC: W1, W2 ... VE1, VO1, VY1 ...).
     #[serde(default)]
     pub call_areas: Vec<u32>,
+    /// For `call_areas`: the area is the prefix's first digit, and a call with none is area 0 (SAC: OZ150A is OZ1,
+    /// LA/G3XYZ is LA0). Otherwise it's the prefix's last digit, and a call with none isn't a multiplier.
+    #[serde(default)]
+    pub first_digit_area: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -659,10 +673,11 @@ impl ContestDef {
     }
 
     /// What the home side is called, for messages.
-    pub fn home_name(&self) -> &'static str {
-        match self.number_rules {
-            NumberRules::Jidx => "Japanese",
-            _ => "W/VE",
+    pub fn home_name(&self) -> String {
+        match (self.home.as_ref().map(|h| h.name.as_str()), self.number_rules) {
+            (Some(name), _) if !name.is_empty() => name.to_string(),
+            (_, NumberRules::Jidx) => "Japanese".into(),
+            _ => "W/VE".into(),
         }
     }
 
@@ -690,7 +705,8 @@ impl ContestDef {
             NumberRules::Arrl10 => &[291, 1, 50, 110, 6],
             // Serbia: YU and YT stations, which send a county.
             NumberRules::Yudx => &[296],
-            _ => &[],
+            // Any other: the countries `[home]` names, which needn't send a code of their own (SAC).
+            _ => self.home.as_ref().map_or(&[], |h| h.dxcc.as_slice()),
         }
     }
 

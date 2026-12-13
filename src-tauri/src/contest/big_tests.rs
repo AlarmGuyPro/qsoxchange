@@ -32,6 +32,9 @@ EA,Spain,281,EU,14,37,40.37,4.88,-1.0,EA EB EC ED EE EF EG EH;
 GM,Scotland,279,EU,14,27,56.82,4.18,0.0,GM MM 2M;
 F,France,227,EU,14,27,46.00,-2.00,-1.0,F;
 EU,Belarus,27,EU,16,29,53.88,-28.03,-2.0,EU EV EW;
+OZ,Denmark,221,EU,14,18,56.00,-10.00,-1.0,OZ OU OV 5P 5Q;
+SM,Sweden,284,EU,14,18,61.20,-14.57,-1.0,SM SA SB SC SD SE SF SG SH SI SJ SK SL 7S 8S;
+LA,Norway,266,EU,14,18,61.00,-9.00,-1.0,LA LB LC LG LI LJ LN;
 ";
 
 fn def(id: &str) -> ContestDef {
@@ -1222,6 +1225,42 @@ fn wwff_references_and_upload_files_beside_pota() {
     // The whole log's ADIF: POTA in MY_SIG, WWFF in its own fields.
     let all = crate::export::adif::render(&d, &s, &qsos[..1], &Cty::default(), "test");
     assert!(all.contains("<MY_SIG:4>POTA") && all.contains("<MY_WWFF_REF:9>VKFF-0123") && all.contains("<WWFF_REF:9>VKFF-0456"), "{all}");
+}
+
+#[test]
+fn sac_scores_each_side_by_its_own_rules() {
+    let d = def("sac-cw");
+    let with_nr = |id: i64, minute: i64, call: &str, band: &str| {
+        let mut q = qso(id, minute, call, band, "CW", "", "");
+        q.rcvd_nr = "1".into();
+        q
+    };
+    // A Scandinavian station: 2 for Europe, 3 outside it, DXCC countries on each band; Scandinavia scores nothing.
+    let oz = setup("sac-cw", "OZ1ABC", "");
+    let e = run(&d, &oz, &[with_nr(1, 1, "DL1ABC", "20m"), with_nr(2, 2, "W1AW", "20m"), with_nr(3, 3, "SM5ABC", "20m"), with_nr(4, 4, "DL2XYZ", "40m")]);
+    let points: Vec<f64> = e.results.iter().map(|r| r.points).collect();
+    assert_eq!(points, [2.0, 3.0, 0.0, 2.0]);
+    assert!(e.results[2].invalid.as_deref().unwrap().contains("Scandinavian"), "{:?}", e.results[2].invalid);
+    assert_eq!(e.score.groups[0].mults, 3, "Germany and the USA on 20 m, Germany on 40 m");
+    // From outside Europe: 3 on 80 and 40 m, 1 higher up; Scandinavian call areas, by the first digit, on each band.
+    let vk = setup("sac-cw", "VK2YI", "");
+    let q = [
+        with_nr(1, 1, "OZ1ABC", "20m"),
+        with_nr(2, 2, "SM5ABC", "40m"),
+        with_nr(3, 3, "OZ150A", "20m"),   // OZ1 again on 20 m
+        with_nr(4, 4, "LA/G3XYZ", "20m"), // no digit: LA0
+        with_nr(5, 5, "SK5XYZ", "40m"),   // SK5 is SM5 again on 40 m
+        with_nr(6, 6, "DL1ABC", "20m"),   // not Scandinavian: doesn't count
+    ];
+    let e = run(&d, &vk, &q);
+    let points: Vec<f64> = e.results.iter().map(|r| r.points).collect();
+    assert_eq!(points, [1.0, 3.0, 1.0, 1.0, 3.0, 0.0]);
+    assert_eq!(e.results[3].mult, "Norway 0");
+    assert!(!e.results[2].new_mult && !e.results[4].new_mult);
+    assert_eq!(e.score.groups[0].mults, 3, "Denmark 1 and Norway 0 on 20 m, Sweden 5 on 40 m");
+    // From Europe: 1 point on any band.
+    let dl = setup("sac-cw", "DL1ABC", "");
+    assert_eq!(run(&d, &dl, &[with_nr(1, 1, "SM5ABC", "40m")]).results[0].points, 1.0);
 }
 
 #[test]

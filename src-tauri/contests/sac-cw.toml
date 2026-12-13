@@ -1,0 +1,84 @@
+# Scandinavian Activity Contest (SAC), CW
+# https://www.sactest.net/blog/scandinavian-activity-contest-2026-rules/
+#
+# The third full weekend of September, 1200 UTC Saturday to 1159 UTC Sunday. 80, 40, 20, 15 and 10 m (the rules' band segments aren't
+# checked). Scandinavian stations (JW, JX, LA, OH, OH0, OJ0, OX, OY, OZ, SM, TF and their other prefixes, Greenland
+# included) work everyone else, and everyone else works them; contacts within either side score nothing. Exchange:
+# RS(T) and a serial number. Each station once per band. Points: a Scandinavian station scores 2 for a European
+# station and 3 for one outside Europe; anyone else scores 1 for a Scandinavian station, or 3 on 80 and 40 m from
+# outside Europe. Multipliers, on each band: for a Scandinavian station each DXCC country; for anyone else each
+# Scandinavian country's call areas (SM3, SK3 and 7S3 are one; OZ150A is OZ1; LA/G3XYZ is LA0). Score: all the
+# points times all the multipliers. In 2026 stations in Russia and Belarus aren't eligible, so contacts with them
+# score nothing here. Cabrillo SAC-CW.
+id = "sac-cw"
+name = "Scandinavian Activity Contest (CW)"
+region = "Europe"
+cabrillo_name = "SAC-CW"
+aliases = ["SACCW", "SAC"]
+rules_url = "https://www.sactest.net/blog/scandinavian-activity-contest-2026-rules/"
+duration_minutes = 1440
+default_start_utc = "12:00"
+bands = ["80m", "40m", "20m", "15m", "10m"]
+modes = ["CW"]
+exchange = ["rst", "serial"]
+
+[home]
+name = "Scandinavian"
+dxcc = [259, 118, 266, 224, 5, 167, 237, 222, 221, 284, 242]
+
+[rework]
+kind = "never"
+per = ["band"]
+
+[scoring]
+formula = "points_times_mults"
+# Russia (European, Asiatic, Kaliningrad) and Belarus: not eligible in 2026.
+no_score_dxcc = [54, 15, 126, 27]
+
+[scoring.points]
+kind = "sac"
+
+# A Scandinavian station: each DXCC country, on each band.
+[multiplier]
+kind = "country"
+per = ["band"]
+when_home = true
+
+# Anyone else: each Scandinavian country's call areas, on each band.
+[[multipliers]]
+kind = "country"
+per = ["band"]
+when_home = false
+only_dxcc = [259, 118, 266, 224, 5, 167, 237, 222, 221, 284, 242]
+call_areas = [259, 118, 266, 224, 5, 167, 237, 222, 221, 284, 242]
+first_digit_area = true
+
+[[categories]]
+key = "CATEGORY-OPERATOR"
+label = "Operator (multi-multi: Scandinavian stations only)"
+options = ["SINGLE-OP", "MULTI-OP", "CHECKLOG"]
+default = "SINGLE-OP"
+
+[[categories]]
+key = "CATEGORY-TRANSMITTER"
+label = "Transmitters (UNLIMITED: Scandinavian multi-multi only)"
+options = ["ONE", "UNLIMITED"]
+default = "ONE"
+
+[[categories]]
+key = "CATEGORY-POWER"
+label = "Power (HIGH 1500 W, LOW 100 W, QRP 5 W)"
+options = ["HIGH", "LOW", "QRP"]
+default = "HIGH"
+
+[[categories]]
+key = "CATEGORY-BAND"
+label = "Band (single band: Scandinavians only; LOW-BAND, 80 and 40 m: everyone else only)"
+options = ["ALL", "80M", "40M", "20M", "15M", "10M", "LOW-BAND"]
+default = "ALL"
+
+[[categories]]
+key = "CATEGORY-OVERLAY"
+label = "Overlay (single op all band)"
+options = ["", "CLASSIC", "ROOKIE", "TB-WIRES", "WIRE-ONLY"]
+default = ""
