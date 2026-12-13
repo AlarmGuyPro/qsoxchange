@@ -558,16 +558,22 @@
       height: id === "bands" ? 420 : id === "map" ? 420 : id === "chat" ? CHAT_SIZE.height : 560,
       focus: !behind,
     });
-    // The DX cluster comes back at the size it was last, but no narrower than it needs for every column.
-    if (id === "cluster")
-      win.once("tauri://created", async () => {
+    // The DX cluster comes back at the size it was last, but no narrower than it needs for every column. Looked at
+    // again a moment later: the saved size can be put back just after the window appears, over the first look.
+    if (id === "cluster") {
+      const widen = async () => {
         try {
           const size = (await win.innerSize()).toLogical(await win.scaleFactor());
           if (size.width < CLUSTER_WIDTH) await win.setSize(new LogicalSize(CLUSTER_WIDTH, Math.max(size.height, 560)));
         } catch {
           // Left as it is.
         }
+      };
+      win.once("tauri://created", () => {
+        widen();
+        setTimeout(widen, 500);
       });
+    }
     // The chat comes back at the size it was last; one stretched taller than most of the screen goes back to its own.
     if (id === "chat")
       win.once("tauri://created", async () => {
