@@ -11,6 +11,10 @@ region = "Worldwide"
 cabrillo_name = "CQ-WPX-RTTY"
 rules_url = "https://www.cqwpxrtty.com/rules.htm"
 duration_minutes = 2880
+# Single operators: on the air at most 30 hours, shown against the time used in Contest info.
+max_on_minutes = 1800
+# Off time is a gap of 60 minutes or more.
+min_off_minutes = 60
 default_start_utc = "00:00"
 bands = ["80m", "40m", "20m", "15m", "10m"]
 modes = ["RY"]

@@ -2,7 +2,7 @@
 # https://contests.arrl.org/ContestRules/10M-Rules.pdf
 #
 # Second full weekend of December, 0000 UTC Saturday to 2359 UTC Sunday, 28 MHz only, CW and phone
-# (single operators may work 36 of the 48 hours; that isn't checked). Exchange: RST and, from W/VE
+# (single operators may work 36 of the 48 hours; Contest info shows the time used against it). Exchange: RST and, from W/VE
 # and Mexican stations, a state, province or Mexican state; every other station sends a serial
 # number. Points: 2 on phone, 4 on CW. Multipliers, counted once on each mode: each US state and DC
 # (Hawaii and Alaska count as states), Canadian province or territory, Mexican state, and DXCC
@@ -16,6 +16,8 @@ cabrillo_name = "ARRL-10"
 aliases = ["ARRL10", "10METER"]
 rules_url = "https://contests.arrl.org/ContestRules/10M-Rules.pdf"
 duration_minutes = 2880
+# Single operators: on the air at most 36 hours, shown against the time used in Contest info.
+max_on_minutes = 2160
 default_start_utc = "00:00"
 bands = ["10m"]
 modes = ["PH", "CW"]

@@ -14,6 +14,10 @@ export interface CategoryField {
 export interface ContestDef {
   id: string;
   name: string;
+  /** How long single operators may be on the air, in minutes, where the rules limit it. */
+  max_on_minutes?: number | null;
+  /** How long a gap must be to count as off time (30 minutes unless the rules say longer). */
+  min_off_minutes?: number | null;
   /** A general (DX) log: no contest period, scoring or dupes. */
   general: boolean;
   /** The operator names it and chooses the exchange. No dupes and no score. */

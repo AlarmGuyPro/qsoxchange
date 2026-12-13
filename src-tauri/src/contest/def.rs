@@ -90,6 +90,14 @@ pub struct ContestDef {
     /// America).
     #[serde(default)]
     pub one_station_on_also: Vec<u32>,
+    /// How long single operators may be on the air, in minutes (NAQP: 600 of the 720), shown against the time
+    /// used in Contest info. None where there's no limit.
+    #[serde(default)]
+    pub max_on_minutes: Option<u32>,
+    /// How long a gap between contacts must be to count as off time (30 minutes unless the rules say longer, as
+    /// CQ WPX RTTY's 60).
+    #[serde(default)]
+    pub min_off_minutes: Option<u32>,
     /// Bands scored as separate entries, e.g. HF and VHF+ in the John Moyle Field Day.
     #[serde(default)]
     pub score_groups: Vec<ScoreGroup>,

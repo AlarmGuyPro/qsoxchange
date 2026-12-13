@@ -2,7 +2,7 @@
 # https://www.rttycontesting.com/ft-challenge/rules/
 #
 # First full weekend of December, 1800 UTC Saturday to 2359 UTC Sunday (30 hours; only the first 24 hours of
-# operating are scored, with off times of at least 30 minutes: that isn't checked). FT4 and FT8 only, on 80, 40, 20,
+# operating are scored, with off times of at least 30 minutes: Contest info shows the time used against it). FT4 and FT8 only, on 80, 40, 20,
 # 15 and 10 m. Exchange: your 4-character grid square and the signal report. Each station counts once per band,
 # FT4 or FT8. A contact scores 1 point, plus 1 for each 3000 km between the centres of the two grid squares (5541 km
 # is 2 points). Multipliers are the grid fields (the first two letters, such as QF) worked on each band. Score: all
@@ -15,6 +15,8 @@ cabrillo_name = "FT-CHALLENGE"
 aliases = ["FTCHALLENGE", "FT-RU", "FT8-RU", "FT-ROUNDUP"]
 rules_url = "https://www.rttycontesting.com/ft-challenge/rules/"
 duration_minutes = 1800
+# Single operators: on the air at most 24 hours, shown against the time used in Contest info.
+max_on_minutes = 1440
 default_start_utc = "18:00"
 bands = ["80m", "40m", "20m", "15m", "10m"]
 # FT4 and FT8 log as DG.

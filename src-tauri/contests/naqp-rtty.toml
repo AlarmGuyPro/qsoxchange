@@ -2,7 +2,7 @@
 # https://ncjweb.com/naqp/ (rules: https://ncjweb.com/NAQP-Rules.pdf)
 #
 # Twice a year, on the last Saturday of February and the third full weekend of July, 1800 UTC Saturday to 0559 UTC Sunday (12 hours;
-# single operators may work 10 of them, with off times of at least 30 minutes: that isn't checked). 100 W at most
+# single operators may work 10 of them, with off times of at least 30 minutes: Contest info shows the time used against it). 100 W at most
 # (more is a checklog). Every contact has a North American station in it (Hawaii counts as North America): stations
 # elsewhere work only North America. Exchange: your name, and in North America your location: a state (Alaska and
 # Hawaii too), DC, a Canadian province or territory, or another North American country's prefix (TREY CA). From
@@ -17,6 +17,8 @@ cabrillo_name = "NAQP-RTTY"
 aliases = ["NAQPRTTY"]
 rules_url = "https://ncjweb.com/naqp/"
 duration_minutes = 720
+# Single operators: on the air at most 10 hours, shown against the time used in Contest info.
+max_on_minutes = 600
 default_start_utc = "18:00"
 bands = ["80m", "40m", "20m", "15m", "10m"]
 modes = ["RY"]

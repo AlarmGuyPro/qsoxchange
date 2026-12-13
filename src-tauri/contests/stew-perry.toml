@@ -14,6 +14,8 @@ cabrillo_name = "STEW-PERRY"
 aliases = ["STEWPERRY", "TBDC"]
 rules_url = "https://www.kkn.net/stew/stew_rules.html"
 duration_minutes = 1440
+# Single operators: on the air at most 14 hours, shown against the time used in Contest info.
+max_on_minutes = 840
 default_start_utc = "15:00"
 bands = ["160m"]
 modes = ["CW"]

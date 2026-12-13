@@ -2,7 +2,7 @@
 # https://www.arrl.org/sweepstakes
 #
 # First full weekend of November, 2100 UTC Saturday for 30 hours. Single operators may work only 24 of the
-# 30 hours, with off times of at least 30 minutes; this isn't checked here.
+# 30 hours, with off times of at least 30 minutes; Contest info shows the time used against it.
 # Exchange: serial number, precedence (Q QRP, A low power, B high power, U unlimited,
 # M multi-operator, S school), check (the last two digits of the year first
 # licensed) and ARRL or RAC section, typed as "A 72 CT". Each contact is 2 points,
@@ -14,6 +14,8 @@ region = "North America"
 cabrillo_name = "ARRL-SS-CW"
 rules_url = "https://www.arrl.org/sweepstakes"
 duration_minutes = 1800
+# Single operators: on the air at most 24 hours, shown against the time used in Contest info.
+max_on_minutes = 1440
 default_start_utc = "21:00"
 bands = ["160m", "80m", "40m", "20m", "15m", "10m", "6m", "2m"]
 modes = ["CW"]

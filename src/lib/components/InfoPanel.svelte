@@ -50,7 +50,12 @@
       .sort((a, b) => a - b),
   );
   let r = $derived(rates(times, now));
-  let breaks = $derived(onOff(times, timed ? Math.min(now, end) : now));
+  /** A gap this long between contacts is off time: 30 minutes, or longer where the rules say so. */
+  let offMin = $derived(view.contest.min_off_minutes ?? 30);
+  let breaks = $derived(onOff(times, timed ? Math.min(now, end) : now, offMin));
+  /** Single operators' limit on time on the air, if the contest has one, and how close to it: past 90% amber, over red. */
+  let limitMs = $derived((view.contest.max_on_minutes ?? 0) * 60_000);
+  let limitState = $derived(!limitMs ? "" : breaks.on > limitMs ? "over" : breaks.on >= limitMs * 0.9 ? "near" : "");
 
   const fmt = (n: number) => (n % 1 ? n.toFixed(1) : n.toLocaleString("en-AU"));
   let points = $derived(view.score.groups.reduce((a, g) => a + g.points, 0));
@@ -162,13 +167,27 @@
 
   <h4>On and off time</h4>
   <div class="tiles two">
-    <span class="tile" title="Time spent operating: gaps between contacts shorter than 30 minutes">
+    <span class="tile" title="Time spent operating: gaps between contacts shorter than {offMin} minutes">
       <b class="mono">{hm(breaks.on)}</b><i>ON</i>
     </span>
-    <span class="tile" title="Breaks: gaps of 30 minutes or more between contacts">
+    <span class="tile" title="Breaks: gaps of {offMin} minutes or more between contacts">
       <b class="mono">{hm(breaks.off)}</b><i>OFF</i>
     </span>
   </div>
+  {#if limitMs}
+    <p
+      class="limit small"
+      class:near={limitState === "near"}
+      class:over={limitState === "over"}
+      title="Single operators may be on the air {hm(limitMs)} of this contest, with breaks of at least {offMin} minutes. Multi-operator stations may usually work it all: check the rules."
+    >
+      {hm(breaks.on)} of {hm(limitMs)} on the air{limitState === "over"
+        ? ": over the single-operator limit"
+        : limitState === "near"
+          ? `: ${hm(limitMs - breaks.on)} left`
+          : ""}
+    </p>
+  {/if}
   {#if breaks.onBreak != null}
     <p class="note warn">On a break for {hm(breaks.onBreak * 60_000)}</p>
   {:else if breaks.longest}
@@ -224,6 +243,18 @@
 </section>
 
 <style>
+  /* Time on the air against the single-operator limit: amber near it, red past it. */
+  .limit {
+    margin: 4px 0 0;
+    color: var(--muted);
+  }
+  .limit.near {
+    color: var(--warn);
+  }
+  .limit.over {
+    color: var(--bad);
+    font-weight: 700;
+  }
   section {
     background: var(--panel);
     border: 1px solid var(--border);
