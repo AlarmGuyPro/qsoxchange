@@ -72,6 +72,18 @@
     note = `ESM ${config[key] ? "off" : "on"} in ${cw ? "CW" : "phone"}: Enter ${config[key] ? "logs" : "sends the next message"}`;
   }
 
+  /** The last message key sent, for = to send again (N1MM+). */
+  let lastSent: { which: KeySet; key: number } | null = null;
+
+  /** = : the last message again. */
+  export async function repeatLast() {
+    if (!lastSent) {
+      note = "Nothing sent yet to repeat";
+      return;
+    }
+    await sendKeys(lastSent.which, [lastSent.key]);
+  }
+
   /** Voice messages waiting their turn (ESM's F5 + F2 on phone): a voice message stops the one playing, so the next
    * starts when the last says it's finished. */
   let pendingVoice: { which: KeySet; key: number }[] = [];
@@ -226,6 +238,7 @@
     note = "";
     try {
       await api.keyerPlay(msg?.file ?? "");
+      lastSent = { which, key };
       onsent?.(which, key);
     } catch (e) {
       note = errorText(e);
@@ -244,6 +257,7 @@
     const m = untrack(() => macros);
     try {
       await api.keyerSendCw(cwKeyId(which, key), (callFirst ? `${m.call} ` : "") + expandCw(msg.text, m, config.cw));
+      lastSent = { which, key };
       onsent?.(which, key);
     } catch (e) {
       note = errorText(e);

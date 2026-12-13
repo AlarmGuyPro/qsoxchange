@@ -11,6 +11,7 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ### Added
 
+- **= sends the last message again**, as in N1MM+ (in a contest, from the entry line).
 - **Pin logs to the top of the list** with 📌, in the list when a database opens and under Log ▾. Pins are kept in the database, so they go with it; an older QSOXchange opens it as before.
 - **An antenna's range** under Settings › Antenna (**Only from … to … MHz**): following the radio stays inside it, and Tune refuses outside it. A SteppIR doesn't say what it covers, so a 20 to 6 m yagi is no longer sent 3.5 MHz.
 - **QSOXchange knows when the radio is transmitting**, whatever keys it (the keyer, the microphone, WSJT-X): asked of Hamlib and FLRig radios with each reading, and followed from TCI and FlexRadio. The title bar shows **TX** beside the frequency, and an UltraBeam or SteppIR following the radio waits until it's back on receive. A radio that can't say is treated as before.

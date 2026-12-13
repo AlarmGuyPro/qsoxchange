@@ -421,7 +421,7 @@
       : defaultRst
         ? "Space goes from the call to what's received, past the reports (59 / 599 already in) · Tab stops at every field and the Log button"
         : "Space or Tab moves between fields · Tab also reaches the Log button") + " · Enter logs · Esc stops sending · Alt+W wipes · Alt+arrows change band and mode" +
-      (general ? "" : " · Ctrl+M: ESM, Enter sends the next message, as in N1MM+ · Insert or ; sends his call and the exchange (F5 + F2) · ' sends TU and logs · Alt+Enter logs without sending (with ESM)"),
+      (general ? "" : " · Ctrl+M: ESM, Enter sends the next message, as in N1MM+ · Insert or ; sends his call and the exchange (F5 + F2) · ' sends TU and logs · = repeats the last message · Alt+Enter logs without sending (with ESM)"),
   );
 
   function openQrzPage() {
@@ -661,6 +661,10 @@
     } else if (keyed && inField && e.key === "'") {
       e.preventDefault();
       tuAndLog();
+    } else if (keyed && inField && e.key === "=") {
+      // = : the last message again, as in N1MM+.
+      e.preventDefault();
+      keyerBar?.repeatLast();
     } else if (e.key === "Enter") {
       e.preventDefault();
       submit();
