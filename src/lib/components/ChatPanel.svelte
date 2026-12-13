@@ -37,6 +37,57 @@
   let rooms = $state<Room[]>([]);
   let messages = $state<ChatMessage[]>([]);
   let online = $state<string[]>([]);
+
+  // ---- Stations seen in this chat lately (online, or posting), kept on this computer for each server, so those not
+  // online now can be listed as offline. The server tells everyone only who's online. ----
+  const SEEN_KEY = "qsoxchange.chat.seen.";
+  /** Forgotten after this long without being seen. */
+  const SEEN_DAYS = 30;
+  function loadSeen(server: string): Record<string, number> {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SEEN_KEY + server) ?? "{}");
+      const since = Date.now() - SEEN_DAYS * 86_400_000;
+      return Object.fromEntries(Object.entries(saved).filter(([, t]) => typeof t === "number" && t >= since)) as Record<string, number>;
+    } catch {
+      return {};
+    }
+  }
+  let seen = $state<Record<string, number>>({});
+  let seenServer = "";
+  /** Note these calls as seen now (or at `at`), and keep the list. */
+  function noteSeen(calls: string[], at = Date.now()) {
+    if (!seenServer) return;
+    let changed = false;
+    for (const c of calls) {
+      if (!c || (seen[c] ?? 0) >= at) continue;
+      seen[c] = at;
+      changed = true;
+    }
+    if (!changed) return;
+    try {
+      localStorage.setItem(SEEN_KEY + seenServer, JSON.stringify(seen));
+    } catch {
+      // Not kept: the list lasts until QSOXchange closes.
+    }
+  }
+  $effect(() => {
+    const server = config.enabled ? config.server.trim() : "";
+    if (server === seenServer) return;
+    seenServer = server;
+    seen = server ? loadSeen(server) : {};
+  });
+  // Everyone online is seen now.
+  $effect(() => {
+    const now = online;
+    untrack(() => noteSeen(now));
+  });
+  /** Stations seen lately that aren't online now, most recently seen first. */
+  let offline = $derived(
+    Object.entries(seen)
+      .filter(([c]) => !online.includes(c) && c !== me)
+      .sort((a, b) => b[1] - a[1])
+      .map(([c]) => c),
+  );
   /** Each station online and its status; and whether the server knows private messages, rooms and statuses. */
   let presence = $state<Record<string, string>>({});
   let serverV2 = $state(false);
@@ -483,6 +534,7 @@
           api.noteChat(true, `Connected to ${server} as ${me}`);
           rooms = m.rooms as Room[];
           messages = (m.history as ChatMessage[]).slice(-KEEP);
+          for (const h of messages) noteSeen([h.call], h.time);
           online = m.online as string[];
           serverV2 = Number(m.version ?? 0) >= 2;
           presence = (m.presence as Record<string, string>) ?? {};
@@ -494,6 +546,7 @@
           // One posted as we joined can be in the history already as well as arriving live.
           if (messages.some((x) => x.id === msg.id)) return;
           messages = [...messages.slice(-(KEEP - 1)), msg];
+          noteSeen([msg.call], msg.time);
           const key = keyOf(msg);
           if (key !== room) unread[key] = (unread[key] ?? 0) + 1;
           else scrollDown();
@@ -825,6 +878,11 @@
           >
             <span class="pres {st}" aria-label={st}></span><span class="mono" class:awayname={st === "away"}>{c}</span>
           </button>
+        {/each}
+        {#each offline as c (c)}
+          <span class="user offline" title="{c}: offline, last seen {new Date(seen[c]).toLocaleString()}">
+            <span class="gone" aria-label="offline">✕</span><span class="mono">{c}</span>
+          </span>
         {/each}
         {#if status === "on" && !serverV2}
           <p class="oldserver">
@@ -1190,6 +1248,19 @@
   .awayname {
     font-style: italic;
     opacity: 0.55;
+  }
+  /* Offline (seen lately, not online now): shaded, with a cross where the dot would be. */
+  .user.offline {
+    cursor: default;
+    opacity: 0.45;
+  }
+  .gone {
+    width: 8px;
+    flex: none;
+    text-align: center;
+    font-size: 0.7rem;
+    line-height: 1;
+    color: var(--muted);
   }
   .pres.busy {
     background: var(--bad);

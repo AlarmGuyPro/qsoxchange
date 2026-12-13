@@ -29,6 +29,7 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ### Changed
 
+- **Chat lists who's offline**: below the stations online, those seen in the chat in the last 30 days and not online now, shaded, with ✕ (hover for when they were last seen). Remembered on this computer for each chat server.
 - **Chat: someone away shows shaded and in italics** in the list of who's online, beside the amber dot.
 - **The log setup fits without scrolling**: contest and exchange, categories, and station details side by side (fewer columns in a narrow window), the station details two to a row.
 
