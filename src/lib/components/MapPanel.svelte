@@ -278,40 +278,65 @@
 
   /** Esri's world at zoom 3 (8 × 8 tiles, 2048 pixels across), turned from Web Mercator into a flat map of the world
    * (latitude straight down the picture), as `paintPicture` samples. Beyond 85° (where Mercator stops) the edge
-   * row is repeated. */
-  function loadEsri(which: keyof typeof ESRI) {
+   * row is repeated.
+   *
+   * Kept out of the way of everything else, which shares this thread (the band spectrum's animation especially):
+   * it waits until start-up has settled, then turns the picture a strip of rows at a time, letting the rest draw
+   * between strips, on canvases kept in memory rather than on the graphics card, so reading them back doesn't stall. */
+  async function loadEsri(which: keyof typeof ESRI) {
     if (pictures[which] || loading.has(which)) return;
     loading.add(which);
-    const Z = 3;
-    const N = 1 << Z;
-    const S = 256 * N;
-    const merc = document.createElement("canvas");
-    merc.width = merc.height = S;
-    const mg = merc.getContext("2d")!;
-    const tiles: Promise<void>[] = [];
-    for (let x = 0; x < N; x++)
-      for (let y = 0; y < N; y++) {
-        const img = new Image();
-        img.crossOrigin = "anonymous";
-        img.src = `${ESRI[which]}/${Z}/${y}/${x}`;
-        tiles.push(img.decode().then(() => mg.drawImage(img, x * 256, y * 256)));
-      }
-    Promise.all(tiles)
-      .then(() => {
-        const flat = document.createElement("canvas");
-        flat.width = S;
-        flat.height = S / 2;
-        const fg = flat.getContext("2d", { willReadFrequently: true })!;
-        for (let v = 0; v < flat.height; v++) {
-          const lat = Math.min(85.05, Math.max(-85.05, 90 - ((v + 0.5) / flat.height) * 180)) * D2R;
-          const y = ((1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2) * S;
-          fg.drawImage(merc, 0, Math.min(S - 1, Math.max(0, Math.floor(y))), S, 1, 0, v, S, 1);
+    try {
+      await afterStartup();
+      const Z = 3;
+      const N = 1 << Z;
+      const S = 256 * N;
+      const merc = document.createElement("canvas");
+      merc.width = merc.height = S;
+      const mg = merc.getContext("2d", { willReadFrequently: true })!;
+      const tiles: Promise<void>[] = [];
+      for (let x = 0; x < N; x++)
+        for (let y = 0; y < N; y++) {
+          const img = new Image();
+          img.crossOrigin = "anonymous";
+          img.src = `${ESRI[which]}/${Z}/${y}/${x}`;
+          tiles.push(img.decode().then(() => mg.drawImage(img, x * 256, y * 256)));
         }
-        pictures[which] = { w: flat.width, h: flat.height, px: fg.getImageData(0, 0, flat.width, flat.height).data };
-        picturesVersion++;
-      })
-      .catch(() => (lookProblem = "Couldn't fetch Esri's map: is there an internet connection?"))
-      .finally(() => loading.delete(which));
+      await Promise.all(tiles);
+      const w = S;
+      const h = S / 2;
+      const px = new Uint8ClampedArray(w * h * 4);
+      const ROWS = 32;
+      const strip = document.createElement("canvas");
+      strip.width = w;
+      strip.height = ROWS;
+      const sg = strip.getContext("2d", { willReadFrequently: true })!;
+      for (let v0 = 0; v0 < h; v0 += ROWS) {
+        const n = Math.min(ROWS, h - v0);
+        for (let r = 0; r < n; r++) {
+          const v = v0 + r;
+          const lat = Math.min(85.05, Math.max(-85.05, 90 - ((v + 0.5) / h) * 180)) * D2R;
+          const y = ((1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2) * S;
+          sg.drawImage(merc, 0, Math.min(S - 1, Math.max(0, Math.floor(y))), S, 1, 0, r, S, 1);
+        }
+        px.set(sg.getImageData(0, 0, w, n).data, v0 * w * 4);
+        // The spectrum and the rest draw between strips.
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      pictures[which] = { w, h, px };
+      picturesVersion++;
+    } catch {
+      lookProblem = "Couldn't fetch Esri's map: is there an internet connection?";
+    } finally {
+      loading.delete(which);
+    }
+  }
+
+  /** A moment after the window has opened: what's needed at start-up goes first. */
+  function afterStartup(): Promise<void> {
+    const since = performance.now();
+    const wait = Math.max(0, 2500 - since);
+    return new Promise((r) => setTimeout(r, wait));
   }
   /** Bumped as each picture arrives, so the map is drawn again with it. */
   let picturesVersion = $state(0);
@@ -1283,7 +1308,9 @@
       readColors();
       if (colors.line !== was) baseSig = "";
     }
-    const sig = `${proj}|${look}:${picturesVersion}|${zoom.toFixed(3)}|${cLon.toFixed(2)}|${cLat.toFixed(2)}|${W}x${H}|${layers.night}|${layers.log}|${layers.dxcc}|${layers.aurora}:${auroraVersion}|${logVersion}|${bandOnly}|${Math.floor((scrubAt ?? 0) / 60_000)}`;
+    // A replay redraws the background as its clock moves: each minute, or with a picture (whose every pixel is
+    // sampled again) each ten, in which the gray line moves 2.5°.
+    const sig = `${proj}|${look}:${picturesVersion}|${zoom.toFixed(3)}|${cLon.toFixed(2)}|${cLat.toFixed(2)}|${W}x${H}|${layers.night}|${layers.log}|${layers.dxcc}|${layers.aurora}:${auroraVersion}|${logVersion}|${bandOnly}|${Math.floor((scrubAt ?? 0) / (look === "dots" ? 60_000 : 600_000))}`;
     if (scrubAt !== null && playing) {
       const prev = scrubAt;
       scrubAt = prev + (now - last0) * speed;
