@@ -51,6 +51,9 @@
   let width = $state(0);
   const WIDE = 520;
   let wide = $derived(width >= WIDE);
+  /** Wider still (the pop-out as it opens): the comment gets a column too. */
+  const WIDER = 760;
+  let wider = $derived(width >= WIDER);
   /** Details: a second line under each spot, with its mode, time, spotter and comment (in a wide tile, the comment). */
   let details = $state(
     (() => {
@@ -71,6 +74,7 @@
   const modeOf = (s: Spot) => (s.band ? spotMode(s.band, s.freq_khz, s.comment) : null) ?? "";
   /** A spot's second line: what the columns don't already show. */
   function detailLine(s: Spot): string {
+    if (wider) return "";
     return (wide ? [s.comment] : [modeOf(s), hhmm(s.time), s.spotter, s.comment]).filter(Boolean).join(" · ");
   }
   /** Time frames offered, in minutes; the app keeps two hours of spots. */
@@ -254,7 +258,10 @@
       class:on={details}
       onclick={() => (details = !details)}
       aria-pressed={details}
-      title={wide
+      disabled={wider}
+      title={wider
+        ? "Everything is in the columns at this width"
+        : wide
         ? "A second line under each spot with its comment"
         : "A second line under each spot: its mode, time (UTC), who spotted it, and the comment. Widen the tile or pop it out for them as columns."}
       >Details</button
@@ -290,7 +297,20 @@
   {/if}
 
   {#if shown.length}
-    <ul class:wide>
+    <ul class:wide class:wider>
+      {#if wide}
+        <!-- The columns' names, lined up with the rows below. -->
+        <li class="colhead" aria-hidden="true">
+          <span class="freq">kHz</span>
+          <span>Call</span>
+          <span>Country</span>
+          <span>Mode</span>
+          <span>UTC</span>
+          <span>Spotter</span>
+          {#if wider}<span>Comment</span>{/if}
+          <span></span>
+        </li>
+      {/if}
       {#each shown as s (`${s.call}|${s.band}`)}
         <li>
           <button
@@ -314,6 +334,7 @@
               <span class="mono col mode">{modeOf(s)}</span>
               <span class="mono col">{hhmm(s.time)}</span>
               <span class="mono col spotter" title="Spotted by {s.spotter}">{s.spotter}</span>
+              {#if wider}<span class="col comment" title={s.comment}>{s.comment}</span>{/if}
             {/if}
             {#if s.need}
               <span class="tag" class:band={s.need === "band"}>{s.need === "country" ? "ATNO" : s.band}</span>
@@ -516,9 +537,40 @@
     white-space: nowrap;
   }
   /* One line per spot: a long name is cut short, and shown whole on hover. */
-  /* Wide: mode, time and spotter as columns. */
-  ul.wide li button {
-    grid-template-columns: 4.2em 6.6em 1fr 3.6em 2.8em 7.5em auto;
+  /* Wide: mode, time and spotter as columns, and wider still the comment. Every column but the country (and the
+     comment) has a fixed width, so the columns line up from row to row whatever the tag at the end says. */
+  ul.wide li button,
+  ul.wide .colhead {
+    grid-template-columns: 4.4em 6.6em minmax(5em, 1fr) 4.4em 2.8em 6.8em 3.8em;
+  }
+  ul.wider li button,
+  ul.wider .colhead {
+    grid-template-columns: 4.4em 6.6em minmax(5em, 1fr) 4.4em 2.8em 6.8em minmax(6em, 1.4fr) 3.8em;
+  }
+  .colhead {
+    display: grid;
+    gap: 6px;
+    padding: 0 4px 3px;
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 2px;
+    position: sticky;
+    top: 0;
+    background: var(--panel);
+  }
+  .colhead .freq {
+    text-align: right;
+  }
+  .comment {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  ul.wide .tag,
+  ul.wide .worked {
+    justify-self: end;
   }
   .col {
     color: var(--muted);

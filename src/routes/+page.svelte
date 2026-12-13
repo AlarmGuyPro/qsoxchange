@@ -540,6 +540,9 @@
     win.once("tauri://error", (e) => say(`Couldn't open mission control: ${e.payload}`, true));
   }
 
+  /** The DX cluster window's width: room for its mode, time, spotter and comment columns. */
+  const CLUSTER_WIDTH = 860;
+
   /** The chat window's size when it first opens. */
   const CHAT_SIZE = { width: 440, height: 620 };
 
@@ -551,10 +554,20 @@
     const win = new WebviewWindow(label, {
       url: `index.html?panel=${id}`,
       title: `QSOXchange · ${PANEL_TITLES[id]}`,
-      width: id === "map" ? 900 : id === "chat" ? CHAT_SIZE.width : id === "cluster" || id === "dxped" ? 380 : 320,
+      width: id === "map" ? 900 : id === "chat" ? CHAT_SIZE.width : id === "cluster" ? CLUSTER_WIDTH : id === "dxped" ? 380 : 320,
       height: id === "bands" ? 420 : id === "map" ? 420 : id === "chat" ? CHAT_SIZE.height : 560,
       focus: !behind,
     });
+    // The DX cluster comes back at the size it was last, but no narrower than it needs for every column.
+    if (id === "cluster")
+      win.once("tauri://created", async () => {
+        try {
+          const size = (await win.innerSize()).toLogical(await win.scaleFactor());
+          if (size.width < CLUSTER_WIDTH) await win.setSize(new LogicalSize(CLUSTER_WIDTH, Math.max(size.height, 560)));
+        } catch {
+          // Left as it is.
+        }
+      });
     // The chat comes back at the size it was last; one stretched taller than most of the screen goes back to its own.
     if (id === "chat")
       win.once("tauri://created", async () => {
