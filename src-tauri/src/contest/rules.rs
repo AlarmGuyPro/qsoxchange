@@ -245,6 +245,19 @@ pub fn cwt(s: &str) -> Option<(String, String)> {
     ok.then(|| (name.clone(), other.clone()))
 }
 
+/// An NAQP exchange: the name, and the location a North American station sends (a state, province or prefix;
+/// none, or "DX", from outside North America).
+pub fn naqp(s: &str) -> Option<(String, Option<String>)> {
+    let parts: Vec<String> = s.split_whitespace().map(|p| p.to_ascii_uppercase()).collect();
+    let (name, place) = match parts.as_slice() {
+        [name] => (name, None),
+        [name, place] => (name, Some(place)),
+        _ => return None,
+    };
+    let ok = name.chars().all(|c| c.is_ascii_alphabetic() || c == '-') && place.is_none_or(|p| p.chars().all(|c| c.is_ascii_alphanumeric()));
+    ok.then(|| (name.clone(), place.filter(|p| *p != "DX").cloned()))
+}
+
 /// A CQ zone, 1 to 40.
 pub fn cq_zone(s: &str) -> Option<u8> {
     s.trim().parse::<u8>().ok().filter(|z| (1..=40).contains(z))

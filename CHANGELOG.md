@@ -11,6 +11,8 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ### Added
 
+- **North American QSO Party (NAQP)**, CW, SSB and RTTY, from the 2026 rules: 12 hours, the exchange your name and (in North America) state, province or prefix, typed as `TREY CA`; 1 point a contact; the states (Alaska and Hawaii too), DC, the Canadian provinces and territories and the other North American countries as multipliers on each band. Stations outside North America send their name only and work North America only.
+- **Custom contests:** `number_rules = "naqp"`, `one_station_on_also` (countries counted as on that continent too), and `only_cont` for country multipliers.
 - **Scandinavian Activity Contest (SAC)**, CW and SSB, from its 2026 rules: Scandinavian stations score 2 for Europe and 3 beyond it, with DXCC countries on each band as multipliers; everyone else scores for Scandinavian stations, 1, or 3 on 80 and 40 m from outside Europe, with each Scandinavian country's call areas on each band (SM3, SK3 and 7S3 are one; a call with no digit is area 0).
 - **Custom contests:** `[home]` can name countries without a code of their own (its `name` says what their stations are called), points `kind = "sac"`, and `first_digit_area` for call-area multipliers.
 - **International FT Challenge**, the December FT4 and FT8 contest that took the FT Roundup's place in 2024: 80 to 10 m, a grid square exchange, 1 point plus 1 for each 3000 km, and grid fields on each band as multipliers.

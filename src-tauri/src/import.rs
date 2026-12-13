@@ -282,6 +282,16 @@ fn n1mm_exchange(rec: &Record, def: &ContestDef) -> String {
                 .collect::<Vec<_>>()
                 .join(" ")
         }
+        // NAQP: the name, and the state or province N1MM keeps apart.
+        NumberRules::Naqp => {
+            let place = ["STATE", "VE_PROV", "APP_N1MM_EXCHANGE1"].iter().map(|k| get(rec, k)).find(|s| !s.is_empty());
+            [get(rec, "NAME"), place.unwrap_or_default()]
+                .iter()
+                .filter(|p| !p.is_empty())
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" ")
+        }
         NumberRules::Plain => String::new(),
     }
 }

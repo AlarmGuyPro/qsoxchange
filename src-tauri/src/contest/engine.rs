@@ -156,6 +156,8 @@ fn station_invalid(def: &ContestDef, q: &Qso, places: &Places) -> Option<String>
     if !def.one_station_on.is_empty()
         && let (Some(mine), Some(theirs)) = (&places.me, places.of(&q.call))
         && mine.cont != def.one_station_on
+        && !def.one_station_on_also.contains(&mine.dxcc)
+        && !def.one_station_on_also.contains(&theirs.dxcc)
         // African Italy and other WAE-only countries count as Europe in WAE.
         && (theirs.cont != def.one_station_on && !(def.one_station_on == "EU" && !theirs.wae.is_empty()))
     {
@@ -350,6 +352,14 @@ fn structured_problem(def: &ContestDef, q: &Qso, places: &Places) -> Option<Stri
         NumberRules::Cwt => rules::cwt(x)
             .is_none()
             .then(|| "received name and number missing, like BOB 1234".to_string()),
+        NumberRules::Naqp => match rules::naqp(x) {
+            None => Some("received name missing, like TREY CA".to_string()),
+            // A station in the states or Canada sends where it is.
+            Some((_, place)) if places.of(&q.call).is_some_and(|c| def.home_dxcc().contains(&c.dxcc)) => {
+                place.and_then(|p| rules::ten_state(&p)).is_none().then(|| "received state or province missing, like TREY CA".to_string())
+            }
+            Some(_) => None,
+        },
         NumberRules::Commonwealth => (!x.is_empty() && !rules::is_hq(x))
             .then(|| format!("{} isn't HQ: leave it empty unless the station sent HQ", x.to_ascii_uppercase())),
         NumberRules::CqWwRtty => {
@@ -749,6 +759,9 @@ fn mult_value(def: &ContestDef, m: &Multiplier, setup: &LogSetup, q: &Qso, prefi
             if !m.only_dxcc.is_empty() && !m.only_dxcc.contains(&c.dxcc) {
                 return None;
             }
+            if !m.only_cont.is_empty() && !m.only_cont.contains(&c.cont) {
+                return None;
+            }
             if m.call_areas.contains(&c.dxcc) {
                 if m.first_digit_area {
                     let d = callsign::wpx_prefix(&q.call).chars().find(|c| c.is_ascii_digit()).unwrap_or('0');
@@ -779,6 +792,7 @@ fn mult_value(def: &ContestDef, m: &Multiplier, setup: &LogSetup, q: &Qso, prefi
                 NumberRules::Arrl10 if theirs.dxcc == 50 => format!("XE {}", rules::mexican_state(&q.rcvd_exch)?),
                 NumberRules::Arrl10 => rules::ten_state(&q.rcvd_exch)?,
                 NumberRules::CqWwRtty => rules::arrl_state(&rules::cqww_rtty(&q.rcvd_exch)?.1?)?,
+                NumberRules::Naqp => rules::ten_state(&rules::naqp(&q.rcvd_exch)?.1?)?,
                 _ => rules::arrl_state(&q.rcvd_exch)?,
             }
         }

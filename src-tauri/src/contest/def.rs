@@ -86,6 +86,10 @@ pub struct ContestDef {
     /// stations work anyone, and everyone else works only Oceania.
     #[serde(default)]
     pub one_station_on: String,
+    /// DXCC entities that count as on `one_station_on` too (NAQP: Hawaii, which is in Oceania, counts as North
+    /// America).
+    #[serde(default)]
+    pub one_station_on_also: Vec<u32>,
     /// Bands scored as separate entries, e.g. HF and VHF+ in the John Moyle Field Day.
     #[serde(default)]
     pub score_groups: Vec<ScoreGroup>,
@@ -263,6 +267,10 @@ pub enum NumberRules {
     /// A code from the stations of the contest's home countries (`[home]`), a serial number (or nothing) from the
     /// rest: a state in the RTTY Roundup, a section in ARRL 160, an oblast in the Russian DX Contest.
     Home,
+    /// NAQP: the operator's name, and from a North American station its location: a state (Alaska and Hawaii
+    /// included), DC, a Canadian province or territory, or another North American country's prefix ("TREY CA").
+    /// Stations outside North America send the name only ("AKI", logged as "AKI DX").
+    Naqp,
 }
 
 /// Who may work whom, in contests where stations are "home" or "away" (W/VE and the rest, or Japan and DX).
@@ -639,6 +647,9 @@ pub struct Multiplier {
     /// For country multipliers: only these DXCC entities count (UBA: the European Union's).
     #[serde(default)]
     pub only_dxcc: Vec<u32>,
+    /// For country multipliers: only countries on these continents count (NAQP: North America's).
+    #[serde(default)]
+    pub only_cont: Vec<String>,
     /// For country multipliers: these DXCC entities count by call area (PACC: W1, W2 ... VE1, VO1, VY1 ...).
     #[serde(default)]
     pub call_areas: Vec<u32>,
@@ -705,6 +716,8 @@ impl ContestDef {
             NumberRules::Arrl10 => &[291, 1, 50, 110, 6],
             // Serbia: YU and YT stations, which send a county.
             NumberRules::Yudx => &[296],
+            // NAQP: the states (Alaska and Hawaii too) and Canada send a state or province.
+            NumberRules::Naqp => &[291, 1, 6, 110],
             // Any other: the countries `[home]` names, which needn't send a code of their own (SAC).
             _ => self.home.as_ref().map_or(&[], |h| h.dxcc.as_slice()),
         }
@@ -864,9 +877,12 @@ impl ContestDef {
                 return Err(format!("{}: grid field multipliers need a locator in the exchange", self.id));
             }
             if m.kind == MultKind::State
-                && !matches!(self.number_rules, NumberRules::ArrlDx | NumberRules::Cq160 | NumberRules::Arrl10 | NumberRules::CqWwRtty)
+                && !matches!(
+                    self.number_rules,
+                    NumberRules::ArrlDx | NumberRules::Cq160 | NumberRules::Arrl10 | NumberRules::CqWwRtty | NumberRules::Naqp
+                )
             {
-                return Err(format!("{}: state multipliers need number_rules arrl_dx, cq160, arrl10 or cq_ww_rtty", self.id));
+                return Err(format!("{}: state multipliers need number_rules arrl_dx, cq160, arrl10, cq_ww_rtty or naqp", self.id));
             }
             if m.kind == MultKind::County && self.number_rules != NumberRules::Yudx {
                 return Err(format!("{}: county multipliers need number_rules = \"yudx\"", self.id));

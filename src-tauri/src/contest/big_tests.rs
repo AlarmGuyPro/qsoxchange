@@ -1228,6 +1228,36 @@ fn wwff_references_and_upload_files_beside_pota() {
 }
 
 #[test]
+fn naqp_counts_states_provinces_and_north_american_countries_on_each_band() {
+    let d = def("naqp-cw");
+    let s = setup("naqp-cw", "W1AW", "HIRAM CT");
+    let q = [
+        qso(1, 1, "K1ABC", "20m", "CW", "", "TREY CA"),   // a state: 1 point, CA
+        qso(2, 2, "VE3ABC", "20m", "CW", "", "BOB ON"),   // a province: ON
+        qso(3, 3, "XE1ABC", "20m", "CW", "", "JUAN XE"),  // another North American country: Mexico
+        qso(4, 4, "KH6ABC", "20m", "CW", "", "LLOYD HI"), // Hawaii is a state here
+        qso(5, 5, "DL1ABC", "20m", "CW", "", "HANS"),     // outside North America: a point, not a multiplier
+        qso(6, 6, "K2ABC", "40m", "CW", "", "TREY CA"),   // CA again, on another band
+        qso(7, 7, "K3ABC", "20m", "CW", "", "AL"),        // a name only from a W station: a warning
+    ];
+    let e = run(&d, &s, &q);
+    let points: Vec<f64> = e.results.iter().map(|r| r.points).collect();
+    assert_eq!(points, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
+    assert!(e.results[4].mult.is_empty() && e.results[4].invalid.is_none());
+    assert!(e.results[6].warning.as_deref().unwrap().contains("state or province"), "{:?}", e.results[6].warning);
+    // 20 m: CA, ON, Mexico, HI; 40 m: CA.
+    assert_eq!(e.score.groups[0].mults, 5);
+    // Outside North America, only North American stations count; Hawaii counts as North America.
+    let dx = setup("naqp-cw", "VK2YI", "TREY");
+    let e = run(&d, &dx, &[qso(1, 1, "JA1ABC", "20m", "CW", "", "TARO"), qso(2, 2, "KH6ABC", "20m", "CW", "", "LLOYD HI")]);
+    assert!(e.results[0].invalid.as_deref().unwrap().contains("North America"));
+    assert!(e.results[1].invalid.is_none());
+    // Cabrillo: the name and location, and DX for a name alone.
+    let line = squeeze(&cabrillo::qso_line(&d, "W1AW", &q[4]));
+    assert!(line.ends_with("DL1ABC HANS DX"), "{line}");
+}
+
+#[test]
 fn sac_scores_each_side_by_its_own_rules() {
     let d = def("sac-cw");
     let with_nr = |id: i64, minute: i64, call: &str, band: &str| {
