@@ -55,11 +55,33 @@ pub struct AntennaConfig {
     pub follow: bool,
     /// How far (kHz) the radio must be from where the antenna is tuned before it follows.
     pub step_khz: u32,
+    /// The range the antenna is tuned within, in MHz (0 for no limit): a SteppIR doesn't say what it covers, so a
+    /// yagi for 20 to 6 m isn't sent 3.5 MHz. Following the radio stays inside it, and Tune refuses outside it.
+    pub min_mhz: f64,
+    pub max_mhz: f64,
+}
+
+impl AntennaConfig {
+    /// The range set here, in kHz, if any: from the lower limit (or the bottom) to the upper (or the top).
+    fn limits(&self) -> Option<(u32, u32)> {
+        let khz = |mhz: f64| (mhz * 1000.0).round() as u32;
+        (self.min_mhz > 0.0 || self.max_mhz > 0.0).then(|| {
+            (if self.min_mhz > 0.0 { khz(self.min_mhz) } else { 0 }, if self.max_mhz > 0.0 { khz(self.max_mhz) } else { u32::MAX })
+        })
+    }
 }
 
 impl Default for AntennaConfig {
     fn default() -> Self {
-        AntennaConfig { kind: AntennaKind::None, serial_port: String::new(), baud: 9600, follow: true, step_khz: 25 }
+        AntennaConfig {
+            kind: AntennaKind::None,
+            serial_port: String::new(),
+            baud: 9600,
+            follow: true,
+            step_khz: 25,
+            min_mhz: 0.0,
+            max_mhz: 0.0,
+        }
     }
 }
 
@@ -198,11 +220,15 @@ fn run(
                                 _ => CmdKind::Other,
                             };
                             let result = match cmd {
-                                Command::Tune(khz, dir) => ctl.tune(khz, dir.unwrap_or(dir_now), &now),
+                                Command::Tune(khz, dir) => match outside(&cfg, khz) {
+                                    Some(why) => Err(why),
+                                    None => ctl.tune(khz, dir.unwrap_or(dir_now), &now),
+                                },
                                 Command::Direction(dir) => {
                                     // Where it's tuned now; or, retracted, where the radio is.
                                     let khz = now.freq_khz.filter(|&k| k > 0).or_else(|| radio_khz(&rig));
                                     match khz {
+                                        Some(khz) if let Some(why) = outside(&cfg, khz) => Err(why),
                                         Some(khz) => ctl.tune(khz, dir, &now),
                                         None => Err("The antenna is retracted: tune it to a frequency first".into()),
                                     }
@@ -261,6 +287,20 @@ fn run(
     }
 }
 
+/// Why `khz` can't be tuned, if it's outside the range set in the antenna's settings.
+fn outside(cfg: &AntennaConfig, khz: u32) -> Option<String> {
+    let (lo, hi) = cfg.limits()?;
+    (khz < lo || khz > hi).then(|| {
+        let mhz = |k: u32| format!("{:.3}", f64::from(k) / 1000.0).trim_end_matches('0').trim_end_matches('.').to_string();
+        let range = match (cfg.min_mhz > 0.0, cfg.max_mhz > 0.0) {
+            (true, true) => format!("{} to {} MHz", mhz(lo), mhz(hi)),
+            (true, false) => format!("from {} MHz", mhz(lo)),
+            _ => format!("up to {} MHz", mhz(hi)),
+        };
+        format!("{} MHz is outside the antenna's range set in its settings ({range})", mhz(khz))
+    })
+}
+
 /// The radio's frequency in kHz, when it's connected.
 fn radio_khz(rig: &crate::rig::Rig) -> Option<u32> {
     let s = rig.status();
@@ -281,7 +321,7 @@ fn follow_radio(
     report: &Report,
     follow: &mut Follow,
 ) {
-    let Some(khz) = follow.wants(radio_khz(rig), report, cfg.step_khz, Instant::now()) else {
+    let Some(khz) = follow.wants(radio_khz(rig), report, cfg.step_khz, cfg.limits(), Instant::now()) else {
         return;
     };
     let now = shared.guard().clone();
@@ -294,7 +334,8 @@ impl Follow {
     /// The frequency to tune the antenna to now, if any: the radio's (`radio`, kHz; None when it isn't connected),
     /// once it has stayed there a moment, when it's within the antenna's range and far enough from where it's tuned,
     /// and not already sent.
-    fn wants(&mut self, radio: Option<u32>, report: &Report, step_khz: u32, now: Instant) -> Option<u32> {
+    /// `limits` is the range set in the antenna's settings (kHz), if any.
+    fn wants(&mut self, radio: Option<u32>, report: &Report, step_khz: u32, limits: Option<(u32, u32)>, now: Instant) -> Option<u32> {
         let Some(khz) = radio else {
             *self = Follow::default();
             return None;
@@ -308,7 +349,8 @@ impl Follow {
         }
         let in_range = report
             .range_mhz
-            .is_none_or(|(lo, hi)| khz >= u32::from(lo) * 1000 && khz <= u32::from(hi) * 1000 + 999);
+            .is_none_or(|(lo, hi)| khz >= u32::from(lo) * 1000 && khz <= u32::from(hi) * 1000 + 999)
+            && limits.is_none_or(|(lo, hi)| (lo..=hi).contains(&khz));
         let far = report.freq_khz == 0 || khz.abs_diff(report.freq_khz) >= step_khz.max(1);
         (in_range && far).then_some(khz)
     }
@@ -411,30 +453,48 @@ mod tests {
         let later = |ms: u64| t0 + Duration::from_millis(ms);
         let mut f = Follow::default();
         // First seen: wait for it to settle.
-        assert_eq!(f.wants(Some(14_200), &tuned(14_000), 25, t0), None);
-        assert_eq!(f.wants(Some(14_200), &tuned(14_000), 25, later(1000)), None);
-        assert_eq!(f.wants(Some(14_200), &tuned(14_000), 25, later(1600)), Some(14_200));
+        assert_eq!(f.wants(Some(14_200), &tuned(14_000), 25, None, t0), None);
+        assert_eq!(f.wants(Some(14_200), &tuned(14_000), 25, None, later(1000)), None);
+        assert_eq!(f.wants(Some(14_200), &tuned(14_000), 25, None, later(1600)), Some(14_200));
         // Not taken: tried again after another settle, three times in all, then left.
         f.tried(false, later(1600));
-        assert_eq!(f.wants(Some(14_200), &tuned(14_000), 25, later(2000)), None);
-        assert_eq!(f.wants(Some(14_200), &tuned(14_000), 25, later(3200)), Some(14_200));
+        assert_eq!(f.wants(Some(14_200), &tuned(14_000), 25, None, later(2000)), None);
+        assert_eq!(f.wants(Some(14_200), &tuned(14_000), 25, None, later(3200)), Some(14_200));
         f.tried(false, later(3200));
-        assert_eq!(f.wants(Some(14_200), &tuned(14_000), 25, later(4800)), Some(14_200));
+        assert_eq!(f.wants(Some(14_200), &tuned(14_000), 25, None, later(4800)), Some(14_200));
         f.tried(false, later(4800));
-        assert_eq!(f.wants(Some(14_200), &tuned(14_000), 25, later(9000)), None);
+        assert_eq!(f.wants(Some(14_200), &tuned(14_000), 25, None, later(9000)), None);
         // The radio moves: a fresh start. Taken: sent once.
-        assert_eq!(f.wants(Some(21_200), &tuned(14_000), 25, later(9000)), None);
-        assert_eq!(f.wants(Some(21_200), &tuned(14_000), 25, later(10_600)), Some(21_200));
+        assert_eq!(f.wants(Some(21_200), &tuned(14_000), 25, None, later(9000)), None);
+        assert_eq!(f.wants(Some(21_200), &tuned(14_000), 25, None, later(10_600)), Some(21_200));
         f.tried(true, later(10_600));
-        assert_eq!(f.wants(Some(21_200), &tuned(14_000), 25, later(12_000)), None);
+        assert_eq!(f.wants(Some(21_200), &tuned(14_000), 25, None, later(12_000)), None);
         // Close to where it's tuned, out of its range, or no radio: nothing.
         let mut f = Follow::default();
-        f.wants(Some(14_210), &tuned(14_200), 25, t0);
-        assert_eq!(f.wants(Some(14_210), &tuned(14_200), 25, later(2000)), None);
+        f.wants(Some(14_210), &tuned(14_200), 25, None, t0);
+        assert_eq!(f.wants(Some(14_210), &tuned(14_200), 25, None, later(2000)), None);
         let mut f = Follow::default();
-        f.wants(Some(3_550), &tuned(14_200), 25, t0);
-        assert_eq!(f.wants(Some(3_550), &tuned(14_200), 25, later(2000)), None);
-        assert_eq!(Follow::default().wants(None, &tuned(14_200), 25, t0), None);
+        f.wants(Some(3_550), &tuned(14_200), 25, None, t0);
+        assert_eq!(f.wants(Some(3_550), &tuned(14_200), 25, None, later(2000)), None);
+        assert_eq!(Follow::default().wants(None, &tuned(14_200), 25, None, t0), None);
+    }
+
+    #[test]
+    fn follows_only_within_the_range_set() {
+        let t0 = Instant::now();
+        let later = t0 + Duration::from_millis(2000);
+        let steppir = Report { freq_khz: 14_200, ..Default::default() };
+        let cfg = AntennaConfig { min_mhz: 13.8, max_mhz: 54.0, ..Default::default() };
+        let mut f = Follow::default();
+        f.wants(Some(3_550), &steppir, 25, cfg.limits(), t0);
+        assert_eq!(f.wants(Some(3_550), &steppir, 25, cfg.limits(), later), None, "80 m is below a 20-6 m yagi");
+        let mut f = Follow::default();
+        f.wants(Some(21_200), &steppir, 25, cfg.limits(), t0);
+        assert_eq!(f.wants(Some(21_200), &steppir, 25, cfg.limits(), later), Some(21_200));
+        assert!(outside(&cfg, 7_100).unwrap().contains("13.8 to 54 MHz"));
+        assert_eq!(outside(&cfg, 50_100), None);
+        assert_eq!(AntennaConfig::default().limits(), None, "no limit to start with");
+        assert_eq!(AntennaConfig { max_mhz: 30.0, ..Default::default() }.limits(), Some((0, 30_000)));
     }
 
     #[test]

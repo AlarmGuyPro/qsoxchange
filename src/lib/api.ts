@@ -612,6 +612,9 @@ export interface AntennaConfig {
   follow: boolean;
   /** How far (kHz) the radio must move from where the antenna is tuned before it follows. */
   step_khz: number;
+  /** The range the antenna is tuned within, in MHz (0 for no limit): following stays inside it, Tune refuses outside it. */
+  min_mhz?: number;
+  max_mhz?: number;
 }
 
 /** 0 normal, 1 turned round (180°), 2 both ways, 3 ¾ wave (a SteppIR vertical). */

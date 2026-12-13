@@ -11,6 +11,7 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ### Added
 
+- **An antenna's range** under Settings › Antenna (**Only from … to … MHz**): following the radio stays inside it, and Tune refuses outside it. A SteppIR doesn't say what it covers, so a 20 to 6 m yagi is no longer sent 3.5 MHz.
 - **QSOXchange knows when the radio is transmitting**, whatever keys it (the keyer, the microphone, WSJT-X): asked of Hamlib and FLRig radios with each reading, and followed from TCI and FlexRadio. The title bar shows **TX** beside the frequency, and an UltraBeam or SteppIR following the radio waits until it's back on receive. A radio that can't say is treated as before.
 
 - **ALARA Contest**, the Australian Ladies Amateur Radio Association's, from its rules: phone and CW on 80 to 10 m, the exchange your name and ALARA, YL or OM (`JENNY YL`); 5 points for an ALARA member, 4 for another YL and, for a YL, 3 for an OM (OMs work YLs only), CW double; no multipliers; a station again on the same band and mode after more than an hour.

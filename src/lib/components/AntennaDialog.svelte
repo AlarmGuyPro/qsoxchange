@@ -115,6 +115,12 @@
   }
 
   const mhz = (khz: number) => (khz / 1000).toFixed(3);
+
+  /** The settings to connect with: an emptied range box is no limit (0), as the settings file keeps it. */
+  function cleaned(): AntennaConfig {
+    const c = $state.snapshot(config) as AntennaConfig;
+    return { ...c, min_mhz: Number(c.min_mhz) || 0, max_mhz: Number(c.max_mhz) || 0 };
+  }
 </script>
 
 <Modal title="Antenna control" {onclose} {inline}>
@@ -169,6 +175,18 @@
         <label title="How far the radio must move from where the antenna is tuned before it retunes: fewer motor moves">
           Retune after (kHz)
           <input type="number" bind:value={config.step_khz} min="1" max="500" step="5" disabled={!config.follow} />
+        </label>
+      </div>
+      <div class="row">
+        <label
+          title="The lowest frequency the antenna covers, in MHz: following the radio stays above it, and Tune refuses below it. Empty or 0 for no limit."
+        >
+          Only from (MHz)
+          <input type="number" bind:value={config.min_mhz} min="0" max="60" step="0.1" placeholder="any" />
+        </label>
+        <label title="The highest frequency the antenna covers, in MHz. Empty or 0 for no limit.">
+          to (MHz)
+          <input type="number" bind:value={config.max_mhz} min="0" max="60" step="0.1" placeholder="any" />
         </label>
       </div>
     {/if}
@@ -266,15 +284,18 @@
         With <b>Follow the radio's frequency</b>, the antenna is retuned
         when the radio has stayed on a frequency for a moment and moved further than the step above from where the
         antenna is, from any radio QSOXchange controls (Hamlib, FLRig, FlexRadio or TCI). If the {name} controller also
-        follows the radio over its own radio lead, turn one of the two off, so they don't both drive it. Retuning while transmitting
-        isn't wise: QSOXchange doesn't know when you're on the air, so pause before you talk on a new frequency.
+        follows the radio over its own radio lead, turn one of the two off, so they don't both drive it. Following waits while
+        the radio is transmitting (most radios say so; TX shows in the title bar) and while the keyer sends.
+        {config.kind === "steppir"
+          ? "A SteppIR doesn't say what it covers: set the range above (13.8 to 54 for a 20 to 6 m yagi) so it isn't sent a band it can't tune."
+          : "The UltraBeam says what it covers, so the range above is only needed to narrow it."}
       </p>
     {/if}
   </div>
 
   {#snippet footer()}
     {#if !inline}<button onclick={onclose}>Close</button>{/if}
-    <button class="primary" onclick={() => onconnect($state.snapshot(config) as AntennaConfig)} disabled={config.kind !== "none" && !config.serial_port.trim()}>
+    <button class="primary" onclick={() => onconnect(cleaned())} disabled={config.kind !== "none" && !config.serial_port.trim()}>
       {config.kind === "none" ? "Disconnect" : "Connect"}
     </button>
   {/snippet}
