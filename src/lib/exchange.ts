@@ -13,6 +13,7 @@ export const sentHint: Record<string, string> = {
   field_day: "3A CT",
   cwt: "NAME 1234",
   naqp: "Your name, and your state, province or prefix in North America (TREY CA)",
+  alara: "Your name, and ALARA if you're a member, otherwise YL or OM (JENNY YL)",
   iota: "Your IOTA ref, or empty",
   yudx: "Your county (YU/YT stations only)",
   pota: "AU-1961, VKFF-0195",
@@ -95,6 +96,8 @@ export function sentNumberProblem(contest: ContestDef, value: string): string | 
       return v === "" || /^[A-Z0-9]{1,4}$/.test(v) ? null : `Enter your ${label} if you're in the contest's home country, otherwise leave it empty.`;
     case "field_day":
       return /^\d{1,2}[A-G] [A-Z]{2,3}$/.test(v) ? null : "Enter your class and section, like 3A CT.";
+    case "alara":
+      return /^[A-Z-]+ (ALARA|YL|OM)$/.test(v) ? null : "Enter your name, then ALARA if you're a member, otherwise YL or OM, like JENNY YL.";
     case "naqp":
       return /^[A-Z-]+( [A-Z0-9]{1,4})?$/.test(v)
         ? null

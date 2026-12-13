@@ -11,6 +11,7 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ### Added
 
+- **ALARA Contest**, the Australian Ladies Amateur Radio Association's, from its rules: phone and CW on 80 to 10 m, the exchange your name and ALARA, YL or OM (`JENNY YL`); 5 points for an ALARA member, 4 for another YL and, for a YL, 3 for an OM (OMs work YLs only), CW double; no multipliers; a station again on the same band and mode after more than an hour.
 - **North American QSO Party (NAQP)**, CW, SSB and RTTY, from the 2026 rules: 12 hours, the exchange your name and (in North America) state, province or prefix, typed as `TREY CA`; 1 point a contact; the states (Alaska and Hawaii too), DC, the Canadian provinces and territories and the other North American countries as multipliers on each band. Stations outside North America send their name only and work North America only.
 - **Custom contests:** `number_rules = "naqp"`, `one_station_on_also` (countries counted as on that continent too), and `only_cont` for country multipliers.
 - **Scandinavian Activity Contest (SAC)**, CW and SSB, from its 2026 rules: Scandinavian stations score 2 for Europe and 3 beyond it, with DXCC countries on each band as multipliers; everyone else scores for Scandinavian stations, 1, or 3 on 80 and 40 m from outside Europe, with each Scandinavian country's call areas on each band (SM3, SK3 and 7S3 are one; a call with no digit is area 0).

@@ -41,7 +41,8 @@ fn exch(def: &ContestDef, call: &str, rst: &str, nr: &str, number: &str, locator
         | NumberRules::Arrl10
         | NumberRules::Yudx
         | NumberRules::FieldDay
-        | NumberRules::Cwt => n.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_uppercase(),
+        | NumberRules::Cwt
+        | NumberRules::Alara => n.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_uppercase(),
         NumberRules::Jidx | NumberRules::Age => n.trim().parse::<u8>().map_or_else(|_| num(n), |v| format!("{v:02}")),
         _ => num(n),
     };

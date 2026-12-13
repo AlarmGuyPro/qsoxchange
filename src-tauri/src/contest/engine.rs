@@ -219,6 +219,13 @@ fn exchange_warning(def: &ContestDef, setup: &LogSetup, q: &Qso, places: &Places
         if let Some(p) = structured_problem(def, q, places) {
             problems.push(p);
         }
+        // ALARA: OMs work YLs only.
+        if def.number_rules == NumberRules::Alara
+            && rules::alara(&setup.sent_number).is_some_and(|(_, s)| s == rules::AlaraStatus::Om)
+            && rules::alara(&q.rcvd_exch).is_some_and(|(_, s)| s == rules::AlaraStatus::Om)
+        {
+            problems.push("OMs work YLs only: no points".to_string());
+        }
     } else if def.has_field(ExchField::Number) && callsign::matches_any(&q.call, &def.number_from) {
         let missing = format!("received {} missing", def.number_label.to_lowercase());
         match &def.number_list {
@@ -352,6 +359,9 @@ fn structured_problem(def: &ContestDef, q: &Qso, places: &Places) -> Option<Stri
         NumberRules::Cwt => rules::cwt(x)
             .is_none()
             .then(|| "received name and number missing, like BOB 1234".to_string()),
+        NumberRules::Alara => rules::alara(x)
+            .is_none()
+            .then(|| "received name, and ALARA, YL or OM, missing, like JENNY YL".to_string()),
         NumberRules::Naqp => match rules::naqp(x) {
             None => Some("received name missing, like TREY CA".to_string()),
             // A station in the states or Canada sends where it is.
@@ -642,6 +652,17 @@ fn basic_points(def: &ContestDef, setup: &LogSetup, q: &Qso, places: &Places) ->
                 (false, false) => away_away,
             };
             (*p, None)
+        }
+        Points::Alara => {
+            use rules::AlaraStatus::*;
+            let mine = rules::alara(&setup.sent_number).map(|(_, s)| s);
+            let p = match rules::alara(&q.rcvd_exch).map(|(_, s)| s) {
+                Some(Member) => 5.0,
+                Some(Yl) => 4.0,
+                Some(Om) if mine != Some(Om) => 3.0,
+                _ => 0.0,
+            };
+            (if q.mode == "CW" { p * 2.0 } else { p }, None)
         }
         Points::Sac => {
             let (Some(mine), Some(me), Some(theirs)) = (places.me_home(def), places.me.as_ref(), places.of(&q.call)) else {

@@ -1228,6 +1228,38 @@ fn wwff_references_and_upload_files_beside_pota() {
 }
 
 #[test]
+fn alara_scores_by_what_the_other_station_is() {
+    let d = def("alara");
+    let with_nr = |id: i64, minute: i64, call: &str, band: &str, mode: &str, exch: &str| {
+        let mut q = qso(id, minute, call, band, mode, "", exch);
+        q.rcvd_nr = "1".into();
+        q
+    };
+    // A YL: 5 for a member, 4 for a YL, 3 for an OM; CW double.
+    let yl = setup("alara", "VK2ABC", "SUE YL");
+    let q = [
+        with_nr(1, 1, "VK3AAA", "40m", "PH", "JENNY ALARA"),
+        with_nr(2, 2, "VK4BBB", "40m", "PH", "YL ANN"),     // either order
+        with_nr(3, 3, "VK5CCC", "40m", "PH", "BOB OM"),
+        with_nr(4, 4, "VK6DDD", "40m", "CW", "MARY ALARA"),
+        with_nr(5, 30, "VK3AAA", "40m", "PH", "JENNY ALARA"), // within the hour: a dupe
+        with_nr(6, 70, "VK3AAA", "40m", "PH", "JENNY ALARA"), // after more than an hour: counts again
+        with_nr(7, 71, "VK7EEE", "40m", "PH", "KATE"),        // no ALARA, YL or OM: a warning
+    ];
+    let e = run(&d, &yl, &q);
+    let points: Vec<f64> = e.results.iter().map(|r| r.points).collect();
+    assert_eq!(points, [5.0, 4.0, 3.0, 10.0, 0.0, 5.0, 0.0]);
+    assert!(e.results[4].dupe && !e.results[5].dupe);
+    assert!(e.results[6].warning.as_deref().unwrap().contains("ALARA, YL or OM"));
+    assert_eq!(e.score.total, 27.0, "no multipliers: the points");
+    // An OM works YLs only: another OM scores nothing.
+    let om = setup("alara", "VK2XYZ", "BOB OM");
+    let e = run(&d, &om, &[with_nr(1, 1, "VK3AAA", "40m", "PH", "JENNY ALARA"), with_nr(2, 2, "VK5CCC", "40m", "PH", "TOM OM")]);
+    assert_eq!(e.results.iter().map(|r| r.points).collect::<Vec<_>>(), [5.0, 0.0]);
+    assert!(e.results[1].warning.as_deref().unwrap().contains("OMs work YLs only"));
+}
+
+#[test]
 fn naqp_counts_states_provinces_and_north_american_countries_on_each_band() {
     let d = def("naqp-cw");
     let s = setup("naqp-cw", "W1AW", "HIRAM CT");

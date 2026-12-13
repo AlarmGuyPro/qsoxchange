@@ -258,6 +258,34 @@ pub fn naqp(s: &str) -> Option<(String, Option<String>)> {
     ok.then(|| (name.clone(), place.filter(|p| *p != "DX").cloned()))
 }
 
+/// What an ALARA Contest exchange says the station is: an ALARA member, another YL or an OM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlaraStatus {
+    Member,
+    Yl,
+    Om,
+}
+
+/// An ALARA Contest exchange: the name, and ALARA, YL or OM, in either order ("JENNY ALARA", "OM BOB").
+pub fn alara(s: &str) -> Option<(String, AlaraStatus)> {
+    let words: Vec<String> = s.split_whitespace().map(|w| w.to_ascii_uppercase()).collect();
+    let status_of = |w: &str| match w {
+        "ALARA" | "MEMBER" | "MBR" => Some(AlaraStatus::Member),
+        "YL" => Some(AlaraStatus::Yl),
+        "OM" => Some(AlaraStatus::Om),
+        _ => None,
+    };
+    let [a, b] = words.as_slice() else {
+        return None;
+    };
+    let (name, status) = match (status_of(a), status_of(b)) {
+        (None, Some(s)) => (a, s),
+        (Some(s), None) => (b, s),
+        _ => return None,
+    };
+    name.chars().all(|c| c.is_ascii_alphabetic() || c == '-').then(|| (name.clone(), status))
+}
+
 /// A CQ zone, 1 to 40.
 pub fn cq_zone(s: &str) -> Option<u8> {
     s.trim().parse::<u8>().ok().filter(|z| (1..=40).contains(z))

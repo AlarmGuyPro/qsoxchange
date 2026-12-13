@@ -271,6 +271,9 @@ pub enum NumberRules {
     /// included), DC, a Canadian province or territory, or another North American country's prefix ("TREY CA").
     /// Stations outside North America send the name only ("AKI", logged as "AKI DX").
     Naqp,
+    /// The ALARA Contest: the operator's name and whether they're an ALARA member, another YL or an OM ("JENNY
+    /// ALARA", "SUE YL", "BOB OM"), in either order.
+    Alara,
 }
 
 /// Who may work whom, in contests where stations are "home" or "away" (W/VE and the rest, or Japan and DX).
@@ -555,6 +558,9 @@ pub enum Points {
     /// from Europe, and from outside Europe 3 on 80 and 40 m and 1 on the higher bands. Contacts within either side
     /// score nothing.
     Sac,
+    /// The ALARA Contest: by what the other station is (the exchange says), 5 for an ALARA member, 4 for another YL
+    /// and, for a YL, 3 for an OM; OMs work YLs only. CW counts double.
+    Alara,
     /// Contacts are counted and not scored.
     None,
 }

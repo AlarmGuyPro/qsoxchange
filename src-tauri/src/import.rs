@@ -282,6 +282,13 @@ fn n1mm_exchange(rec: &Record, def: &ContestDef) -> String {
                 .collect::<Vec<_>>()
                 .join(" ")
         }
+        // ALARA: the name, and ALARA, YL or OM, wherever the logger kept it.
+        NumberRules::Alara => [get(rec, "NAME"), ["APP_N1MM_EXCHANGE1", "COMMENT"].iter().map(|k| get(rec, k)).find(|s| !s.is_empty()).unwrap_or_default()]
+            .iter()
+            .filter(|p| !p.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" "),
         // NAQP: the name, and the state or province N1MM keeps apart.
         NumberRules::Naqp => {
             let place = ["STATE", "VE_PROV", "APP_N1MM_EXCHANGE1"].iter().map(|k| get(rec, k)).find(|s| !s.is_empty());
