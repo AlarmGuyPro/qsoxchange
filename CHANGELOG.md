@@ -9,6 +9,10 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ## Unreleased
 
+### Added
+
+- **International FT Challenge**, the December FT4 and FT8 contest that took the FT Roundup's place in 2024: 80 to 10 m, a grid square exchange, 1 point plus 1 for each 3000 km, and grid fields on each band as multipliers.
+
 ### Fixed
 
 - **The DX cluster's columns line up, with headings.** In a wide tile each row's mode, time and spotter sat where its tag at the end left room, so they wandered from row to row; now every column but the country has a fixed width, and a heading row names them. Wide enough, the spot's comment has a column too.

@@ -1225,6 +1225,31 @@ fn wwff_references_and_upload_files_beside_pota() {
 }
 
 #[test]
+fn ft_challenge_scores_as_ww_digi_on_80_to_10() {
+    let d = def("ft-challenge");
+    let s = setup("ft-challenge", "VK2YI", "");
+    let grid = |id, minute, call: &str, band: &str, rcvd: &str| {
+        let mut q = qso(id, minute, call, band, "DG", "", "");
+        q.sent_locator = "QF56od".into();
+        q.rcvd_locator = rcvd.into();
+        q
+    };
+    let q = [
+        grid(1, 1, "JA1ABC", "20m", "PM95"),  // about 7800 km: 3 points, field PM
+        grid(2, 2, "JA1ABC", "40m", "PM95"),  // another band: PM again
+        grid(3, 3, "JA1ABC", "20m", "PM95"),  // the same band: a dupe
+        grid(4, 4, "W1AW", "160m", "FN31"),   // no 160 m in this one
+    ];
+    let e = run(&d, &s, &q);
+    let points: Vec<f64> = e.results.iter().map(|r| r.points).collect();
+    assert_eq!(points, [3.0, 3.0, 0.0, 0.0]);
+    assert!(e.results[2].dupe);
+    assert!(e.results[3].invalid.as_deref().unwrap().contains("not a contest band"));
+    assert_eq!(e.score.groups[0].mults, 2);
+    assert_eq!(d.cabrillo_name, "FT-CHALLENGE");
+}
+
+#[test]
 fn ww_digi_scores_distance_and_grid_fields() {
     let d = def("ww-digi");
     let s = setup("ww-digi", "VK2YI", "");

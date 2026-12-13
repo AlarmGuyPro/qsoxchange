@@ -1,0 +1,70 @@
+# International FT Challenge (rttycontesting.com), in place of the FT Roundup from 2024
+# https://www.rttycontesting.com/ft-challenge/rules/
+#
+# First full weekend of December, 1800 UTC Saturday to 2359 UTC Sunday (30 hours; only the first 24 hours of
+# operating are scored, with off times of at least 30 minutes: that isn't checked). FT4 and FT8 only, on 80, 40, 20,
+# 15 and 10 m. Exchange: your 4-character grid square and the signal report. Each station counts once per band,
+# FT4 or FT8. A contact scores 1 point, plus 1 for each 3000 km between the centres of the two grid squares (5541 km
+# is 2 points). Multipliers are the grid fields (the first two letters, such as QF) worked on each band. Score: all
+# the contact points times all the multipliers. A missing grid square counts as ZZ00 for the log checkers: 1 point
+# and no multiplier. 100 W at most (above that is a checklog). Cabrillo FT-CHALLENGE.
+id = "ft-challenge"
+name = "International FT Challenge"
+region = "Worldwide"
+cabrillo_name = "FT-CHALLENGE"
+aliases = ["FTCHALLENGE", "FT-RU", "FT8-RU", "FT-ROUNDUP"]
+rules_url = "https://www.rttycontesting.com/ft-challenge/rules/"
+duration_minutes = 1800
+default_start_utc = "18:00"
+bands = ["80m", "40m", "20m", "15m", "10m"]
+# FT4 and FT8 log as DG.
+modes = ["DG"]
+exchange = ["locator"]
+
+# Each station once per band, whether on FT4 or FT8.
+[rework]
+kind = "never"
+per = ["band"]
+
+[scoring]
+formula = "points_times_mults"
+
+# 1 point, plus 1 for each whole 3000 km between grid square centres.
+[scoring.points]
+kind = "distance"
+max_locator_chars = 4
+
+[scoring.points.band_table]
+"80m" = [[3000, 1], [6000, 2], [9000, 3], [12000, 4], [15000, 5], [18000, 6], [inf, 7]]
+"40m" = [[3000, 1], [6000, 2], [9000, 3], [12000, 4], [15000, 5], [18000, 6], [inf, 7]]
+"20m" = [[3000, 1], [6000, 2], [9000, 3], [12000, 4], [15000, 5], [18000, 6], [inf, 7]]
+"15m" = [[3000, 1], [6000, 2], [9000, 3], [12000, 4], [15000, 5], [18000, 6], [inf, 7]]
+"10m" = [[3000, 1], [6000, 2], [9000, 3], [12000, 4], [15000, 5], [18000, 6], [inf, 7]]
+
+[multiplier]
+kind = "grid_field"
+per = ["band"]
+
+[[categories]]
+key = "CATEGORY-OPERATOR"
+label = "Operator"
+options = ["SINGLE-OP", "MULTI-OP", "CHECKLOG"]
+default = "SINGLE-OP"
+
+[[categories]]
+key = "CATEGORY-TRANSMITTER"
+label = "Transmitters (single op: ONE is one signal at a time, UNLIMITED one per band on several bands)"
+options = ["ONE", "UNLIMITED"]
+default = "ONE"
+
+[[categories]]
+key = "CATEGORY-POWER"
+label = "Power (LOW 100 W, QRP 5 W; more is a checklog)"
+options = ["LOW", "QRP"]
+default = "LOW"
+
+[[categories]]
+key = "CATEGORY-OVERLAY"
+label = "Overlay"
+options = ["", "CLASSIC"]
+default = ""
