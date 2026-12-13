@@ -23,6 +23,7 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ### Fixed
 
+- **The DX cluster's headings line up with its columns**: the widths followed each row's text size, and the heading row's is smaller. The last column is headed Band.
 - **The DX cluster's columns line up, with headings.** In a wide tile each row's mode, time and spotter sat where its tag at the end left room, so they wandered from row to row; now every column but the country has a fixed width, and a heading row names them. Wide enough, the spot's comment has a column too.
 - **The DX cluster pops out wide enough for all of it** (860 pixels), and widens itself to that if it was left narrower.
 

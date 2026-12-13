@@ -308,7 +308,7 @@
           <span>UTC</span>
           <span>Spotter</span>
           {#if wider}<span>Comment</span>{/if}
-          <span></span>
+          <span class="bandhead">Band</span>
         </li>
       {/if}
       {#each shown as s (`${s.call}|${s.band}`)}
@@ -539,13 +539,14 @@
   /* One line per spot: a long name is cut short, and shown whole on hover. */
   /* Wide: mode, time and spotter as columns, and wider still the comment. Every column but the country (and the
      comment) has a fixed width, so the columns line up from row to row whatever the tag at the end says. */
+  /* In rem, not em: the heading row's text is smaller than the spots', and em widths would shrink its columns. */
   ul.wide li button,
   ul.wide .colhead {
-    grid-template-columns: 4.4em 6.6em minmax(5em, 1fr) 4.4em 2.8em 6.8em 3.8em;
+    grid-template-columns: 3.75rem 5.6rem minmax(4.25rem, 1fr) 3.75rem 2.4rem 5.8rem 3.25rem;
   }
   ul.wider li button,
   ul.wider .colhead {
-    grid-template-columns: 4.4em 6.6em minmax(5em, 1fr) 4.4em 2.8em 6.8em minmax(6em, 1.4fr) 3.8em;
+    grid-template-columns: 3.75rem 5.6rem minmax(4.25rem, 1fr) 3.75rem 2.4rem 5.8rem minmax(5.1rem, 1.4fr) 3.25rem;
   }
   .colhead {
     display: grid;
@@ -561,7 +562,8 @@
     top: 0;
     background: var(--panel);
   }
-  .colhead .freq {
+  .colhead .freq,
+  .colhead .bandhead {
     text-align: right;
   }
   .comment {
