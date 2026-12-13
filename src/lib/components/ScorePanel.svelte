@@ -338,11 +338,10 @@
         return general && shows("dxcc");
       case "bands":
         return general && dx.bands.length > 0 && shows("bands");
-      // Spots are for search and pounce in a contest too.
+      // Spots and DXpeditions are for search and pounce in a contest too.
       case "cluster":
-        return shows(t);
       case "dxped":
-        return general && shows(t);
+        return shows(t);
       case "info":
         return !general && shows("info");
       case "conditions":
