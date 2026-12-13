@@ -29,7 +29,7 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ### Changed
 
-- **Chat: someone away shows in italics** in the list of who's online, beside the amber dot.
+- **Chat: someone away shows shaded and in italics** in the list of who's online, beside the amber dot.
 - **The log setup fits without scrolling**: contest and exchange, categories, and station details side by side (fewer columns in a narrow window), the station details two to a row.
 
 ## [26.12.32] - 2026-12-13

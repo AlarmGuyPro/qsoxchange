@@ -1186,9 +1186,10 @@
   .pres.away {
     background: var(--warn);
   }
-  /* Away: the call in italics too, beside its amber dot. */
+  /* Away: the call shaded and in italics, beside its amber dot. */
   .awayname {
     font-style: italic;
+    opacity: 0.55;
   }
   .pres.busy {
     background: var(--bad);
