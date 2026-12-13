@@ -12,6 +12,8 @@ name: Release
 #   * The Microsoft Store package (MSIX) is built with Windows: it's left with the run, under
 #     Artifacts, to upload in Partner Center. It isn't put on the release: the Store signs it,
 #     so until then Windows won't install it. "store" builds only that, without touching the release.
+#     Only a tag's package is for the Store: one built from a branch carries the last version
+#     number again, so it's named as a test (…-test.msix, artifact QSOXchange-msix-test), not to upload.
 #
 # Running it manually on a tag uses that tag's version; on a branch, the version in
 # tauri.conf.json.
@@ -203,13 +205,16 @@ jobs:
           $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" |
             Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $makeappx) { throw "makeappx.exe (Windows SDK) wasn't found" }
-          $out = "QSOXchange_$version.msix"
+          # From a branch the version is the last release's again, which the Store would refuse: a test build.
+          $test = "${{ github.ref_type }}" -ne "tag"
+          $out = if ($test) { "QSOXchange_$version-test.msix" } else { "QSOXchange_$version.msix" }
           & $makeappx.FullName pack /o /d $stage /p $out
           if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
           "file=$out" >> $env:GITHUB_OUTPUT
+          "artifact=$(if ($test) { 'QSOXchange-msix-test' } else { 'QSOXchange-msix' })" >> $env:GITHUB_OUTPUT
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: QSOXchange-msix
+          name: ${{ steps.msix.outputs.artifact }}
           path: ${{ steps.msix.outputs.file }}
           if-no-files-found: error
