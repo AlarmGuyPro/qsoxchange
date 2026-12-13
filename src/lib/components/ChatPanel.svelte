@@ -823,7 +823,7 @@
             disabled={c === me || !serverV2}
             title={c === me ? `You (${st})` : serverV2 ? `${c}: ${st}. Click for a private message` : `${c} is online`}
           >
-            <span class="pres {st}" aria-label={st}></span><span class="mono">{c}</span>
+            <span class="pres {st}" aria-label={st}></span><span class="mono" class:awayname={st === "away"}>{c}</span>
           </button>
         {/each}
         {#if status === "on" && !serverV2}
@@ -1185,6 +1185,10 @@
   }
   .pres.away {
     background: var(--warn);
+  }
+  /* Away: the call in italics too, beside its amber dot. */
+  .awayname {
+    font-style: italic;
   }
   .pres.busy {
     background: var(--bad);
