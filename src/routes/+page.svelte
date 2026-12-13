@@ -1507,10 +1507,10 @@
         settings.pnp = lookups.pnp;
         settings.lotw = lookups.lotw;
         settings.eqsl = lookups.eqsl;
-        // The Keyer tab's changes, kept with the rest.
+        // The Keyer tab's changes, kept with the rest; dropped only once they're saved, so a failed save can be tried again.
         if (keyerDraft) settings.keyer = keyerDraft;
-        keyerDraft = null;
         await api.saveSettings($state.snapshot(settings) as Settings);
+        keyerDraft = null;
         clusterStatus = await api.clusterConnect(lookups.cluster);
         heardStatus = await api.heardStatus();
       } catch (e) {
