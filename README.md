@@ -2,6 +2,25 @@
 
 A contest and DX logger for amateur radio, for Windows, macOS and Linux.
 
+## Supporting QSOXchange
+
+QSOXchange is free, and will stay free. **Making it does cost money**, though, every month and every year, and I'm
+asking for a little help with three things:
+
+- **Signing the macOS app** (yearly). An Apple Developer membership lets the Mac app be signed and notarised, so macOS
+  opens it without warning that it's from an unidentified developer.
+- **Signing the Windows installer** (monthly or yearly). A code-signing certificate from Microsoft, so Windows
+  SmartScreen stops warning about "an unrecognised app" when you install or update.
+- **The AI tools used to develop it** (monthly). Much of QSOXchange's new work, its fixes and its testing are done
+  with AI coding assistants, which are paid by subscription.
+
+If QSOXchange is useful to you, the price of a takeaway dinner on **[Ko-fi](https://ko-fi.com/ezypezy)** makes a
+real difference. Every tip goes to these costs.
+
+Not able to tip? Reporting bugs, suggesting features and telling other hams about QSOXchange help just as much.
+
+## About
+
 QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG, itself in the spirit of VKCL by Mike VK3AVV (SK). It keeps
 OpenVKCL's contests and adds to them on its own release schedule. It's built with
