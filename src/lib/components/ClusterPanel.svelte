@@ -19,6 +19,7 @@
     alertSpotted = true,
     onpopout,
     chatOn = false,
+    assistNote = "",
   }: {
     /** Recent spots, oldest first. */
     spots: Spot[];
@@ -39,6 +40,8 @@
     onpopout?: () => void;
     /** The chat is on: spots can be posted in it. */
     chatOn?: boolean;
+    /** In a non-assisted contest entry: a reminder that using spots makes it assisted. */
+    assistNote?: string;
   } = $props();
 
   const MAX_SHOWN = 100;
@@ -223,6 +226,7 @@
     {/if}
     {#if onpopout}<PopOutButton onclick={onpopout} />{/if}
   </div>
+  {#if assistNote}<p class="assist" title="Check the contest's rules: assisted and non-assisted entries are scored apart">{assistNote}</p>{/if}
   {#if mine.length}
     <ul class="mine" aria-label="Your callsign has been spotted" aria-live="polite">
       {#each mine as s (`${s.call}|${s.band}`)}
@@ -364,6 +368,12 @@
 {/if}
 
 <style>
+  /* A non-assisted contest entry: a quiet reminder. */
+  .assist {
+    margin: 0;
+    font-size: 0.75rem;
+    color: var(--warn);
+  }
   section {
     background: var(--panel);
     border: 1px solid var(--border);

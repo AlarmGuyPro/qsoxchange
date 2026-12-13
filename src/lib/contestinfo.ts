@@ -56,6 +56,14 @@ export interface OnOff {
  * between contacts is a break (off time), shorter ones are operating. Time after
  * the last contact counts up to `until` (now, or the end of the contest).
  */
+/** In a contest whose entry says NON-ASSISTED: the reminder that using spots (the cluster, RBN, skimmers) makes it
+ * an assisted entry. None otherwise, or where the contest has no assisted category. */
+export function assistedNote(view: { contest: { general: boolean }; setup: { categories: Record<string, string> } }): string {
+  return !view.contest.general && view.setup.categories["CATEGORY-ASSISTED"] === "NON-ASSISTED"
+    ? "Your entry is non-assisted: using spots makes it an assisted entry."
+    : "";
+}
+
 export function onOff(times: number[], until: number, breakMin = 30): OnOff {
   const limit = breakMin * MIN;
   let on = 0;

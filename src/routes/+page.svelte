@@ -95,7 +95,7 @@
   import LogChooser from "$lib/components/LogChooser.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import { handlers as remoteHandlers, leave as leaveRemote, remote } from "$lib/remote.svelte";
-  import { isMyCall } from "$lib/contestinfo";
+  import { isMyCall, assistedNote } from "$lib/contestinfo";
   import { spotAllowed } from "$lib/spotfilter";
   import { checkForUpdate, reviewUpdate, updates } from "$lib/updates.svelte";
 
@@ -1919,6 +1919,7 @@
               ></button>
               {#if b === "spectrum"}
                 <div class="spectrum-panel">
+                  {#if assistedNote(view)}<p class="assist-note">{assistedNote(view)}</p>{/if}
                   <BandSpectrum
                     band={entryBand}
                     freqKhz={rig.connected ? entryFreq : null}
@@ -3029,6 +3030,12 @@
   .block.log > div {
     flex: 1;
     min-height: 0;
+  }
+  /* A non-assisted contest entry: the spots it shows make it assisted. */
+  .assist-note {
+    margin: 0 0 4px;
+    font-size: 0.75rem;
+    color: var(--warn);
   }
   .spectrum-panel {
     padding: 8px 12px;

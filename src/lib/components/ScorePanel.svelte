@@ -24,6 +24,7 @@
 </script>
 
 <script lang="ts">
+  import { assistedNote } from "$lib/contestinfo";
   import {
     dateText,
     dateTimeText,
@@ -564,6 +565,7 @@
       myCall={stationCall}
       onpopout={pop("cluster")}
       chatOn={!!chat?.enabled}
+      assistNote={assistedNote(view)}
     />
   {:else if id === "dxped"}
     <DxpeditionPanel {spots} qsos={view.qsos} {onspot} onpopout={pop("dxped")} />

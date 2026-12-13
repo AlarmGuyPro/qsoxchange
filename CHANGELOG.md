@@ -11,6 +11,7 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ### Added
 
+- **A reminder in a non-assisted contest entry**: where the log setup says NON-ASSISTED, the DX cluster panel and the band spectrum say that using spots makes it an assisted entry.
 - **Contest info shows time on the air against the single-operator limit** where the rules have one (NAQP 10 of 12 hours, ARRL 10 Meter 36 of 48, Sweepstakes, RTTY Roundup, ARRL Digital and the FT Challenge 24 of 30, CQ WPX RTTY 30 of 48 with hour-long breaks, Stew Perry 14 of 24): amber near it, red past it. Custom contests: `max_on_minutes` and `min_off_minutes`.
 - **About has a Ko-fi link**, for anyone who'd like to help with what QSOXchange costs to make.
 - **= sends the last message again**, as in N1MM+ (in a contest, from the entry line).
