@@ -2,7 +2,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import Brand from "./Brand.svelte";
   import Modal from "./Modal.svelte";
-  import { checkForUpdate, reviewUpdate, updates } from "$lib/updates.svelte";
+  import { checkForUpdate, reviewUpdate, STORE_BUILD, updates } from "$lib/updates.svelte";
   import { save } from "@tauri-apps/plugin-dialog";
   import { api, errorText } from "$lib/api";
 
@@ -98,6 +98,8 @@
         >
           {updates.installing ? "Updating…" : `What's new in ${updates.available.version}…`}
         </button>
+      {:else if STORE_BUILD}
+        <span class="small">New versions come from the Microsoft Store, which installs them by itself.</span>
       {:else}
         <button onclick={() => checkForUpdate(false)} disabled={updates.checking}>
           {updates.checking ? "Looking…" : "Check for updates"}
@@ -106,7 +108,7 @@
       {#if updates.message}<span class:bad={updates.error}>{updates.message}</span>{/if}
     </div>
     {#if updates.available?.body}<p class="notes small">{plainNotes(updates.available.body)}</p>{/if}
-    {#if oncheckupdates}
+    {#if oncheckupdates && !STORE_BUILD}
       <label class="check small">
         <input type="checkbox" checked={checkUpdates} onchange={(e) => oncheckupdates(e.currentTarget.checked)} />
         Look for a new version when QSOXchange starts

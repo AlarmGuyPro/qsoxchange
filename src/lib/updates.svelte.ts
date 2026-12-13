@@ -5,6 +5,10 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { errorText } from "$lib/api";
 
+/** The Microsoft Store's build (VITE_QSOX_STORE=1 when it's built): the Store updates it, so it never looks to GitHub
+ * and never installs an update itself (it couldn't: the Store's install folder is read-only). */
+export const STORE_BUILD = import.meta.env.VITE_QSOX_STORE === "1";
+
 export const updates = $state<{
   /** A newer version, once found. */
   available: Update | null;
@@ -30,6 +34,13 @@ export function reviewUpdate() {
 
 /** Look for a newer version. `quiet` (at startup) says nothing unless one is found. */
 export async function checkForUpdate(quiet: boolean): Promise<Update | null> {
+  if (STORE_BUILD) {
+    if (!quiet) {
+      updates.message = "This copy is from the Microsoft Store, which installs new versions by itself.";
+      updates.error = false;
+    }
+    return null;
+  }
   if (updates.checking || updates.installing) return updates.available;
   updates.checking = true;
   if (!quiet) updates.message = "";
@@ -62,7 +73,7 @@ export async function checkForUpdate(quiet: boolean): Promise<Update | null> {
 /** Download and install the version found, then restart into it. */
 export async function installUpdate(): Promise<void> {
   const update = updates.available;
-  if (!update || updates.installing) return;
+  if (STORE_BUILD || !update || updates.installing) return;
   updates.installing = true;
   updates.progress = null;
   updates.message = `Downloading QSOXchange ${update.version}…`;

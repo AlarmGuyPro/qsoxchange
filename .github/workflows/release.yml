@@ -9,6 +9,9 @@ name: Release
 #     Actions > Release > Run workflow, choose the tag, and set "platforms" to macos.
 #     (Build the Apple Silicon DMG on your own Mac and attach it with `gh release upload`.)
 #   * "all" builds all three, as this workflow used to on every tag.
+#   * The Microsoft Store package (MSIX) is built with Windows: it's left with the run, under
+#     Artifacts, to upload in Partner Center. It isn't put on the release: the Store signs it,
+#     so until then Windows won't install it. "store" builds only that, without touching the release.
 #
 # Running it manually on a tag uses that tag's version; on a branch, the version in
 # tauri.conf.json.
@@ -20,11 +23,12 @@ on:
       platforms:
         description: Which installers to build
         type: choice
-        options: [windows-and-linux, macos, all]
+        options: [windows-and-linux, macos, all, store]
         default: windows-and-linux
 
 jobs:
   build:
+    if: inputs.platforms != 'store'
     permissions:
       contents: write
     strategy:
@@ -118,3 +122,94 @@ jobs:
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+  # The Microsoft Store package: the Windows app built without its own updater (the Store updates it), with the
+  # bundled Hamlib, the logos and src-tauri/windows/msix/AppxManifest.xml, packed with makeappx. Upload the .msix
+  # from this run's Artifacts in Partner Center; the Store signs it.
+  store:
+    if: github.event_name == 'push' || inputs.platforms != 'macos'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - run: npm ci
+
+      - name: Set version from tag
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const v = process.env.VERSION.replace(/^v/, "");
+            for (const f of ["package.json", "src-tauri/tauri.conf.json"]) {
+              const j = JSON.parse(fs.readFileSync(f, "utf8"));
+              j.version = v;
+              fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
+            }
+            const c = "src-tauri/Cargo.toml";
+            fs.writeFileSync(c, fs.readFileSync(c, "utf8").replace(/^version = ".*"$/m, `version = "${v}"`));
+          '
+
+      - name: Bundle Hamlib
+        shell: pwsh
+        run: |
+          $v = "4.7.2"
+          Invoke-WebRequest "https://github.com/Hamlib/Hamlib/releases/download/$v/hamlib-w64-$v.zip" -OutFile hamlib.zip
+          if ((Get-FileHash hamlib.zip -Algorithm SHA256).Hash -ne "8553bc6c5c6032e8debf99c017e98f58fed7e07e7c25d04815dc3e8bbe3304c7") {
+            throw "Hamlib download doesn't match its published SHA-256"
+          }
+          Expand-Archive hamlib.zip -DestinationPath hamlib-zip
+          $src = "hamlib-zip/hamlib-w64-$v"
+          New-Item -ItemType Directory -Force src-tauri/hamlib | Out-Null
+          Copy-Item "$src/bin/rigctld.exe", "$src/bin/rotctld.exe", "$src/bin/*.dll", "$src/COPYING*.txt", "$src/LICENSE.txt" src-tauri/hamlib/
+
+      # VITE_QSOX_STORE: the page never looks to GitHub for updates, and About says the Store installs them.
+      - name: Build the app (Store)
+        env:
+          VITE_QSOX_STORE: "1"
+        run: npx tauri build --no-bundle
+
+      - name: Pack the MSIX
+        id: msix
+        shell: pwsh
+        run: |
+          $version = (node -p "require('./src-tauri/tauri.conf.json').version") + ".0"
+          $stage = "msix-stage"
+          New-Item -ItemType Directory -Force "$stage/Assets", "$stage/hamlib" | Out-Null
+          $exe = Get-ChildItem src-tauri/target/release -Filter *.exe | Where-Object { $_.BaseName -ieq "qsoxchange" } | Select-Object -First 1
+          if (-not $exe) { throw "The built QSOXchange.exe wasn't found in src-tauri/target/release" }
+          Copy-Item $exe.FullName "$stage/QSOXchange.exe"
+          Copy-Item src-tauri/hamlib/* "$stage/hamlib/"
+          foreach ($logo in "StoreLogo", "Square44x44Logo", "Square71x71Logo", "Square150x150Logo") {
+            Copy-Item "src-tauri/icons/$logo.png" "$stage/Assets/"
+          }
+          (Get-Content src-tauri/windows/msix/AppxManifest.xml -Raw).Replace("__VERSION__", $version) |
+            Set-Content "$stage/AppxManifest.xml" -Encoding utf8
+          $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $makeappx) { throw "makeappx.exe (Windows SDK) wasn't found" }
+          $out = "QSOXchange_$version.msix"
+          & $makeappx.FullName pack /o /d $stage /p $out
+          if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
+          "file=$out" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: QSOXchange-msix
+          path: ${{ steps.msix.outputs.file }}
+          if-no-files-found: error

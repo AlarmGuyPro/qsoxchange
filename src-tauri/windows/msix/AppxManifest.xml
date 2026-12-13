@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Microsoft Store package (MSIX). The release workflow's "Store package" job lays out the app built with
+  QSOX_STORE (no built-in updater: the Store updates it), the bundled Hamlib, the logos and this manifest, with
+  __VERSION__ set to the tag's version (26.12.32 → 26.12.32.0), and packs them with makeappx. The Store signs it.
+
+  Identity, Publisher and PublisherDisplayName are the app's in Partner Center (Product management › Product
+  identity) and must match it exactly, or the upload is refused.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap rescap">
+
+  <Identity
+    Name="VK2YI.QSOXchange"
+    Publisher="CN=F8595499-781C-4526-81E1-75113FA1251F"
+    Version="__VERSION__"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>QSOXchange</DisplayName>
+    <PublisherDisplayName>VK2YI</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>A contest and DX logger for amateur radio</Description>
+  </Properties>
+
+  <!-- Windows 10 1809 and later: WebView2, which draws the window, is on all of them. -->
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <!-- A normal desktop app (full trust): serial ports, the network, Hamlib and the WinKeyer as in the installer. -->
+    <Application Id="QSOXchange" Executable="QSOXchange.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="QSOXchange"
+        Description="A contest and DX logger for amateur radio"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Square71x71Logo="Assets\Square71x71Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- Double-clicking a database, or a log from QSOXchange before databases or from OpenVKCL, opens it here. -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="qsodb">
+            <uap:DisplayName>QSOXchange database</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.qsodb</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="qsox">
+            <uap:DisplayName>QSOXchange log file</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.qsox</uap:FileType>
+              <uap:FileType>.ovkcl</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
