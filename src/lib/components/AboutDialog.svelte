@@ -79,6 +79,7 @@
   const github = "https://github.com/ezypezy22/qsoxchange";
   const openvkcl = "https://github.com/zl2brg/openvkcl";
   const gpl = "https://www.gnu.org/licenses/gpl-3.0.html";
+  const kofi = "https://ko-fi.com/ezypezy";
 </script>
 
 <Modal title="About QSOXchange" {onclose}>
@@ -86,6 +87,11 @@
     <h3><Brand size={30} /></h3>
     <p class="muted">Version {version}</p>
     <p>A contest and DX logger for amateur radio.</p>
+    <p class="support">
+      QSOXchange is free. Signing the installers and the tools it's made with cost money every month and year: if it's
+      useful to you, a tip on <a href={kofi} onclick={(e) => (e.preventDefault(), openUrl(kofi))}>Ko-fi</a> helps keep it
+      going.
+    </p>
     <div class="updates">
       {#if updates.available}
         <button
@@ -167,6 +173,13 @@
 </Modal>
 
 <style>
+  .support {
+    margin: 0;
+    padding: 8px 10px;
+    border-left: 3px solid var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+    font-size: 0.85rem;
+  }
   .about {
     display: flex;
     flex-direction: column;

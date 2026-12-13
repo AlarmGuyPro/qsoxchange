@@ -11,6 +11,7 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ### Added
 
+- **About has a Ko-fi link**, for anyone who'd like to help with what QSOXchange costs to make.
 - **= sends the last message again**, as in N1MM+ (in a contest, from the entry line).
 - **Pin logs to the top of the list** with 📌, in the list when a database opens and under Log ▾. Pins are kept in the database, so they go with it; an older QSOXchange opens it as before.
 - **An antenna's range** under Settings › Antenna (**Only from … to … MHz**): following the radio stays inside it, and Tune refuses outside it. A SteppIR doesn't say what it covers, so a 20 to 6 m yagi is no longer sent 3.5 MHz.
