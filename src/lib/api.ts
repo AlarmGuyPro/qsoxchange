@@ -1288,6 +1288,10 @@ export const api = {
   exportPota: (folder: string) => invoke<PotaFile[]>("export_pota", { folder }),
   /** What's known about each park reference, offline: looked up before, or in POTA's downloaded list. */
   parkLookup: (references: string[]) => invoke<(ParkInfo | null)[]>("park_lookup", { references }),
+  /** A position from a USB or Bluetooth GPS, if one is plugged in and has a fix. */
+  gpsFix: () => invoke<{ latitude: number; longitude: number; locator: string; port: string } | null>("gps_fix"),
+  /** The 6-character grid locator of a position. */
+  locatorOf: (latitude: number, longitude: number) => invoke<string | null>("locator_of", { latitude, longitude }),
   /** Look the references up online and keep them, with their maps, for the field. */
   parkPrepare: (references: string[]) =>
     invoke<{ reference: string; info: ParkInfo | null; error: string | null }[]>("park_prepare", { references }),

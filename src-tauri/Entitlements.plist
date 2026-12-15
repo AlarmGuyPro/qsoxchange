@@ -7,5 +7,8 @@
        its messages from it. -->
   <key>com.apple.security.device.audio-input</key>
   <true/>
+  <!-- And no location without this one: a new log's grid locator comes from where you are. -->
+  <key>com.apple.security.personal-information.location</key>
+  <true/>
 </dict>
 </plist>
