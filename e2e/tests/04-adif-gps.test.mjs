@@ -101,7 +101,7 @@ test("2c. With no location service, a plugged-in GPS gives the grid", async () =
   // (socat splits its address at commas, and NMEA is full of them: the sending loop goes in a script.)
   const script = `${port}.sh`;
   writeFileSync(script, `while true; do echo '${nmea}'; sleep 0.5; done\n`);
-  const gps = spawn("socat", [`pty,raw,echo=0,link=${port}`, `SYSTEM:sh ${script}`]);
+  const gps = spawn("socat", [`pty,raw,echo=0,link=${port}`, `SYSTEM:sh ${script}`], { stdio: "ignore" });
   await wait(800);
   assert.ok(existsSync(port), "the pretend GPS port");
   const { browser } = await start({ QSOXCHANGE_TEST_POSITION: "none", QSOXCHANGE_TEST_GPS_PORT: port });
