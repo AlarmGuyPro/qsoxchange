@@ -119,7 +119,7 @@
   }
   .side .body {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 170px;
+    grid-template-columns: minmax(0, 1fr) 160px;
     gap: 12px;
     align-items: start;
   }
