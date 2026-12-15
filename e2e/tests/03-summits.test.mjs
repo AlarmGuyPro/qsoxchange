@@ -44,9 +44,13 @@ test("5. A summit log tidies the summit, counts four stations, and tags S2S", as
     const row = (call) => r.find((cells) => cells.includes(call))?.join(" ") ?? "";
     assert.match(row("W4AAA"), /\bActivation\b/);
     assert.match(row("K4BBB"), /W4G\/NG-001.*\bS2S\b/);
-    // A summit that isn't one: logged, and flagged.
-    assert.match(row("N4CCC"), /CHECK/);
+    // A summit that isn't one: logged, and flagged in the Role column.
+    assert.match(row("N4CCC"), /\bCheck\b/);
     // W4EEE and W4EEE/P are one station: four in all.
+    assert.match(await banner(browser), /4 of 4 today · activated/);
+    // The same station again on the band and mode: a dupe.
+    await logContact(browser, "W4AAA");
+    assert.equal((await rows(browser)).filter((c) => c.includes("W4AAA") && c.join(" ").includes("Dupe")).length, 1);
     assert.match(await banner(browser), /4 of 4 today · activated/);
     await waitForText(browser, /Activated at \d\d:\d\d UTC/);
     assert.match(await pageText(browser), /1 summit to summit/);

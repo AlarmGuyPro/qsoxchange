@@ -181,7 +181,7 @@ export async function rows(browser) {
 
 /** Open a contact's edit window by double-clicking its row. */
 export async function editRow(browser, call) {
-  const cell = await browser.$(`//table//tbody//tr[td[normalize-space(.)=${JSON.stringify(call)}]]`);
+  const cell = await browser.$(`//table//tbody//tr/td[normalize-space(.)=${JSON.stringify(call)}]`);
   await cell.waitForExist({ timeout: 10_000 });
   await cell.doubleClick();
   await browser.$("//button[normalize-space(.)='Save']").waitForClickable({ timeout: 10_000 });
