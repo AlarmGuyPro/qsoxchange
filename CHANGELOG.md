@@ -7,7 +7,7 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
-## [Unreleased]
+## [26.12.34] - 2026-12-15
 
 ### Added
 - Releases are submitted to winget (VK2YI.QSOXchange) when they're published, and the Microsoft Store package to
