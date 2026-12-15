@@ -13,6 +13,10 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 - **Summit activations: SOTA.** A new log type, **Summit activation (SOTA)**: a general log with your summit's reference in the log setup (`W4C/CM-001`) shown on the entry line as **My summit**, and a **Their summit** box for the other station's on a summit-to-summit contact. A reference is the association, region and summit number (`W4C/CM-001`: the Carolinas, Central Mountains, summit 001), and the setup's help explains it. References are tidied as they're logged (`w4c/cm001` becomes `W4C/CM-001`), and one that isn't a summit is flagged. Each station counts once per band and mode (CW, phone or data) on each UTC day. A **Summit activation** panel shows each summit's different stations on the UTC day against the four that activate it, when it was activated, the summit-to-summit contacts and when the UTC day turns over, all offline. The log has a **Their summit** column. As in a park log, contacts aren't sent to the online logs as they're logged. Exported ADIF carries the summits in MY_SOTA_REF and SOTA_REF, as the SOTA database takes them, and importing reads them back (SOTA_REF, or SIG SOTA with SIG_INFO). **Chasing summits:** in any other log, a contact's edit window has a **Summit** box for the summit the station was on, kept in SOTA_REF so it goes out in exports. Summit lookups and spots wait for SOTA's approval to use its API.
 
+### Fixed
+
+- **Park logs: a dupe shows as one when it's logged.** A contact with a station already worked on the band and mode that UTC day was counted toward the park's ten until the log was opened again; it's now marked a dupe, and not counted, straight away. Summit logs too, with their summit warnings.
+
 ## [26.12.34] - 2026-12-15
 
 ### Added

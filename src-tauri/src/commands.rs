@@ -1740,7 +1740,10 @@ pub fn log_qso_inner(
         // A general log's other rows only change if this contact goes before
         // them (a time entered by hand), which can move a country's NEW badge.
         let newest = log.qsos.last().is_none_or(|last| (last.time, last.id) < (q.time, q.id));
-        if log.def.general && newest {
+        // A park or summit log is general, but it has dupes and warnings (a station worked again on the band and
+        // mode that day, a mistyped park or summit): its new row has to be checked like a contest's.
+        let checked = !log.def.general || log.def.is_activation();
+        if !checked && newest {
             let country = country_of(&cty, &q);
             let new_dxcc = country
                 .as_ref()
@@ -1763,8 +1766,8 @@ pub fn log_qso_inner(
                 }),
             });
         }
-        if !log.def.general && newest {
-            // A contest contact: only it and what its scoring touched go back, not the whole log.
+        if checked && newest {
+            // A contest (or activation) contact: only it and what its scoring touched go back, not the whole log.
             let before = scored_by_id(log, &cty);
             log.qsos.push(q);
             log.changed();
@@ -3873,6 +3876,45 @@ mod tests {
         // Typed: a mistake is said, and nothing changes.
         assert!(set_places(&mut adif, &PlaceEdit { state: "M4".into(), ..Default::default() }).unwrap_err().starts_with("State"));
         assert!(set_places(&mut adif, &PlaceEdit { iota: "XX-1".into(), ..Default::default() }).unwrap_err().starts_with("IOTA"));
+    }
+
+    #[test]
+    fn an_activation_logs_new_rows_are_checked_for_dupes_and_warnings() {
+        for (contest, mine, theirs, warning) in [("pota", "US-0034", "", ""), ("sota", "W4C/CM-001", "Mt Mitchell", "not a summit reference")] {
+            let dir = std::env::temp_dir().join(format!("qsox-activation-rows-{}-{contest}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let state = AppState::new(&dir, &dir);
+            let setup: LogSetup = serde_json::from_str(&format!(
+                r#"{{"contest_id":"{contest}","start":"2026-12-15T00:00:00Z","station":{{"callsign":"KQ4WLR"}},"sent_number":"{mine}"}}"#
+            ))
+            .unwrap();
+            let db = Database::create(&dir.join("t.qsodb")).unwrap();
+            let id = db.create_log("Test", &setup).unwrap();
+            start_log(&state, &db, id).unwrap();
+            let input = |call: &str, rcvd: &str| QsoInput {
+                call: call.into(),
+                band: "20m".into(),
+                mode: "SSB".into(),
+                sent_rst: "59".into(),
+                rcvd_rst: "59".into(),
+                rcvd_exch: rcvd.into(),
+                ..Default::default()
+            };
+            let rows = |l: Logged| match l {
+                Logged::Delta { rows, .. } => serde_json::to_value(&rows).unwrap(),
+                Logged::Row { row } => serde_json::json!([row]),
+                Logged::View { view } => serde_json::from_str(view.qsos.get()).unwrap(),
+            };
+            let newest = |v: serde_json::Value| v.as_array().unwrap().iter().max_by_key(|r| r["id"].as_i64()).cloned().unwrap();
+            log_qso_inner(&state, None, input("W4AAA", ""), None, true).unwrap();
+            // The same station on the same band and mode that day: a dupe, shown as soon as it's logged.
+            let again = newest(rows(log_qso_inner(&state, None, input("W4AAA", ""), None, true).unwrap()));
+            assert_eq!(again["dupe"], true, "{contest}: {again}");
+            if !warning.is_empty() {
+                let odd = newest(rows(log_qso_inner(&state, None, input("K4BBB", theirs), None, true).unwrap()));
+                assert!(odd["warning"].as_str().unwrap_or_default().contains(warning), "{contest}: {odd}");
+            }
+        }
     }
 
     #[test]
