@@ -32,9 +32,11 @@
     type RigStatus,
     type ScpMatches,
     type Spot,
+    type ParkSpot,
   } from "$lib/api";
   import { PARK_REF, parkRefs } from "$lib/exchange";
   import TwinHint from "./TwinHint.svelte";
+  import { spottedPark } from "$lib/huntspot";
   import Countdown from "./Countdown.svelte";
   import { needIndex } from "$lib/needed.svelte";
   import { countrySlots } from "$lib/needed";
@@ -44,6 +46,7 @@
     operators = [],
     operator = $bindable(""),
     bandLock = null,
+    huntSpots = false,
     setup,
     rig,
     logVersion,
@@ -73,6 +76,9 @@
     operator?: string;
     /** Multi-operator, single-transmitter: the band the 10-minute rule holds the station on, and until when. */
     bandLock?: { band: string; until: number } | null;
+    /** Whether the Park spots tile is showing: a typed call is looked up in the park spots only then (or in a
+     * summit log), so a log that isn't hunting doesn't fetch them for every call. */
+    huntSpots?: boolean;
     setup: LogSetup;
     rig: RigStatus;
     /** Changes whenever the log changes, so dupe checks are refreshed. */
@@ -321,8 +327,44 @@
   });
 
   /** A park spot clicked in a log that isn't a park activation: the park the station's in, logged with it. */
-  let huntPark = $state<{ reference: string; name: string } | null>(null);
+  let huntPark = $state<{ reference: string; name: string; spotted?: string } | null>(null);
   let huntFor = $state("");
+
+  // Hunting: a typed call that's spotted at a park gets its park(s) filled in, from POTA's and ParksnPeaks' spots.
+  // Needs the internet; without it nothing is filled in, and the park can still be typed in the contact afterwards.
+  let spotCache: { at: number; spots: Promise<ParkSpot[]> } | null = null;
+  function currentSpots(): Promise<ParkSpot[]> {
+    if (!spotCache || Date.now() - spotCache.at > 60_000) {
+      spotCache = { at: Date.now(), spots: api.parkSpots().catch(() => []) };
+    }
+    return spotCache.spots;
+  }
+  /** A spot for the typed call on another band: offered beside the call, not filled in, as the activator may have
+   * moved on since. */
+  let spotOffer = $state<{ park: string; name: string; band: string; call: string } | null>(null);
+  $effect(() => {
+    const key = callKey;
+    const onBand = band;
+    const looking = contest.number_rules === "sota" || huntSpots;
+    if (!general || contest.number_rules === "pota" || !looking || !plausible || untrack(() => huntFor) === key) return;
+    const timer = setTimeout(async () => {
+      const p = spottedPark(key, await currentSpots(), onBand);
+      if (!p || key !== untrack(() => callKey) || untrack(() => huntFor) === key) return;
+      if (p.onMyBand) {
+        huntPark = { reference: p.park, name: p.name, spotted: `Spotted at this park on ${p.band}` };
+        huntFor = key;
+      } else {
+        spotOffer = { park: p.park, name: p.name, band: p.band, call: key };
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  });
+  function takeOffer() {
+    if (!spotOffer) return;
+    huntPark = { reference: spotOffer.park, name: spotOffer.name, spotted: `Spotted at this park on ${spotOffer.band || "another band"}` };
+    huntFor = spotOffer.call;
+    spotOffer = null;
+  }
 
   let callKey = $derived(call.trim().toUpperCase());
   /** The name the log or QRZ.com already has for this station, used when left blank. */
@@ -587,6 +629,8 @@
 
   export function clear() {
     huntPark = null;
+    huntFor = "";
+    spotOffer = null;
     exchSent = false;
     sentCall = "";
     call = "";
@@ -1104,9 +1148,22 @@
       {#if pota && rcvdExch.trim()}
         <TwinHint value={rcvdExch} onadd={(r) => (rcvdExch = [...parkRefs(rcvdExch), r].join(","))} />
       {/if}
+      {#if spotOffer && spotOffer.call === callKey && !(huntPark && huntFor === callKey)}
+        <button
+          class="spotoffer"
+          tabindex="-1"
+          onclick={takeOffer}
+          title="Spotted on {spotOffer.band || 'another band'}, not {band}: they may have moved on. Click to log it with this contact."
+        >
+          Spotted at {spotOffer.park}{spotOffer.name ? ` · ${spotOffer.name}` : ""} on {spotOffer.band || "another band"}: use it?
+        </button>
+      {/if}
       {#if huntPark && huntFor === callKey}
-        <span class="huntpark" title="Logged with the contact, for the POTA, WWFF and AUSParks hunter awards">
-          Park {huntPark.reference}{huntPark.name ? ` · ${huntPark.name}` : ""}
+        <span
+          class="huntpark"
+          title={(huntPark.spotted ? `${huntPark.spotted}. ` : "") + "Logged with the contact, for the POTA, WWFF and AUSParks hunter awards"}
+        >
+          Park {huntPark.reference}{huntPark.name ? ` · ${huntPark.name}` : ""}{huntPark.spotted ? " (from spots)" : ""}
           <button tabindex="-1" onclick={() => (huntPark = null)} aria-label="Not from this park">✕</button>
         </span>
       {/if}
@@ -1255,6 +1312,10 @@
   .log.esm {
     box-shadow: 0 0 10px 2px color-mix(in srgb, var(--cfm) 65%, transparent);
     border-color: var(--cfm);
+  }
+  .spotoffer {
+    font-size: 0.8rem;
+    padding: 1px 8px;
   }
   .huntpark {
     color: var(--ok);

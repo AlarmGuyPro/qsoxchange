@@ -7,6 +7,12 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [Unreleased]
+
+### Added
+
+- **Hunting: a spotted call brings its park.** Typing a call that POTA or ParksnPeaks has spotted at a park, on the entry line's band, fills in the park beside the call, marked "(from spots)", and it's logged with the contact for the hunter awards. A station spotted at two parks on that band (a two-fer) gets both. A spot on another band is offered beside the call to click instead, as the activator may have moved on. The ✕ takes it off. It runs in a summit log, or in an everyday log while the Park spots tile is showing; it needs the internet, and the spots are fetched at most once a minute.
+
 ## [26.12.40] - 2026-12-21
 
 ### Added
