@@ -295,6 +295,9 @@
   /** What a contact counted as, in a park or summit log, or an everyday log's hunted park or chased summit. */
   function roleOf(r: QsoRow): { text: string; title: string } {
     const rules = contest.number_rules;
+    // A mistyped park or summit, a dupe: said here, as a general log has no status column.
+    if (r.dupe) return { text: "Dupe", title: "Worked before on this band and mode today: it doesn't count again" };
+    if (r.warning) return { text: "Check", title: r.warning };
     if (rules === "pota")
       return r.rcvd_exch.trim()
         ? { text: "P2P", title: `Park-to-park: you activating, them in ${r.rcvd_exch}` }
@@ -1413,6 +1416,10 @@
   .role.p2p,
   .role.s2s {
     color: var(--accent);
+  }
+  .role.dupe,
+  .role.check {
+    color: var(--warn);
   }
   .role.hunt,
   .role.chase {
