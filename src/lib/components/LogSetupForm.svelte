@@ -825,8 +825,7 @@
   .folded {
     margin: 0;
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px 10px;
+    gap: 10px;
     align-items: center;
     font-size: 0.9rem;
   }
@@ -837,6 +836,9 @@
     flex: 1;
     min-width: 0;
     color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   section {
     display: flex;
