@@ -76,9 +76,12 @@
   /** A new log's name in the database; blank takes a suggested one. */
   let logName = $state("");
 
-  /** A name worked out from the contest and year, e.g. "CQWW CW 2026". */
+  /** A name worked out from the log: "US-0034 2026-12-15" for an activation, "CQWW CW 2026" for a contest. */
   function suggestedName(setup: LogSetup): string {
     const c = contests.find((c) => c.id === setup.contest_id);
+    // A park or summit activation: the reference and the UTC day, e.g. "US-0034 2026-12-15".
+    if (c && (c.number_rules === "pota" || c.number_rules === "sota") && setup.sent_number.trim())
+      return `${setup.sent_number.trim()} ${setup.start.slice(0, 10)}`;
     if (c?.general) return c.name;
     const year = new Date(setup.start).getUTCFullYear();
     return `${c?.generic ? setup.generic.name || c.name : (c?.name ?? setup.contest_id)} ${year}`;
@@ -151,7 +154,7 @@
             <input
               bind:value={logName}
               maxlength="80"
-              placeholder="Leave blank for a name made from the contest and year"
+              placeholder="Leave blank for a name made for you: the park or summit and the date, or the contest and year"
               autocomplete="off"
             />
           </label>

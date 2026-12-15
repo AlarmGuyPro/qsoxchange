@@ -387,9 +387,18 @@
     error = "";
     return $state.snapshot(setup) as LogSetup;
   }
+  /** A new park log with parks to offer or a park typed: its column beside the form. */
+  let showParkSide = $derived(isNew && contest?.number_rules === "pota" && (nearParks.length > 0 || parkRefs(setup.sent_number).length > 0));
+  /** A new log with the station details already filled in shows them as one line, to fit
+   * without scrolling; Change… opens them. */
+  let st = $derived(setup.station);
+  let stationOpen = $state(
+    untrack(() => !(isNew && ["name", "email", "city", "state", "country"].every((k) => String((setup.station as unknown as Record<string, unknown>)[k] ?? "").trim()))),
+  );
 </script>
 
-  <div class="grid">
+  <div class="fit">
+  <div class="grid" class:withpark={showParkSide}>
     <section>
       <h3>{general ? "Log" : "Contest"}</h3>
       {#if isNew}
@@ -433,23 +442,31 @@
       {#if contest?.number_rules === "pota"}
         <p class="hint words">
           For activating a park: put its POTA park (AU-1961; several, for an n-fer) and its WWFF reference (VKFF-0195)
-          below, with commas. Each station counts once per band and mode on each UTC day. POTA needs ten contacts at a
+          below, with commas.
+        </p>
+        <details class="more hint words">
+          <summary>More about park activations</summary>
+          Each station counts once per band and mode on each UTC day. POTA needs ten contacts at a
           park in one UTC day (sessions that day add up); VKFF needs ten, and WWFF elsewhere 44, which can be built up over
           several activations. Any mode counts, VHF and UHF simplex too, but not through a repeater, IRLP or EchoLink. You
           and your gear must be inside the park. Type the other station's park in Park for a park-to-park contact.
           Afterwards, Log › Park upload files makes the files for pota.app and for the WWFF (VKFF) log manager: send them
           even with fewer contacts than an activation needs, so the hunters get credit.
-        </p>
+        </details>
       {:else if contest?.number_rules === "sota"}
         <p class="hint words">
           For activating a summit: put its SOTA reference (W4C/CM-001) below. A reference is the association, a slash,
           the region, a dash and the summit's number in that region: in W4C/CM-001, W4C is the Carolinas association,
-          CM its Central Mountains region and 001 the summit. Type it with or without the dash and in any case, and it's
+          CM its Central Mountains region and 001 the summit.
+        </p>
+        <details class="more hint words">
+          <summary>More about summit activations</summary>
+          Type it with or without the dash and in any case, and it's
           tidied to that form. A summit is activated, and scores its points, with contacts with four different stations
           on one UTC day; each station counts once. Type the other station's summit in Their summit for a summit-to-summit
           contact. You must be inside the activation zone, and not arrive by motor vehicle. Contacts aren't sent to the online logs as they're logged: back home, Upload new
           contacts sends them, and Export ADIF makes the file for the SOTA database (with MY_SOTA_REF and SOTA_REF).
-        </p>
+        </details>
       {:else if general}
         <p class="hint">
           For everyday operating and chasing DX: no contest period, scoring or dupes. Shows each station's country and
@@ -628,17 +645,6 @@
           {#if listNote}<p class="hint words">{listNote}</p>{/if}
           {#if parkSuggested}<p class="hint words approx">The park nearest you, from the park list: check it's the one you're in.</p>{/if}
           {#each parkProblems as problem (problem)}<p class="hint words approx">{problem}</p>{/each}
-          {#if nearParks.length}
-            <div class="near">
-              <span>Parks near you:</span>
-              {#each nearParks as p (p.reference)}
-                <button type="button" onclick={() => addPark(p.reference)} title="{p.name}, {p.location}: its listed position is {p.km.toFixed(1)} km away">
-                  {p.reference} {p.name} · {p.km < 1 ? "<1" : p.km.toFixed(0)} km
-                </button>
-              {/each}
-            </div>
-          {/if}
-          {#if parkRefs(setup.sent_number).length}<ParkCard references={parkRefs(setup.sent_number)} />{/if}
         {/if}
         {#if contest.number_rules === "pota"}
           <TwinHint value={setup.sent_number} onadd={(r) => (setup.sent_number = [...parkRefs(setup.sent_number), r].join(", "))} />
@@ -681,6 +687,25 @@
 
     </section>
 
+    <!-- A new park log: the parks near you and the park's details and map, beside the form where there's room,
+         straight after the park box where there isn't. -->
+    {#if showParkSide}
+    <section class="parkside">
+      <h3>Your park</h3>
+      {#if nearParks.length}
+        <div class="near">
+          <span>Parks near you:</span>
+          {#each nearParks as p (p.reference)}
+            <button type="button" onclick={() => addPark(p.reference)} title="{p.name}, {p.location}: its listed position is {p.km.toFixed(1)} km away">
+              {p.reference} · {p.km < 1 ? "<1" : p.km.toFixed(0)} km · {p.name}
+            </button>
+          {/each}
+        </div>
+      {/if}
+      {#if parkRefs(setup.sent_number).length}<ParkCard side references={parkRefs(setup.sent_number)} />{/if}
+    </section>
+    {/if}
+
     {#if contest?.categories.length || (contest && isRover(contest, setup))}
     <section>
       {#if contest?.categories.length}<h3>Categories</h3>{/if}
@@ -715,6 +740,13 @@
     {/if}
 
     <section>
+      {#if !stationOpen}
+        <div class="folded">
+          <h3>{general ? "Station details" : "Station details (Cabrillo header)"}</h3>
+          <span>{[st.name, [st.city, st.state].filter(Boolean).join(", "), st.country].filter(Boolean).join(" · ")}</span>
+          <button type="button" onclick={() => (stationOpen = true)}>Change…</button>
+        </div>
+      {:else}
       <h3>{general ? "Station details" : "Station details (Cabrillo header)"}</h3>
       <div class="row">
         {#if !general}
@@ -739,6 +771,7 @@
         <label>Location <input bind:value={setup.location} placeholder="e.g. VIC" /></label>
         <label>Soapbox <textarea rows="2" bind:value={setup.soapbox}></textarea></label>
       {/if}
+      {/if}
       {#each bandBonuses as b (b.category)}
         <div class="bands">
           {b.label || `${b.value} x${b.factor} on`}
@@ -758,6 +791,7 @@
       {/each}
     </section>
   </div>
+  </div>
   {#if error}
     <p class="error">{error}</p>
   {/if}
@@ -770,6 +804,44 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
     gap: 20px;
+  }
+  /* A new park log: the form on the left, the park on the right with the station details under it. In a
+     narrow or portrait window, one column: the park straight after the park box. */
+  .fit {
+    container-type: inline-size;
+  }
+  .grid.withpark {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  @container (min-width: 640px) {
+    .grid.withpark {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .grid.withpark > section:first-child {
+      grid-row: span 2;
+    }
+  }
+  .more summary {
+    cursor: pointer;
+    color: var(--label);
+  }
+  .folded {
+    margin: 0;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    font-size: 0.9rem;
+  }
+  .folded h3 {
+    margin: 0;
+  }
+  .folded span {
+    flex: 1;
+    min-width: 0;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   section {
     display: flex;
@@ -835,6 +907,13 @@
   }
   .near span {
     width: 100%;
+  }
+  /* Two to a row, so the park column fits beside the form without scrolling; hover for the whole name. */
+  .parkside .near button {
+    max-width: calc(50% - 2px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .near button {
     text-transform: none;
