@@ -117,6 +117,33 @@
     defaultOffset();
   }
 
+  /** What you're doing, asked first in a new log: each picks its log type, and a contest shows the list of them. */
+  const ACTIVITIES = [
+    { key: "everyday", label: "Everyday logging", tip: "Everyday operating, DX, and hunting parks or chasing summits: the park or summit goes with each contact" },
+    { key: "pota", label: "Activating a park", tip: "You're in a park (POTA, WWFF): your park goes with every contact" },
+    { key: "sota", label: "Activating a summit", tip: "You're on a summit (SOTA): your summit goes with every contact" },
+    { key: "contest", label: "A contest", tip: "Choose the contest from the list" },
+  ] as const;
+  type Activity = (typeof ACTIVITIES)[number]["key"];
+  let activity = $state<Activity>(
+    untrack(() =>
+      setup.contest_id === "pota" || setup.contest_id === "sota"
+        ? setup.contest_id
+        : contests.find((c) => c.id === setup.contest_id)?.general
+          ? "everyday"
+          : "contest",
+    ),
+  );
+
+  function pickActivity(a: Activity) {
+    activity = a;
+    const id = a === "everyday" ? "general" : a === "contest" ? (choices.find((c) => !c.general)?.id ?? "") : a;
+    if (a === "contest" && !contests.find((c) => c.id === setup.contest_id)?.general) return;
+    if (!contests.some((c) => c.id === id)) return;
+    setup.contest_id = id;
+    contestChanged();
+  }
+
   /** The contest restarts serials at 001 on each band for this category choice. */
   function wantsSeparateSerials(): boolean {
     const when = contest?.serial_per_band_when;
@@ -227,7 +254,28 @@
   <div class="grid">
     <section>
       <h3>{general ? "Log" : "Contest"}</h3>
-      <label>
+      {#if isNew}
+        <div class="activity" role="radiogroup" aria-label="What are you doing?">
+          <span>What are you doing?</span>
+          {#each ACTIVITIES as a (a.key)}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={activity === a.key}
+              class:on={activity === a.key}
+              title={a.tip}
+              onclick={() => pickActivity(a.key)}>{a.label}</button
+            >
+          {/each}
+        </div>
+      {/if}
+      {#if activity === "everyday" && isNew}
+        <p class="hint words">
+          Hunting parks or chasing summits? Log them here, in your everyday log: click a park spot, or put the park or
+          summit in the contact's edit window, and it goes with the contact for the hunter and chaser awards.
+        </p>
+      {/if}
+      <label class:hidden={isNew && activity !== "contest"}>
         Log type
         <select bind:value={setup.contest_id} onchange={contestChanged} disabled={!isNew}>
           <!-- General logging and the generic contest first, then the contests by where they're from. -->
@@ -554,6 +602,24 @@
     font-size: 0.9rem;
     font-weight: 600;
     text-transform: capitalize;
+  }
+  .activity {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .activity span {
+    width: 100%;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  .activity button.on {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  }
+  .hidden {
+    display: none;
   }
   label.check {
     flex-direction: row;
