@@ -48,7 +48,7 @@ test("3. A new park log offers the parks near you, names a typed park, and flags
 
     // Picking a nearby park from the buttons adds it.
     await type(browser, "Your park", "");
-    await click(browser, "US-3949 Kyker Bottoms Wildlife Refuge · 5 km");
+    await click(browser, "US-3949 · 5 km · Kyker Bottoms Wildlife Refuge");
     assert.equal(await valueOf(browser, "Your park"), "US-3949");
     await shot(browser, "03-parks");
   } finally {
