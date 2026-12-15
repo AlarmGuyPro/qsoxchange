@@ -121,10 +121,10 @@
   section.side {
     container-type: inline-size;
   }
-  @container (min-width: 380px) {
+  @container (min-width: 320px) {
     .side .body {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 160px;
+      grid-template-columns: minmax(0, 1fr) 150px;
       gap: 12px;
       align-items: start;
     }
