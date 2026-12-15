@@ -254,6 +254,8 @@ export type QsoRow = Qso &
     iota?: string;
     /** The other station's park(s), POTA's and WWFF's, where the contact has them (a hunter's). */
     park?: string;
+  /** The other station's summit, where the contact has one (a chaser's). */
+  summit?: string;
     /** eQSL says the station that sent its eQSL is Authenticity Guaranteed. */
     eqsl_ag?: boolean;
   };
@@ -454,11 +456,12 @@ export interface QsoInput {
   park?: string;
 }
 
-/** A contact's state, IOTA reference and park(s) as typed in the edit window: blank clears one. */
+/** A contact's state, IOTA reference, park(s) and summit as typed in the edit window: blank clears one. */
 export interface PlaceEdit {
   state: string;
   iota: string;
   park: string;
+  summit: string;
 }
 
 /** Whether a country has been worked before (on a band, in a mode class). */
@@ -744,7 +747,7 @@ export interface KeyerInfo {
 }
 
 /** What the number field holds, for contests whose exchange has a fixed shape. */
-export type NumberRules = "plain" | "cq_zone" | "arrl_dx" | "sweepstakes" | "jidx" | "age" | "cq160" | "iaru" | "arrl10" | "field_day" | "cwt" | "iota" | "yudx" | "pota" | "cq_ww_rtty" | "home" | "naqp" | "alara";
+export type NumberRules = "plain" | "cq_zone" | "arrl_dx" | "sweepstakes" | "jidx" | "age" | "cq160" | "iaru" | "arrl10" | "field_day" | "cwt" | "iota" | "yudx" | "pota" | "sota" | "cq_ww_rtty" | "home" | "naqp" | "alara";
 
 /** A POTA park or WWFF reference: what and where it is. */
 export interface ParkInfo {

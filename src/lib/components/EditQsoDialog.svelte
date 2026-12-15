@@ -64,7 +64,9 @@
    * can't show (a state written out in full, from an import) isn't lost by saving something else. */
   /** A park activation's log: the other station's park is its exchange, edited there, not here. */
   const potaLog = untrack(() => contest.number_rules === "pota");
-  const placesWas: PlaceEdit = { state: r.state ?? "", iota: r.iota ?? "", park: (r.park ?? "").replaceAll(",", ", ") };
+  /** A summit activation's log: likewise, the other station's summit is its exchange. */
+  const sotaLog = untrack(() => contest.number_rules === "sota");
+  const placesWas: PlaceEdit = { state: r.state ?? "", iota: r.iota ?? "", park: (r.park ?? "").replaceAll(",", ", "), summit: r.summit ?? "" };
   let places = $state<PlaceEdit>({ ...placesWas });
   // As the edit began: a QSL status left as it was keeps whatever is stored by the time it's saved.
   const was = $state.snapshot(qso) as Qso;
@@ -174,11 +176,12 @@
     const changed =
       places.state.trim().toUpperCase() !== placesWas.state ||
       places.iota.trim().toUpperCase() !== placesWas.iota ||
-      places.park.trim().toUpperCase() !== placesWas.park;
+      places.park.trim().toUpperCase() !== placesWas.park ||
+      places.summit.trim().toUpperCase() !== placesWas.summit;
     onsave(
       $state.snapshot(qso) as Qso,
       was,
-      changed ? { state: places.state.trim(), iota: places.iota.trim(), park: places.park.trim() } : undefined,
+      changed ? { state: places.state.trim(), iota: places.iota.trim(), park: places.park.trim(), summit: places.summit.trim() } : undefined,
     );
   }
 </script>
@@ -248,6 +251,11 @@
         {#if !potaLog}
           <label title="The park the station was in, for the POTA and WWFF hunter awards: AU-1961 (POTA), VKFF-0195 (WWFF), or both with a comma">
             Park <input class="mono" bind:value={places.park} placeholder="AU-1961" spellcheck="false" />
+          </label>
+        {/if}
+        {#if !sotaLog}
+          <label title="The summit the station was on, for SOTA chasers: association/region-number, like W4C/CM-001">
+            Summit <input class="mono" bind:value={places.summit} placeholder="W4C/CM-001" spellcheck="false" />
           </label>
         {/if}
       </div>

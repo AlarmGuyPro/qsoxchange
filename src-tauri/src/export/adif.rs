@@ -81,6 +81,14 @@ pub fn render(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], cty: &Cty, versi
                     r.field(wwff_ref, first);
                 }
             }
+        } else if def.is_sota() {
+            // Your summit, and the other station's for a summit-to-summit contact, as the SOTA database takes them.
+            if let Some(mine) = rules::summit_ref(&q.sent_exch) {
+                r.field("MY_SOTA_REF", &mine);
+            }
+            if let Some(theirs) = rules::summit_ref(&q.rcvd_exch) {
+                r.field("SOTA_REF", &theirs);
+            }
         } else if def.general {
             r.field("STX_STRING", &q.sent_exch);
             r.field("SRX_STRING", &q.rcvd_exch);

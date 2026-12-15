@@ -204,6 +204,27 @@ pub fn park_refs(s: &str) -> Option<Vec<String>> {
     }
 }
 
+/// A SOTA summit reference in its usual form, W4C/CM-001, from W4C/CM-001, w4c/cm001 or W4C/CM 001: the association
+/// (one to four letters and digits, with a letter), a slash, the region (two letters, or a letter and a digit) and
+/// the summit's three-digit number.
+pub fn summit_ref(s: &str) -> Option<String> {
+    let s: String = s.split_whitespace().collect::<String>().to_ascii_uppercase();
+    let (association, rest) = s.split_once('/')?;
+    let (region, number) = match rest.split_once('-') {
+        Some(parts) => parts,
+        // No hyphen: the number is the three digits at the end.
+        None => rest.split_at(rest.len().checked_sub(3)?),
+    };
+    let association_ok = (1..=4).contains(&association.len())
+        && association.chars().all(|c| c.is_ascii_alphanumeric())
+        && association.chars().any(|c| c.is_ascii_alphabetic());
+    let region_ok = region.len() == 2
+        && region.chars().all(|c| c.is_ascii_alphanumeric())
+        && region.starts_with(|c: char| c.is_ascii_alphabetic());
+    let number_ok = number.len() == 3 && number.chars().all(|c| c.is_ascii_digit());
+    (association_ok && region_ok && number_ok).then(|| format!("{association}/{region}-{number}"))
+}
+
 /// The Serbian counties (districts) a YU or YT station sends in YUDX. This is a best effort from the contest's
 /// published examples: a county not on it still counts, and is flagged as unknown.
 pub const YU_COUNTIES: &[&str] = &[

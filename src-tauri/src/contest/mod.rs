@@ -10,6 +10,7 @@ use std::path::Path;
 const BUILTIN: &[(&str, &str)] = &[
     ("general.toml", include_str!("../../contests/general.toml")),
     ("pota.toml", include_str!("../../contests/pota.toml")),
+    ("sota.toml", include_str!("../../contests/sota.toml")),
     ("generic.toml", include_str!("../../contests/generic.toml")),
     ("wia-rd.toml", include_str!("../../contests/wia-rd.toml")),
     ("wia-tt.toml", include_str!("../../contests/wia-tt.toml")),

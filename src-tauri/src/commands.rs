@@ -429,15 +429,29 @@ struct Places {
     /// The other station's parks, POTA's and WWFF's (US-1234,VKFF-0195): the ones you've hunted.
     #[serde(skip_serializing_if = "String::is_empty")]
     park: String,
+    /// The other station's summit (W4C/CM-001): one you've chased.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    summit: String,
 }
 
-/// The state, IOTA reference and park(s) typed in the edit window: blank clears one.
+/// The state, IOTA reference, park(s) and summit typed in the edit window: blank clears one.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct PlaceEdit {
     pub state: String,
     pub iota: String,
     pub park: String,
+    pub summit: String,
+}
+
+/// The other station's summit in a contact's ADIF fields: SOTA_REF, or SIG_INFO when SIG says SOTA.
+fn chased_summit(adif: &std::collections::BTreeMap<String, String>) -> String {
+    let sig_sota = adif.get("SIG").is_some_and(|s| s.trim().eq_ignore_ascii_case("SOTA"));
+    [adif.get("SOTA_REF"), adif.get("SIG_INFO").filter(|_| sig_sota)]
+        .into_iter()
+        .flatten()
+        .find_map(|v| contest::rules::summit_ref(v))
+        .unwrap_or_default()
 }
 
 /// The ADIF fields that say which park the other station was in.
@@ -501,6 +515,14 @@ fn set_places(adif: &mut std::collections::BTreeMap<String, String>, p: &PlaceEd
         Some(refs) => set_hunted_parks(adif, &refs),
         None => return Err("Park: type a park reference such as AU-1961 or VKFF-0195 (several with commas)".into()),
     }
+    if p.summit.trim().is_empty() {
+        adif.remove("SOTA_REF");
+    } else {
+        let Some(summit) = contest::rules::summit_ref(&p.summit) else {
+            return Err("Summit: type a summit reference such as W4C/CM-001".into());
+        };
+        adif.insert("SOTA_REF".into(), summit);
+    }
     Ok(())
 }
 
@@ -516,6 +538,7 @@ fn places(q: &Qso) -> Places {
         state: state_code(field("STATE")),
         iota: iota_ref(field("IOTA")),
         park: hunted_parks(&q.details.adif).join(","),
+        summit: chased_summit(&q.details.adif),
     }
 }
 
@@ -844,6 +867,10 @@ fn next_sent_nr(log: &OpenLog, band: &str) -> String {
 /// A `number` field as stored: listed codes (e.g. shires) in capitals, anything else
 /// just trimmed, since general logs keep free text there.
 fn exch_code(def: &ContestDef, s: &str) -> String {
+    if def.is_sota() {
+        // A summit as W4C/CM-001; one that isn't a summit is kept as typed, and flagged.
+        return contest::rules::summit_ref(s).unwrap_or_else(|| s.trim().to_ascii_uppercase());
+    }
     if def.is_pota() {
         // Parks as US-1234, several (an n-fer) with commas; one that isn't a park is kept as typed, and flagged.
         return contest::rules::park_refs(s).map(|r| r.join(",")).unwrap_or_else(|| s.trim().to_ascii_uppercase());
@@ -1835,9 +1862,9 @@ pub fn log_qso_inner(
             q.details.dxcc = state.cty.guard().lookup(&q.call).map(|c| c.dxcc);
         }
         q.id = log.store.insert(&q)?;
-        // A park activation is usually out of reach of the internet: nothing is sent as it's logged. Upload new
-        // contacts sends them all from home (each online log knows which it has).
-        let app = app.filter(|_| !log.def.is_pota());
+        // A park or summit activation is usually out of reach of the internet: nothing is sent as it's logged.
+        // Upload new contacts sends them all from home (each online log knows which it has).
+        let app = app.filter(|_| !log.def.is_activation());
         let clublog = state.settings.guard().clublog.clone();
         // Without an API key Club Log refuses every contact: don't try (Settings says why).
         if clublog.realtime && clublog.ready() && app.is_some() {
@@ -4101,6 +4128,20 @@ mod tests {
         // Typed: a mistake is said, and nothing changes.
         assert!(set_places(&mut adif, &PlaceEdit { state: "M4".into(), ..Default::default() }).unwrap_err().starts_with("State"));
         assert!(set_places(&mut adif, &PlaceEdit { iota: "XX-1".into(), ..Default::default() }).unwrap_err().starts_with("IOTA"));
+    }
+
+    #[test]
+    fn a_chased_summit_is_kept_in_the_adif_and_read_back() {
+        let mut adif = std::collections::BTreeMap::new();
+        set_places(&mut adif, &PlaceEdit { summit: "w4c/cm001".into(), ..Default::default() }).unwrap();
+        assert_eq!(adif["SOTA_REF"], "W4C/CM-001");
+        assert_eq!(chased_summit(&adif), "W4C/CM-001");
+        assert!(set_places(&mut adif, &PlaceEdit { summit: "Mt Mitchell".into(), ..Default::default() }).unwrap_err().starts_with("Summit"));
+        set_places(&mut adif, &PlaceEdit::default()).unwrap();
+        assert!(!adif.contains_key("SOTA_REF"), "blank clears it");
+        // From another logger: SIG SOTA with SIG_INFO.
+        let imported = std::collections::BTreeMap::from([("SIG".to_string(), "sota".to_string()), ("SIG_INFO".to_string(), "VK2/HU-093".to_string())]);
+        assert_eq!(chased_summit(&imported), "VK2/HU-093");
     }
 
     #[test]

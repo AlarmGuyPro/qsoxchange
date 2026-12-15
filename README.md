@@ -51,6 +51,10 @@ OpenVKCL's contests and adds to them on its own release schedule. It's built wit
 - **Park activations:** POTA and WWFF / VKFF logs that work offline in the field, with park
   details and maps kept on the computer, two-fers, progress toward each activation, Spot me,
   park spots, and the upload files pota.app and the WWFF log manager take.
+- **Summit activations:** SOTA logs that work offline, with your summit's reference
+  (W4C/CM-001: association, region and summit number) checked and tidied as you type, progress
+  toward the four stations that activate a summit, summit-to-summit contacts, and the ADIF the
+  SOTA database takes.
 - **Online logbooks:** QRZ.com lookups and the QRZ Logbook, Club Log, LoTW (through TQSL) and
   eQSL: uploads as you log or in a batch, and confirmations fetched back.
 - **Import and export:** ADIF (any log; extra fields are kept), N1MM+, Cabrillo 3.0 and score

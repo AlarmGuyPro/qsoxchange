@@ -1709,3 +1709,61 @@ fn pacc_counts_provinces_and_call_areas() {
     // W1, W2, England and the Netherlands.
     assert_eq!(e.score.groups[0].mults, 4);
 }
+
+#[test]
+fn sota_summit_references() {
+    use super::rules::summit_ref;
+    for (typed, want) in [
+        ("W4C/CM-001", "W4C/CM-001"),
+        ("w4c/cm001", "W4C/CM-001"),
+        ("W4C/CM 001", "W4C/CM-001"),
+        ("VK2/HU-093", "VK2/HU-093"),
+        ("G/LD-001", "G/LD-001"),
+        ("GW/NW-001", "GW/NW-001"),
+        ("HB/BE-151", "HB/BE-151"),
+        ("9A/DH-001", "9A/DH-001"),
+        ("ZL1/WK-001", "ZL1/WK-001"),
+        (" w7a/ap-001 ", "W7A/AP-001"),
+    ] {
+        assert_eq!(summit_ref(typed).as_deref(), Some(want), "{typed}");
+    }
+    for bad in ["", "W4C", "W4C-CM-001", "W4C/CM-01", "W4C/CM-0001", "W4C/C-001", "W4C/CMX-001", "12/CM-001", "W4CXY/CM-001", "US-1234"] {
+        assert_eq!(summit_ref(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn sota_counts_each_station_once_per_band_mode_and_utc_day() {
+    let d = def("sota");
+    let s = setup("sota", "KQ4WLR/P", "W4C/CM-001");
+    let qsos = [
+        qso(1, 10, "W4AAA", "20m", "SSB", "W4C/CM-001", ""),
+        qso(2, 20, "W4AAA", "20m", "FM", "W4C/CM-001", ""), // phone again on 20m: a dupe
+        qso(3, 30, "W4AAA", "40m", "CW", "W4C/CM-001", ""), // another band and mode: counts
+        qso(4, 40, "K4BBB", "20m", "SSB", "W4C/CM-001", "w4g/ng001"), // summit to summit
+        qso(5, 50, "N4CCC", "20m", "SSB", "W4C/CM-001", "nowhere"),
+    ];
+    let e = evaluate(&d, &s, &qsos, &Cty::default());
+    let dupes: Vec<i64> = qsos.iter().zip(&e.results).filter(|(_, r)| r.dupe).map(|(q, _)| q.id).collect();
+    assert_eq!(dupes, [2]);
+    assert_eq!((e.score.qsos, e.score.dupes), (4, 1));
+    assert_eq!(e.results[1].next_ok.unwrap(), start() + Duration::days(1), "workable again from 00:00 UTC");
+    assert!(e.results[3].warning.is_none());
+    assert!(e.results[4].warning.as_deref().unwrap().contains("not a summit reference"));
+}
+
+#[test]
+fn sota_adif_has_the_summits() {
+    let d = def("sota");
+    let s = setup("sota", "KQ4WLR/P", "W4C/CM-001");
+    let mut s2s = qso(1, 10, "K4BBB", "20m", "SSB", "W4C/CM-001", "W4G/NG-001");
+    s2s.details.adif.clear();
+    let chaser = qso(2, 20, "W4AAA", "20m", "SSB", "W4C/CM-001", "");
+    let adi = crate::export::adif::render(&d, &s, &[s2s, chaser], &Cty::default(), "test");
+    let records: Vec<&str> = adi.split("<EOR>").collect();
+    for field in ["<MY_SOTA_REF:10>W4C/CM-001", "<SOTA_REF:10>W4G/NG-001"] {
+        assert!(records[0].contains(field), "{field} in {}", records[0]);
+    }
+    assert!(records[1].contains("<MY_SOTA_REF:10>W4C/CM-001") && !records[1].contains("<SOTA_REF:"), "{}", records[1]);
+    assert!(!adi.contains("CONTEST_ID") && !adi.contains("MY_SIG") && !adi.contains("STX_STRING"));
+}

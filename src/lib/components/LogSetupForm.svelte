@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import CodeSuggest from "./CodeSuggest.svelte";
   import TwinHint from "./TwinHint.svelte";
-  import { parkRefs, sentHint, sentNumberProblem } from "$lib/exchange";
+  import { parkRefs, sentHint, sentNumberProblem, summitRef } from "$lib/exchange";
   import { codeMatches, isLocator, isRover, numberMeaning, pad, type Bonus, type ContestDef, type LogSetup } from "$lib/api";
 
   let {
@@ -214,7 +214,9 @@
     setup.sent_number =
       contest?.number_rules === "pota"
         ? parkRefs(setup.sent_number).join(", ")
-        : contest?.number_list || contest?.number_rules !== "plain"
+        : contest?.number_rules === "sota"
+          ? (summitRef(setup.sent_number) ?? setup.sent_number.trim().toUpperCase())
+          : contest?.number_list || contest?.number_rules !== "plain"
           ? setup.sent_number.trim().replace(/\s+/g, " ").toUpperCase()
           : setup.sent_number.trim();
     error = "";
@@ -250,6 +252,16 @@
           and your gear must be inside the park. Type the other station's park in Park for a park-to-park contact.
           Afterwards, Log › Park upload files makes the files for pota.app and for the WWFF (VKFF) log manager: send them
           even with fewer contacts than an activation needs, so the hunters get credit.
+        </p>
+      {:else if contest?.number_rules === "sota"}
+        <p class="hint words">
+          For activating a summit: put its SOTA reference (W4C/CM-001) below. A reference is the association, a slash,
+          the region, a dash and the summit's number in that region: in W4C/CM-001, W4C is the Carolinas association,
+          CM its Central Mountains region and 001 the summit. Type it with or without the dash and in any case, and it's
+          tidied to that form. A summit is activated, and scores its points, with contacts with four different stations
+          on one UTC day; each station counts once. Type the other station's summit in Their summit for a summit-to-summit
+          contact. You must be inside the activation zone, and not arrive by motor vehicle. Contacts aren't sent to the online logs as they're logged: back home, Upload new
+          contacts sends them, and Export ADIF makes the file for the SOTA database (with MY_SOTA_REF and SOTA_REF).
         </p>
       {:else if general}
         <p class="hint">
@@ -359,7 +371,7 @@
       {#if contest?.exchange.includes("number")}
         {@const list = contest.number_list}
         <label class:coded={list}>
-          {contest.number_rules === "pota" ? "Your park (or parks)" : `${contest.number_label} (sent)`}
+          {contest.number_rules === "pota" ? "Your park (or parks)" : contest.number_rules === "sota" ? "Your summit" : `${contest.number_label} (sent)`}
           {#if list}
             <input
               class="mono"
