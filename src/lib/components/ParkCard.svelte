@@ -117,11 +117,20 @@
     flex-direction: column;
     gap: 3px;
   }
-  .side .body {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 160px;
-    gap: 12px;
-    align-items: start;
+  /* The map beside the details where the card is wide enough, under them where it isn't. */
+  section.side {
+    container-type: inline-size;
+  }
+  @container (min-width: 380px) {
+    .side .body {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 160px;
+      gap: 12px;
+      align-items: start;
+    }
+  }
+  .side .map {
+    max-width: 260px;
   }
   .info {
     display: flex;

@@ -761,6 +761,9 @@
   .fit {
     container-type: inline-size;
   }
+  .grid.withpark {
+    grid-template-columns: minmax(0, 1fr);
+  }
   @container (min-width: 640px) {
     .grid.withpark {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
