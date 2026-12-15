@@ -159,6 +159,29 @@ impl Parks {
         out.into_iter().map(|(_, p)| p).take(3).collect()
     }
 
+    /// The parks nearest a position, closest first, from the POTA and VKFF lists kept on this computer: each with
+    /// how far its listed position is, in km. Only those within `within_km`.
+    pub fn near(&self, lat: f64, lon: f64, within_km: f64, limit: usize) -> Vec<(ParkInfo, f64)> {
+        let (pota, vkff) = (self.pota_list(), self.vkff_list());
+        let mut out: Vec<(ParkInfo, f64)> = pota
+            .values()
+            .chain(vkff.values())
+            .filter_map(|p| {
+                let km = crate::geo::distance_between(lat, lon, p.latitude?, p.longitude?);
+                (km <= within_km).then(|| (p.clone(), km))
+            })
+            .collect();
+        out.sort_by(|a, b| a.1.total_cmp(&b.1));
+        out.truncate(limit);
+        out
+    }
+
+    /// Whether a park list that could hold this reference is kept on this computer: POTA's for a POTA park, VKFF's
+    /// for a VKFF reference. Without one, a reference can't be checked offline.
+    pub fn can_check(&self, reference: &str) -> bool {
+        if rules::is_wwff(reference) { !self.vkff_list().is_empty() } else { !self.pota_list().is_empty() }
+    }
+
     /// Keep a newly downloaded POTA list, if it reads as one.
     pub fn install_list(&self, text: &str) -> Result<ListStatus, String> {
         let list = parse_pota_list(text);
@@ -683,6 +706,22 @@ mod tests {
         let pnp = r#"[{"id":20892,"comments":"","referenced_time":"2026-12-11T23:49:50.529Z","name":"Heathcote National Park [VKFF-0232] {QF55lv}","reference":"VKFF-0232","frequency":"7144.0","mode":"SSB","activator":"VK2HBG","spotter":"VK2BYF"}]"#;
         let p = parse_pnp_spots(pnp);
         assert_eq!((p[0].program.as_str(), p[0].park_name.as_str(), p[0].freq_khz), ("WWFF", "Heathcote National Park", 7144.0));
+    }
+
+    #[test]
+    fn finds_the_parks_nearest_a_position() {
+        let dir = std::env::temp_dir().join(format!("qsox-near-{}", std::process::id()));
+        let parks = Parks::new(&dir);
+        let csv = "\"reference\",\"name\",\"active\",\"entityId\",\"locationDesc\",\"latitude\",\"longitude\",\"grid\"\n\
+                   \"US-0034\",\"Great Smoky Mountains\",\"1\",\"291\",\"US-NC,US-TN\",\"35.6\",\"-83.5\",\"EM85\"\n\
+                   \"US-0033\",\"Blue Ridge Parkway\",\"1\",\"291\",\"US-NC,US-VA\",\"35.76\",\"-82.27\",\"EM85\"\n\
+                   \"US-1234\",\"Far Away\",\"1\",\"291\",\"US-CA\",\"36.0\",\"-120.0\",\"CM96\"\n";
+        *parks.list.guard() = Some(Arc::new(parse_pota_list(csv)));
+        // Mount Mitchell: the parkway is closest, the Smokies next, California too far.
+        let near = parks.near(35.765, -82.265, 150.0, 5);
+        assert_eq!(near.iter().map(|(p, _)| p.reference.as_str()).collect::<Vec<_>>(), ["US-0033", "US-0034"]);
+        assert!(near[0].1 < 1.0);
+        assert!(parks.can_check("US-0034") && !parks.can_check("VKFF-0195"));
     }
 
     #[test]
