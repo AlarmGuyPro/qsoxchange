@@ -870,16 +870,30 @@
         <input class="mono" bind:this={exchInput} bind:value={rcvdExch} data-text="1" autocomplete="off" />
       </label>
     {/if}
+    {#if hasExch && contest.number_rules === "sota"}
+      <label class="sent" title="Your summit, from the log setup: every contact carries it (MY_SOTA_REF)">
+        My summit
+        <input
+          class="mono"
+          value={setup.sent_number}
+          readonly
+          tabindex="-1"
+          style:width="{Math.max(8, setup.sent_number.length + 2)}ch"
+        />
+      </label>
+    {/if}
     {#if hasExch}
       <label
         class="nr"
         class:coded
-        class:wide={["sweepstakes", "field_day", "cwt", "naqp", "alara", "pota", "cq_ww_rtty"].includes(contest.number_rules)}
+        class:wide={["sweepstakes", "field_day", "cwt", "naqp", "alara", "pota", "sota", "cq_ww_rtty"].includes(contest.number_rules)}
         title={contest.number_rules === "pota"
           ? "The other station's park, for a park-to-park contact: AU-1961 (POTA), VKFF-0195 (WWFF) or both, with a comma. Leave it empty for a hunter."
-          : undefined}
+          : contest.number_rules === "sota"
+            ? "The other station's summit, for a summit-to-summit contact: association/region-number, like W4C/CM-001. Leave it empty for a chaser."
+            : undefined}
       >
-        {contest.number_label}
+        {contest.number_rules === "sota" ? "Their summit" : contest.number_label}
         <input
           class="mono"
           bind:this={exchInput}

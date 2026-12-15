@@ -356,6 +356,9 @@ fn structured_problem(def: &ContestDef, q: &Qso, places: &Places) -> Option<Stri
         // Most stations aren't in a park, so empty is fine.
         NumberRules::Pota => (!x.is_empty() && rules::park_refs(x).is_none())
             .then(|| format!("{} is not a park reference, like US-1234", x.to_ascii_uppercase())),
+        // Most stations aren't on a summit, so empty is fine.
+        NumberRules::Sota => (!x.is_empty() && rules::summit_ref(x).is_none())
+            .then(|| format!("{} is not a summit reference, like W4C/CM-001", x.to_ascii_uppercase())),
         NumberRules::Cwt => rules::cwt(x)
             .is_none()
             .then(|| "received name and number missing, like BOB 1234".to_string()),
@@ -1091,7 +1094,7 @@ pub fn evaluate(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], cty: &Cty) -> 
 /// A general log: every contact counts, with no dupes, points or contest rules.
 fn evaluate_general(def: &ContestDef, setup: &LogSetup, qsos: &[Qso]) -> Evaluation {
     // A POTA log counts each station once per band and mode on each UTC day; any other general log counts all.
-    if def.is_pota() {
+    if def.is_activation() {
         return evaluate_pota(def, setup, qsos);
     }
     let mut by_band: BTreeMap<String, u32> = BTreeMap::new();
@@ -1137,10 +1140,16 @@ fn evaluate_pota(def: &ContestDef, setup: &LogSetup, qsos: &[Qso]) -> Evaluation
         }
         results[i].rework_at = next_day;
         results[i].points = 1.0;
-        // A park mistyped: the contact still counts.
+        // A park or summit mistyped: the contact still counts.
         let theirs = q.rcvd_exch.trim();
-        if !theirs.is_empty() && rules::park_refs(theirs).is_none() {
-            results[i].warning = Some(format!("{} is not a park reference, like US-1234", theirs.to_ascii_uppercase()));
+        if !theirs.is_empty() {
+            if def.is_sota() {
+                if rules::summit_ref(theirs).is_none() {
+                    results[i].warning = Some(format!("{} is not a summit reference, like W4C/CM-001", theirs.to_ascii_uppercase()));
+                }
+            } else if rules::park_refs(theirs).is_none() {
+                results[i].warning = Some(format!("{} is not a park reference, like US-1234", theirs.to_ascii_uppercase()));
+            }
         }
         counted += 1;
         *by_band.entry(q.band.clone()).or_default() += 1;

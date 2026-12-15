@@ -132,6 +132,12 @@ fn to_qso(rec: &Record, def: &ContestDef, setup: &LogSetup) -> Result<Qso, Skip>
         sent_exch.clear();
         rcvd_exch.clear();
     }
+    // A summit log: the summit each contact was made from, where the file says.
+    if def.is_sota() {
+        if let Some(mine) = crate::contest::rules::summit_ref(&get(rec, "MY_SOTA_REF")) {
+            sent_exch = mine;
+        }
+    }
     if def.has_field(ExchField::Number) && sent_exch.is_empty() {
         sent_exch = setup.sent_number.clone();
     }
@@ -267,6 +273,12 @@ fn n1mm_exchange(rec: &Record, def: &ContestDef) -> String {
             let wwff = refs("WWFF_REF").or_else(|| get(rec, "SIG").eq_ignore_ascii_case("WWFF").then(|| refs("SIG_INFO")).flatten());
             [pota, wwff].into_iter().flatten().collect::<Vec<_>>().join(",")
         }
+        // The other station's summit, for a summit-to-summit contact: SOTA_REF, or SIG_INFO when SIG says SOTA.
+        // Empty for a chaser, who isn't on a summit.
+        NumberRules::Sota => [get(rec, "SOTA_REF"), get(rec, "SIG").eq_ignore_ascii_case("SOTA").then(|| get(rec, "SIG_INFO")).unwrap_or_default()]
+            .iter()
+            .find_map(|s| crate::contest::rules::summit_ref(s))
+            .unwrap_or_default(),
         // The reference an island station sent: ADIF's IOTA field, or where N1MM keeps it ("OC001").
         NumberRules::Iota => ["IOTA", "SECTION", "ARRL_SECT", "APP_N1MM_EXCHANGE1", "COMMENT"]
             .iter()
@@ -480,6 +492,22 @@ mod tests {
         assert_eq!(qsos[0].details.lotw_rcvd, "Y");
         assert_eq!((qsos[1].details.qsl_rcvd.as_str(), qsos[1].details.lotw_rcvd.as_str()), ("Y", "Y"));
         assert!(qsos.iter().all(crate::confirm::confirmed));
+    }
+
+    /// A summit log takes the summits from MY_SOTA_REF and SOTA_REF (or SIG SOTA), the way other loggers write them.
+    #[test]
+    fn summit_log_reads_the_summits() {
+        let file = "<EOH>
+<CALL:5>K4BBB <QSO_DATE:8>20261024 <TIME_ON:6>150000 <BAND:3>20M <MODE:3>SSB <MY_SOTA_REF:9>w4c/cm001 <SOTA_REF:10>W4G/NG-001 <EOR>
+<CALL:5>N4CCC <QSO_DATE:8>20261024 <TIME_ON:6>151000 <BAND:3>20M <MODE:2>CW <SIG:4>SOTA <SIG_INFO:10>VK2/HU-093 <EOR>
+<CALL:5>W4AAA <QSO_DATE:8>20261024 <TIME_ON:6>152000 <BAND:3>20M <MODE:3>SSB <EOR>
+";
+        let mut s = setup("sota");
+        s.sent_number = "W4C/CM-002".into();
+        let (qsos, sum) = select(&parse(file.as_bytes()), &def("sota"), &s, &[], None, None);
+        assert_eq!(sum.imported, 3);
+        let got: Vec<(&str, &str)> = qsos.iter().map(|q| (q.sent_exch.as_str(), q.rcvd_exch.as_str())).collect();
+        assert_eq!(got, [("W4C/CM-001", "W4G/NG-001"), ("W4C/CM-002", "VK2/HU-093"), ("W4C/CM-002", "")]);
     }
 
     #[test]

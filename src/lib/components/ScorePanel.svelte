@@ -48,6 +48,7 @@
   import DxpeditionPanel from "./DxpeditionPanel.svelte";
   import PopOutButton from "./PopOutButton.svelte";
   import ActivationPanel from "./ActivationPanel.svelte";
+  import SummitPanel from "./SummitPanel.svelte";
   import ParkCard from "./ParkCard.svelte";
   import ParkSpots from "./ParkSpots.svelte";
   import ChatPanel from "./ChatPanel.svelte";
@@ -238,6 +239,7 @@
   // ---- The tiles' order: dragged by their titles, kept on this computer. ----
   type TileId =
     | "pota"
+    | "sota"
     | "park"
     | "parkspots"
     | "dxcc"
@@ -254,7 +256,7 @@
     | "rotator"
     | "previous";
   /** The order they come in until they're moved: general logs' tiles and contest logs' in one list. */
-  const DEFAULT_ORDER: TileId[] = ["pota", "park", "parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "contestBands", "cluster", "dxped", "chat", "previous"];
+  const DEFAULT_ORDER: TileId[] = ["pota", "sota", "park", "parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "contestBands", "cluster", "dxped", "chat", "previous"];
 
   function savedOrder(): TileId[] {
     try {
@@ -271,6 +273,7 @@
   /** What each tile is called, to say which is hidden and to bring it back. */
   const TILE_NAMES: Record<TileId, string> = {
     pota: "Park activation",
+    sota: "Summit activation",
     park: "Park",
     parkspots: "Park spots",
     dxcc: "DXCC countries",
@@ -322,6 +325,8 @@
 
   /** A park activation log: the Park activation and Park tiles (see ActivationPanel and ParkCard). */
   let pota = $derived(view.contest.number_rules === "pota");
+  /** A summit activation log: the Summit activation tile (see SummitPanel). */
+  let sota = $derived(view.contest.number_rules === "sota");
   /** The parks worked in this log (park-to-park, or hunted), to mark a spot's park NEW. */
   let parksWorked = $derived(new Set(view.qsos.flatMap((q) => parkRefs(q.park || (pota ? q.rcvd_exch : "")))));
   const parkWorked = (reference: string) => parksWorked.has(reference);
@@ -332,9 +337,11 @@
       case "pota":
       case "park":
         return !!pota && !only;
+      case "sota":
+        return !!sota && !only;
       // Hunting parks belongs to everyday logging and activations, not a contest.
       case "parkspots":
-        return !!onparkspot && !only && (general || pota);
+        return !!onparkspot && !only && (general || pota) && !sota;
       case "dxcc":
         return general && shows("dxcc");
       case "bands":
@@ -482,6 +489,8 @@
 {#snippet tile(id: TileId)}
   {#if id === "pota" && pota}
     <ActivationPanel {view} {radioKhz} {onpark} />
+  {:else if id === "sota" && sota}
+    <SummitPanel {view} />
   {:else if id === "parkspots" && onparkspot}
     <ParkSpots {band} worked={parkWorked} onwork={onparkspot} />
   {:else if id === "park" && pota}

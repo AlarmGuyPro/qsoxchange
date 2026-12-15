@@ -266,6 +266,9 @@ pub enum NumberRules {
     /// Parks on the Air: the park or parks you're activating (US-1234), and the other station's for a
     /// park-to-park contact (none from a hunter at home).
     Pota,
+    /// Summits on the Air: the summit you're activating (W4C/CM-001), and the other station's for a
+    /// summit-to-summit contact (none from a chaser at home).
+    Sota,
     /// CQ WW RTTY: a CQ zone, and from a station in the 48 states or Canada its state or province too ("05 MA").
     CqWwRtty,
     /// RSGB Commonwealth: the received box is empty, or HQ from a society's headquarters station. Each call area
@@ -760,6 +763,17 @@ impl ContestDef {
     /// A Parks on the Air log: the parks are the `number` field, sent and received.
     pub fn is_pota(&self) -> bool {
         self.number_rules == NumberRules::Pota
+    }
+
+    /// A Summits on the Air log: the summits are the `number` field, sent and received.
+    pub fn is_sota(&self) -> bool {
+        self.number_rules == NumberRules::Sota
+    }
+
+    /// An activation in the field (a park or a summit): usually out of reach of the internet, so nothing is sent
+    /// to the online logs as it's logged.
+    pub fn is_activation(&self) -> bool {
+        self.is_pota() || self.is_sota()
     }
 
     /// A generic contest takes its name, length, bands and exchange from the log.

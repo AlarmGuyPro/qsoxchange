@@ -17,6 +17,7 @@ export const sentHint: Record<string, string> = {
   iota: "Your IOTA ref, or empty",
   yudx: "Your county (YU/YT stations only)",
   pota: "AU-1961, VKFF-0195",
+  sota: "W4C/CM-001",
   cq_ww_rtty: "CQ zone, and state if W/VE (05 MA)",
   home: "Your code (home stations only)",
 };
@@ -35,6 +36,17 @@ export function parkRefs(text: string): string[] {
   // "VK 0123": a space inside one reference.
   const whole = one(text);
   return whole ? [whole] : parts.map((p) => p.toUpperCase());
+}
+
+/** A SOTA summit reference, W4C/CM-001: the association, a slash, the region and the summit's three-digit number. */
+export const SUMMIT_REF = /^(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,4}\/[A-Z][A-Z0-9]-?\d{3}$/;
+
+/** A summit reference in its usual form (w4c/cm001 becomes W4C/CM-001), or null if it isn't one. */
+export function summitRef(text: string): string | null {
+  const s = text.replace(/\s+/g, "").toUpperCase();
+  if (!SUMMIT_REF.test(s)) return null;
+  const m = s.match(/^(.+\/[A-Z0-9]{2})-?(\d{3})$/);
+  return m ? `${m[1]}-${m[2]}` : null;
 }
 
 /** A WWFF reference (VKFF-0195, KFF-1234): one whose prefix ends in FF. The rest are POTA parks. */
@@ -86,6 +98,8 @@ export function sentNumberProblem(contest: ContestDef, value: string): string | 
       if (parks.filter(isWwff).length > 1) return "WWFF activates one reference at a time: keep one VKFF (or other WWFF) reference.";
       return null;
     }
+    case "sota":
+      return summitRef(v) ? null : "Enter the summit you're activating, like W4C/CM-001.";
     case "cq_ww_rtty":
       // The zone, and in the 48 states or Canada the state or province after it.
       return /^\d{1,2}( [A-Z]{2,3})?$/.test(v) && Number(v.split(" ")[0]) >= 1 && Number(v.split(" ")[0]) <= 40
