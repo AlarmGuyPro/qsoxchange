@@ -360,9 +360,12 @@
     error = "";
     return $state.snapshot(setup) as LogSetup;
   }
+  /** A new park log with parks to offer or a park typed: its column beside the form. */
+  let showParkSide = $derived(isNew && contest?.number_rules === "pota" && (nearParks.length > 0 || parkRefs(setup.sent_number).length > 0));
 </script>
 
-  <div class="grid">
+  <div class="fit">
+  <div class="grid" class:withpark={showParkSide}>
     <section>
       <h3>{general ? "Log" : "Contest"}</h3>
       <label>
@@ -579,17 +582,6 @@
           {#if listNote}<p class="hint words">{listNote}</p>{/if}
           {#if parkSuggested}<p class="hint words approx">The park nearest you, from the park list: check it's the one you're in.</p>{/if}
           {#each parkProblems as problem (problem)}<p class="hint words approx">{problem}</p>{/each}
-          {#if nearParks.length}
-            <div class="near">
-              <span>Parks near you:</span>
-              {#each nearParks as p (p.reference)}
-                <button type="button" onclick={() => addPark(p.reference)} title="{p.name}, {p.location}: its listed position is {p.km.toFixed(1)} km away">
-                  {p.reference} {p.name} · {p.km < 1 ? "<1" : p.km.toFixed(0)} km
-                </button>
-              {/each}
-            </div>
-          {/if}
-          {#if parkRefs(setup.sent_number).length}<ParkCard references={parkRefs(setup.sent_number)} />{/if}
         {/if}
         {#if contest.number_rules === "pota"}
           <TwinHint value={setup.sent_number} onadd={(r) => (setup.sent_number = [...parkRefs(setup.sent_number), r].join(", "))} />
@@ -631,6 +623,25 @@
       {/if}
 
     </section>
+
+    <!-- A new park log: the parks near you and the park's details and map, beside the form where there's room,
+         straight after the park box where there isn't. -->
+    {#if showParkSide}
+    <section class="parkside">
+      <h3>Your park</h3>
+      {#if nearParks.length}
+        <div class="near">
+          <span>Parks near you:</span>
+          {#each nearParks as p (p.reference)}
+            <button type="button" onclick={() => addPark(p.reference)} title="{p.name}, {p.location}: its listed position is {p.km.toFixed(1)} km away">
+              {p.reference} {p.name} · {p.km < 1 ? "<1" : p.km.toFixed(0)} km
+            </button>
+          {/each}
+        </div>
+      {/if}
+      {#if parkRefs(setup.sent_number).length}<ParkCard references={parkRefs(setup.sent_number)} />{/if}
+    </section>
+    {/if}
 
     {#if contest?.categories.length || (contest && isRover(contest, setup))}
     <section>
@@ -709,6 +720,7 @@
       {/each}
     </section>
   </div>
+  </div>
   {#if error}
     <p class="error">{error}</p>
   {/if}
@@ -721,6 +733,22 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
     gap: 20px;
+  }
+  /* A new park log: the form on the left, the park on the right with the station details under it. In a
+     narrow or portrait window, one column: the park straight after the park box. */
+  .fit {
+    container-type: inline-size;
+  }
+  @container (min-width: 640px) {
+    .grid.withpark {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .grid.withpark > section:first-child {
+      grid-row: span 2;
+    }
+  }
+  .parkside :global(.map) {
+    max-width: 420px;
   }
   section {
     display: flex;
