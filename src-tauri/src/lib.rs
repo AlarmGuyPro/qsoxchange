@@ -17,6 +17,7 @@ mod eqsl;
 mod export;
 mod geo;
 mod gps;
+mod here;
 mod heard;
 mod http;
 mod import;
@@ -202,6 +203,7 @@ pub fn run() {
             commands::export_pota,
             commands::park_lookup,
             commands::gps_fix,
+            commands::device_location,
             commands::locator_of,
             commands::park_prepare,
             commands::park_map,

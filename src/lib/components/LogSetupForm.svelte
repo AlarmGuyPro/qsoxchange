@@ -3,7 +3,7 @@
   import CodeSuggest from "./CodeSuggest.svelte";
   import TwinHint from "./TwinHint.svelte";
   import ParkCard from "./ParkCard.svelte";
-  import { locate, fromParks } from "$lib/location";
+  import { locate, fromParks, denied as locationDenied } from "$lib/location";
   import { parkRefs, sentHint, sentNumberProblem, summitRef } from "$lib/exchange";
   import { codeMatches, isLocator, isRover, numberMeaning, pad, type Bonus, type ContestDef, type LogSetup } from "$lib/api";
 
@@ -125,6 +125,10 @@
   /** Typed by hand: from then on it's left alone. */
   let gridTyped = $state(false);
   let locating = $state(false);
+  /** The home grid from Settings, as the form opened. */
+  const homeGrid = untrack(() => setup.station.locator);
+  /** Location is turned off for QSOXchange in the system settings. */
+  let gridDenied = $state(false);
   /** A field log (a park or summit activation), where the home grid is very likely wrong. */
   let fieldLog = $derived(contest?.number_rules === "pota" || contest?.number_rules === "sota");
 
@@ -134,6 +138,7 @@
     try {
       const parks = contest?.number_rules === "pota" ? parkRefs(setup.sent_number) : [];
       const at = await locate(parks);
+      gridDenied = locationDenied;
       if (!at || (gridTyped && !force)) return;
       // A park's listed position is only near you: it doesn't replace a better one.
       if (at.approximate && gridFrom && !gridApprox) return;
@@ -291,7 +296,7 @@
         </select>
       </label>
       {#if contest?.number_rules === "pota"}
-        <p class="hint">
+        <p class="hint words">
           For activating a park: put its POTA park (AU-1961; several, for an n-fer) and its WWFF reference (VKFF-0195)
           below, with commas. Each station counts once per band and mode on each UTC day. POTA needs ten contacts at a
           park in one UTC day (sessions that day add up); VKFF needs ten, and WWFF elsewhere 44, which can be built up over
@@ -434,8 +439,15 @@
         </label>
         {#if gridFrom}
           <p class="hint words" class:approx={gridApprox}>Grid {gridFrom}.</p>
-        {:else if fieldLog && !gridTyped && !locating && isNew}
-          <p class="hint words">No location found: type your grid, or your park, and it's worked out from there.</p>
+        {:else if locating}
+          <p class="hint words">Looking for where you are…</p>
+        {:else if fieldLog && !gridTyped && isNew}
+          <p class="hint words approx">
+            {setup.station.locator && setup.station.locator === homeGrid ? "This is your home grid, from Settings. " : ""}
+            {gridDenied
+              ? "Location is turned off for QSOXchange: turn it on in System Settings › Privacy & Security › Location Services, then press Locate. Or type your grid, or your park."
+              : "No location found: press Locate, or type your grid, or your park and it's worked out from there."}
+          </p>
         {/if}
       </div>
       {#if contest?.exchange.includes("number")}

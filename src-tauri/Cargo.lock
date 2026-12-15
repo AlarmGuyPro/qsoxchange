@@ -3269,6 +3269,8 @@ dependencies = [
  "futures-util",
  "hound",
  "libc",
+ "objc2",
+ "objc2-core-location",
  "reqwest",
  "rodio",
  "rusqlite",
