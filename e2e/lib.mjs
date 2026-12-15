@@ -113,8 +113,11 @@ export function field(browser, label) {
 export async function type(browser, label, text) {
   const el = await field(browser, label);
   await el.waitForExist({ timeout: 10_000 });
-  await el.clearValue();
-  await el.setValue(text);
+  // As a person does it: select what's there and type over it, so the page sees each change.
+  await el.click();
+  await browser.keys(["Control", "a"]);
+  await browser.keys("Backspace");
+  if (text) await el.addValue(text);
 }
 
 export async function shot(browser, name) {
@@ -134,4 +137,49 @@ export async function openNewLog(browser) {
 /** The value of the input inside the label starting with `label`. */
 export async function valueOf(browser, label) {
   return (await field(browser, label)).getValue();
+}
+
+/** Type in a box and leave it with Tab, as a person would. */
+export async function typeAndTab(browser, label, text) {
+  await type(browser, label, text);
+  await browser.keys("Tab");
+}
+
+const CALL_BOX = "//label[starts-with(normalize-space(.), 'Call')]//input";
+
+/** Create the log the New log form describes, and wait for its logging screen. */
+export async function createLog(browser) {
+  await click(browser, "Create log…");
+  await browser.waitUntil(async () => (await browser.$$(CALL_BOX)).length > 0, {
+    timeout: 15_000,
+    timeoutMsg: "The logging screen didn't open",
+  });
+}
+
+/** Log a contact from the entry line: the call, and any other boxes by label (Park, Their summit…). */
+export async function logContact(browser, call, boxes = {}) {
+  for (const [label, value] of Object.entries(boxes)) await type(browser, label, value);
+  const callBox = await browser.$(CALL_BOX);
+  await callBox.clearValue();
+  await callBox.setValue(call);
+  await callBox.click();
+  await browser.keys("Enter");
+  await browser.waitUntil(async () => (await callBox.getValue()) === "", {
+    timeout: 10_000,
+    timeoutMsg: `${call} wasn't logged`,
+  });
+}
+
+/** The log list's rows, each as its cells' text. */
+export async function rows(browser) {
+  return browser.execute(() =>
+    [...document.querySelectorAll("table tbody tr")]
+      .map((tr) => [...tr.querySelectorAll("td")].map((td) => td.innerText.trim()))
+      .filter((cells) => cells.length > 3),
+  );
+}
+
+/** The role strip over the logging screen. */
+export async function banner(browser) {
+  return browser.execute(() => document.querySelector(".banner")?.innerText.replace(/\s+/g, " ").trim() ?? "");
 }
