@@ -5,6 +5,7 @@
   import ParkCard from "./ParkCard.svelte";
   import { locate, fromParks, denied as locationDenied } from "$lib/location";
   import { parkRefs, sentHint, sentNumberProblem, summitRef } from "$lib/exchange";
+  import { api, type ParkInfo } from "$lib/api";
   import { codeMatches, isLocator, isRover, numberMeaning, pad, type Bonus, type ContestDef, type LogSetup } from "$lib/api";
 
   let {
@@ -159,6 +160,65 @@
   /** A field log (a park or summit activation), where the home grid is very likely wrong. */
   let fieldLog = $derived(contest?.number_rules === "pota" || contest?.number_rules === "sota");
 
+  /** Parks near where you are, from the park lists on this computer, for a park log. */
+  let nearParks = $state<(ParkInfo & { km: number })[]>([]);
+  /** Set while the park list is being fetched for the first time. */
+  let listNote = $state("");
+  /** What's wrong with each typed park that isn't known: not in the list, or no list to check it against. */
+  let parkProblems = $state<string[]>([]);
+  /** The park field was filled in from where you are. */
+  let parkSuggested = $state(false);
+
+  /** A new park log needs POTA's park list to name and check parks offline: fetch it once, if it isn't here. */
+  async function ensureParkList() {
+    const status = await api.potaListStatus().catch(() => null);
+    if (!status || status.count > 0) return;
+    listNote = "Getting the POTA and VKFF park lists (once, about 12 MB), to name and check parks offline…";
+    try {
+      await api.potaListDownload();
+      listNote = "";
+    } catch {
+      listNote = "The park lists couldn't be downloaded: parks can't be named or checked until they are (with internet).";
+    }
+  }
+
+  async function suggestParks(latitude: number, longitude: number) {
+    nearParks = await api.parksNear(latitude, longitude).catch(() => []);
+    // An empty park box takes the nearest park, if it's close; the others are offered beside it.
+    const first = nearParks[0];
+    if (first && first.km <= 10 && !setup.sent_number.trim() && contest?.number_rules === "pota") {
+      setup.sent_number = first.reference;
+      parkSuggested = true;
+      checkParks();
+    }
+  }
+
+  function addPark(reference: string) {
+    const refs = parkRefs(setup.sent_number);
+    setup.sent_number = parkSuggested ? reference : [...refs.filter((r) => r !== reference), reference].join(", ");
+    parkSuggested = false;
+    checkParks();
+  }
+
+  async function checkParks() {
+    const refs = parkRefs(setup.sent_number);
+    if (!refs.length) {
+      parkProblems = [];
+      return;
+    }
+    const [infos, checkable] = await Promise.all([
+      api.parkLookup(refs).catch(() => [] as (ParkInfo | null)[]),
+      api.parksCheckable(refs).catch(() => refs.map(() => false)),
+    ]);
+    parkProblems = refs.flatMap((r, i) =>
+      infos[i]
+        ? []
+        : checkable[i]
+          ? [`${r} isn't in the park list: check the number.`]
+          : [`${r} can't be checked yet: the park list isn't on this computer.`],
+    );
+  }
+
   async function fillGrid(force = false) {
     if (gridTyped && !force) return;
     locating = true;
@@ -173,6 +233,7 @@
       gridFrom = at.label;
       gridApprox = at.approximate;
       if (force) gridTyped = false;
+      if (!at.approximate && contest?.number_rules === "pota") await suggestParks(at.latitude, at.longitude);
     } finally {
       locating = false;
     }
@@ -189,11 +250,16 @@
     }
   }
 
-  // A new log looks for where you are as it opens; a field log again when it's chosen.
+  // A new log looks for where you are as it opens; a field log again when it's chosen. A park log first makes sure
+  // the park list is here, so the parks near you can be found and named.
   $effect(() => {
     if (!isNew) return;
+    const pota = contest?.number_rules === "pota";
     void fieldLog;
-    untrack(() => fillGrid());
+    untrack(async () => {
+      if (pota) await ensureParkList();
+      await fillGrid();
+    });
   });
 
   /** The contest restarts serials at 001 on each band for this category choice. */
@@ -525,14 +591,30 @@
               class="mono"
               bind:value={setup.sent_number}
               oninput={() => contest.number_rules !== "plain" && (setup.sent_number = setup.sent_number.toUpperCase())}
-              onblur={parkGrid}
+              onblur={() => {
+                parkGrid();
+                if (contest?.number_rules === "pota") checkParks();
+              }}
               inputmode={contest.number_rules === "plain" ? "numeric" : "text"}
               placeholder={sentHint[contest.number_rules] ?? ""}
             />
           {/if}
         </label>
-        {#if contest.number_rules === "pota" && isNew && parkRefs(setup.sent_number).length}
-          <ParkCard references={parkRefs(setup.sent_number)} />
+        {#if contest.number_rules === "pota" && isNew}
+          {#if listNote}<p class="hint words">{listNote}</p>{/if}
+          {#if parkSuggested}<p class="hint words approx">The park nearest you, from the park list: check it's the one you're in.</p>{/if}
+          {#each parkProblems as problem (problem)}<p class="hint words approx">{problem}</p>{/each}
+          {#if nearParks.length}
+            <div class="near">
+              <span>Parks near you:</span>
+              {#each nearParks as p (p.reference)}
+                <button type="button" onclick={() => addPark(p.reference)} title="{p.name}, {p.location}: its listed position is {p.km.toFixed(1)} km away">
+                  {p.reference} {p.name} · {p.km < 1 ? "<1" : p.km.toFixed(0)} km
+                </button>
+              {/each}
+            </div>
+          {/if}
+          {#if parkRefs(setup.sent_number).length}<ParkCard references={parkRefs(setup.sent_number)} />{/if}
         {/if}
         {#if contest.number_rules === "pota"}
           <TwinHint value={setup.sent_number} onadd={(r) => (setup.sent_number = [...parkRefs(setup.sent_number), r].join(", "))} />
@@ -719,6 +801,21 @@
     text-transform: none;
     padding: 2px 8px;
     font-size: 0.8rem;
+  }
+  .near {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+    font-size: 0.85rem;
+  }
+  .near span {
+    width: 100%;
+  }
+  .near button {
+    text-transform: none;
+    font-size: 0.8rem;
+    padding: 2px 6px;
   }
   .hint.approx {
     color: var(--warn, #d9a441);

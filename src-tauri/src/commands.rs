@@ -2215,6 +2215,27 @@ pub fn park_map(state: State<AppState>, reference: String) -> Option<crate::park
     state.parks.map(&reference)
 }
 
+/// A park near a position, and how far its listed position is.
+#[derive(Serialize)]
+pub struct NearPark {
+    #[serde(flatten)]
+    info: crate::parks::ParkInfo,
+    km: f64,
+}
+
+/// The parks nearest a position (within 25 km, closest first, at most 6), from the park lists kept on this
+/// computer: nothing goes online.
+#[tauri::command(async)]
+pub fn parks_near(state: State<AppState>, latitude: f64, longitude: f64) -> Vec<NearPark> {
+    state.parks.near(latitude, longitude, 25.0, 6).into_iter().map(|(info, km)| NearPark { info, km }).collect()
+}
+
+/// For each reference, whether the park list that would hold it is kept on this computer.
+#[tauri::command(async)]
+pub fn parks_checkable(state: State<AppState>, references: Vec<String>) -> Vec<bool> {
+    references.iter().map(|r| state.parks.can_check(r)).collect()
+}
+
 #[tauri::command(async)]
 pub fn pota_list_status(state: State<AppState>) -> crate::parks::ListStatus {
     state.parks.list_status()

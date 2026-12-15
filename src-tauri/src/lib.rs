@@ -202,6 +202,8 @@ pub fn run() {
             commands::export_cabrillo,
             commands::export_pota,
             commands::park_lookup,
+            commands::parks_near,
+            commands::parks_checkable,
             commands::gps_fix,
             commands::device_location,
             commands::locator_of,
