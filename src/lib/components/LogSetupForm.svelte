@@ -362,11 +362,11 @@
   }
   /** A new park log with parks to offer or a park typed: its column beside the form. */
   let showParkSide = $derived(isNew && contest?.number_rules === "pota" && (nearParks.length > 0 || parkRefs(setup.sent_number).length > 0));
-  /** A new everyday, park or summit log with the station details already filled in shows them as one line, to fit
+  /** A new log with the station details already filled in shows them as one line, to fit
    * without scrolling; Change… opens them. */
   let st = $derived(setup.station);
   let stationOpen = $state(
-    untrack(() => !(isNew && contest?.general && ["name", "email", "city", "state", "country"].every((k) => String((setup.station as unknown as Record<string, unknown>)[k] ?? "").trim()))),
+    untrack(() => !(isNew && ["name", "email", "city", "state", "country"].every((k) => String((setup.station as unknown as Record<string, unknown>)[k] ?? "").trim()))),
   );
 </script>
 
