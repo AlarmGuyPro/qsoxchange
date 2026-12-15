@@ -1,0 +1,27 @@
+# winget: when a release is published, a pull request to microsoft/winget-pkgs adds its Windows installer as the
+# new version of VK2YI.QSOXchange, so `winget upgrade` finds it.
+#
+# Needs, once: the package already in winget-pkgs (its first version added by hand with `wingetcreate new`), a fork
+# of microsoft/winget-pkgs under ezypezy22, and a classic token with public_repo in the secret WINGET_TOKEN.
+name: winget
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release to submit (e.g. v26.12.33)"
+        required: true
+
+jobs:
+  winget:
+    runs-on: windows-latest
+    steps:
+      - uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: VK2YI.QSOXchange
+          installers-regex: '_x64-setup\.exe$'
+          release-tag: ${{ inputs.tag || github.event.release.tag_name }}
+          fork-user: ezypezy22
+          token: ${{ secrets.WINGET_TOKEN }}
