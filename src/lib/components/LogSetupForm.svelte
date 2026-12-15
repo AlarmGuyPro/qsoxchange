@@ -123,6 +123,10 @@
   /** Where the grid locator came from, when QSOXchange filled it in; "" once it's typed. */
   let gridFrom = $state("");
   let gridApprox = $state(false);
+  /** Where you are, when it's known (not a park's listed position): for checking the park you type. */
+  let here = $state<{ latitude: number; longitude: number } | null>(null);
+  /** A park's listed position further than this from you is worth a second look (big parks are tens of km across). */
+  const PARK_FAR_KM = 50;
   /** Typed by hand: from then on it's left alone. */
   let gridTyped = $state(false);
   let locating = $state(false);
@@ -183,13 +187,27 @@
       api.parkLookup(refs).catch(() => [] as (ParkInfo | null)[]),
       api.parksCheckable(refs).catch(() => refs.map(() => false)),
     ]);
-    parkProblems = refs.flatMap((r, i) =>
-      infos[i]
+    const km = (a: { latitude: number; longitude: number }, lat: number, lon: number) => {
+      const rad = Math.PI / 180;
+      const h =
+        Math.sin(((lat - a.latitude) * rad) / 2) ** 2 +
+        Math.cos(a.latitude * rad) * Math.cos(lat * rad) * Math.sin(((lon - a.longitude) * rad) / 2) ** 2;
+      return 2 * 6371 * Math.asin(Math.sqrt(h));
+    };
+    parkProblems = refs.flatMap((r, i) => {
+      const info = infos[i];
+      if (info && here && info.latitude != null && info.longitude != null) {
+        const d = km(here, info.latitude, info.longitude);
+        return d > PARK_FAR_KM
+          ? [`${r}'s listed position is ${Math.round(d)} km from where you are: check the park, or that you're there. (A big park can be this far across.)`]
+          : [];
+      }
+      return info
         ? []
         : checkable[i]
           ? [`${r} isn't in the park list: check the number.`]
-          : [`${r} can't be checked yet: the park list isn't on this computer.`],
-    );
+          : [`${r} can't be checked yet: the park list isn't on this computer.`];
+    });
   }
 
   async function fillGrid(force = false) {
@@ -206,7 +224,9 @@
       gridFrom = at.label;
       gridApprox = at.approximate;
       if (force) gridTyped = false;
+      if (!at.approximate) here = { latitude: at.latitude, longitude: at.longitude };
       if (!at.approximate && contest?.number_rules === "pota") await suggestParks(at.latitude, at.longitude);
+      if (!at.approximate && contest?.number_rules === "pota") checkParks();
     } finally {
       locating = false;
     }
