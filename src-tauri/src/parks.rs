@@ -382,6 +382,11 @@ pub struct ParkSpot {
 /// The activators on the air now: POTA's spots and ParksnPeaks' (for VKFF), newest first. A feed that can't be
 /// reached is left out; an activator spotted on both, at the same reference, is listed once.
 pub async fn activator_spots(agent: &str) -> Result<Vec<ParkSpot>, String> {
+    // The end-to-end tests give POTA's spots from a file, so they don't need the internet.
+    if let Ok(path) = std::env::var("QSOXCHANGE_TEST_SPOTS") {
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+        return Ok(parse_pota_spots(&text));
+    }
     let client = reqwest::Client::builder().user_agent(agent).timeout(TIMEOUT).build().unwrap_or_default();
     let (pota, pnp) = tokio::join!(fetch_text(&client, POTA_SPOTS_URL, "POTA"), fetch_text(&client, PNP_SPOTS_URL, "ParksnPeaks"));
     if let (Err(a), Err(_)) = (&pota, &pnp) {

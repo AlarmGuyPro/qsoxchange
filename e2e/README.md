@@ -15,6 +15,7 @@ Every test starts the same way:
   `QSOXCHANGE_TEST_POSITION`, in place of the computer's location service. `denied` acts as location turned off,
   and `none` as no location service;
 - for the GPS test, a **pretend GPS**: a pseudo-terminal sending NMEA, named by `QSOXCHANGE_TEST_GPS_PORT`.
+- for the hunting test, **POTA spots from a file**, `fixtures/pota_spots.json`, named by `QSOXCHANGE_TEST_SPOTS`.
 
 Nothing needs the internet. The app's downloads fail quietly, which also covers offline use.
 
@@ -45,6 +46,7 @@ The screens at the end of each test are saved in `e2e/screenshots/`.
 | `02-parks.test.mjs` | 3, 4 | Parks near you in order; the nearest put in the box to check; a typed park named; a far park and an unknown park flagged; the Activating strip and its count; P2P; dupes not counted |
 | `03-summits.test.mjs` | 5, 6 | Summit tidied; My summit and Their summit; four stations (W4EEE and W4EEE/P as one); S2S; a mistyped summit flagged; dupes; the Everyday log strip; Hunt and Chase from the edit window; a bad summit refused |
 | `04-adif-gps.test.mjs` | 7, 8, 2 | MY_SOTA_REF and SOTA_REF out and back in; MY_SIG POTA and SIG_INFO for park-to-park; the grid from a plugged-in GPS |
+| `05-hunting.test.mjs` | 9 (new) | A typed call that's spotted gets its park, the spot on your band first; a two-fer gets both parks; an unspotted call gets none; POTA_REF in the ADIF. Spots come from `fixtures/pota_spots.json` through `QSOXCHANGE_TEST_SPOTS` |
 
 Export and import use the app's own commands rather than its file windows, which a test can't click.
 

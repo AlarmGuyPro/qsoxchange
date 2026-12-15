@@ -1,0 +1,6 @@
+[
+  {"activator": "W4EEE/P", "reference": "US-0034", "frequency": "14285", "mode": "SSB", "spotTime": "2026-12-15T17:00:00", "spotter": "K4BBB", "comments": "", "name": "Great Smoky Mountains National Park"},
+  {"activator": "W4EEE", "reference": "US-3949", "frequency": "7185", "mode": "SSB", "spotTime": "2026-12-15T17:10:00", "spotter": "K4BBB", "comments": "", "name": "Kyker Bottoms Wildlife Refuge"},
+  {"activator": "N4CCC", "reference": "US-7588", "frequency": "14250", "mode": "SSB", "spotTime": "2026-12-15T16:50:00", "spotter": "K4BBB", "comments": "2-fer", "name": "Foothills WMA"},
+  {"activator": "N4CCC", "reference": "US-3949", "frequency": "14250", "mode": "SSB", "spotTime": "2026-12-15T16:51:00", "spotter": "K4BBB", "comments": "2-fer", "name": "Kyker Bottoms Wildlife Refuge"}
+]
