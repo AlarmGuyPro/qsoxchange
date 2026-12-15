@@ -179,6 +179,31 @@ export async function rows(browser) {
   );
 }
 
+/** Open a contact's edit window by double-clicking its row. */
+export async function editRow(browser, call) {
+  const cell = await browser.$(`//table//tbody//tr[td[normalize-space(.)=${JSON.stringify(call)}]]`);
+  await cell.waitForExist({ timeout: 10_000 });
+  await cell.doubleClick();
+  await browser.$("//button[normalize-space(.)='Save']").waitForClickable({ timeout: 10_000 });
+}
+
+/** Call one of the app's own commands, as its page does (for what has no button a test can press, like a file
+ * dialog). */
+export async function invoke(browser, command, args = {}) {
+  return browser.executeAsync(
+    (command, args, done) =>
+      window.__TAURI_INTERNALS__
+        .invoke(command, args)
+        .then((v) => done({ ok: v }))
+        .catch((e) => done({ err: String(e) })),
+    command,
+    args,
+  ).then((r) => {
+    if ("err" in r) throw new Error(`${command}: ${r.err}`);
+    return r.ok;
+  });
+}
+
 /** The role strip over the logging screen. */
 export async function banner(browser) {
   return browser.execute(() => document.querySelector(".banner")?.innerText.replace(/\s+/g, " ").trim() ?? "");
