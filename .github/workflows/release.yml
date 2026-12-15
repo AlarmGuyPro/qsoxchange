@@ -9,8 +9,9 @@ name: Release
 #     Actions > Release > Run workflow, choose the tag, and set "platforms" to macos.
 #     (Build the Apple Silicon DMG on your own Mac and attach it with `gh release upload`.)
 #   * "all" builds all three, as this workflow used to on every tag.
-#   * The Microsoft Store package (MSIX) is built with Windows: it's left with the run, under
-#     Artifacts, to upload in Partner Center. It isn't put on the release: the Store signs it,
+#   * The Microsoft Store package (MSIX) is built with Windows: a tag's is submitted to the Store
+#     (msstore), and it's left with the run, under Artifacts, to upload in Partner Center if
+#     that submission was refused. It isn't put on the release: the Store signs it,
 #     so until then Windows won't install it. "store" builds only that, without touching the release.
 #     Only a tag's package is for the Store: one built from a branch carries the last version
 #     number again, so it's named as a test (…-test.msix, artifact QSOXchange-msix-test), not to upload.
@@ -218,3 +219,24 @@ jobs:
           name: ${{ steps.msix.outputs.artifact }}
           path: ${{ steps.msix.outputs.file }}
           if-no-files-found: error
+
+      # A tag's package goes to the Store as a new submission, through the Partner Center app identity in the
+      # MSSTORE_* secrets. It's refused while another submission is open in Partner Center (a draft, or one in
+      # review): the release itself goes on, and the .msix is still in Artifacts to upload by hand.
+      - uses: microsoft/setup-msstore-cli@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
+        if: github.ref_type == 'tag'
+
+      - name: Submit to the Store
+        if: github.ref_type == 'tag'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          TENANT: ${{ secrets.MSSTORE_TENANT_ID }}
+          SELLER: ${{ secrets.MSSTORE_SELLER_ID }}
+          CLIENT: ${{ secrets.MSSTORE_CLIENT_ID }}
+          SECRET: ${{ secrets.MSSTORE_CLIENT_SECRET }}
+        run: |
+          msstore reconfigure --tenantId $env:TENANT --sellerId $env:SELLER --clientId $env:CLIENT --clientSecret $env:SECRET
+          if ($LASTEXITCODE -ne 0) { throw "msstore couldn't sign in to Partner Center" }
+          msstore publish "${{ steps.msix.outputs.file }}" --appId 9NSB8G11CD1V
+          if ($LASTEXITCODE -ne 0) { throw "msstore publish failed" }
