@@ -25,7 +25,7 @@ test("a summit is activated by four different stations on the UTC day", () => {
     q("2026-10-24T15:02:00Z", "K4BBB", "W4G/NG-001"),
     q("2026-10-24T15:03:00Z", "N4CCC", "", true), // a dupe: doesn't count
     q("2026-10-24T15:04:00Z", "N4CCC"),
-    q("2026-10-24T15:05:00Z", "AA4DD"),
+    q("2026-10-24T15:05:00Z", "AA4DD", "Mt Mitchell"), // not a summit: counts as a station, not summit-to-summit
     q("2026-10-25T00:05:00Z", "W4EEE"), // the next UTC day
   ];
   const [p] = summitProgress(qsos, "2026-10-24");
