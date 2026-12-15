@@ -292,6 +292,23 @@
   let showComment = $derived(windowWidth >= WIDE);
   /** A summit activation: the other station's summit, for a summit-to-summit contact, has a column of its own. */
   let summits = $derived(contest.number_rules === "sota");
+  /** What a contact counted as, in a park or summit log, or an everyday log's hunted park or chased summit. */
+  function roleOf(r: QsoRow): { text: string; title: string } {
+    const rules = contest.number_rules;
+    if (rules === "pota")
+      return r.rcvd_exch.trim()
+        ? { text: "P2P", title: `Park-to-park: you activating, them in ${r.rcvd_exch}` }
+        : { text: "Activation", title: "You activating your park" };
+    if (rules === "sota")
+      return r.rcvd_exch.trim()
+        ? { text: "S2S", title: `Summit-to-summit: you activating, them on ${r.rcvd_exch}` }
+        : { text: "Activation", title: "You activating your summit" };
+    const hunted = [r.park ? `park ${r.park}` : "", r.summit ? `summit ${r.summit}` : ""].filter(Boolean);
+    return hunted.length ? { text: r.summit && !r.park ? "Chase" : "Hunt", title: `You working them in ${hunted.join(" and ")}` } : { text: "", title: "" };
+  }
+  /** The Role column: in park and summit logs, and everyday logs (which is where hunting and chasing are logged). */
+  let showRole = $derived(contest.general);
+
   let generalColumns = $derived<Column[]>([
     { key: "time", label: timeLabel, width: "10rem", value: (r) => new Date(r.time).getTime() },
     { key: "call", label: "Call", width: "7rem", value: (r) => text(r.call) },
@@ -300,6 +317,7 @@
     { key: "sent", label: "Sent", width: "4.4rem", value: (r) => text(r.sent_rst) },
     { key: "rcvd", label: "Rcvd", width: "4.4rem", value: (r) => text(r.rcvd_rst) },
     ...(summits ? [{ key: "summit", label: "Their summit", width: "8.6rem", value: (r: QsoRow) => text(r.rcvd_exch) }] : []),
+    ...(showRole ? [{ key: "role", label: "Role", width: "6.6rem", value: (r: QsoRow) => text(roleOf(r).text) }] : []),
     { key: "prefix", label: "Prefix", width: "4.6rem", value: (r) => text(wpxPrefix(r.call)) },
     // Country and Name sized for what they hold; the comment, last, takes what's left
     // (or Name does, in a window too narrow for comments).
@@ -832,6 +850,10 @@
               <td class="mono">{r.sent_rst}</td>
               <td class="mono">{r.rcvd_rst}</td>
               {#if summits}<td class="mono" title={r.rcvd_exch}>{r.rcvd_exch}</td>{/if}
+              {#if showRole}
+                {@const role = roleOf(r)}
+                <td title={role.title}>{#if role.text}<span class="role {role.text.toLowerCase()}">{role.text}</span>{/if}</td>
+              {/if}
               <td class="mono">{wpxPrefix(r.call)}</td>
               <td title={countryTitle(r)}>
                 {#if r.new_dxcc}<span class="new" title="ATNO, an all-time new one: your first contact with {r.country}">ATNO</span>{/if}{r.country ?? ""}
@@ -1375,5 +1397,25 @@
   .badge.ag {
     text-decoration: underline;
     text-underline-offset: 2px;
+  }
+  .role {
+    display: inline-block;
+    padding: 0 6px;
+    border-radius: 8px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.5;
+    border: 1px solid currentColor;
+  }
+  .role.activation {
+    color: var(--good, #4caf50);
+  }
+  .role.p2p,
+  .role.s2s {
+    color: var(--accent);
+  }
+  .role.hunt,
+  .role.chase {
+    color: #6aa9ec;
   }
 </style>
