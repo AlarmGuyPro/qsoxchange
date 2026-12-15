@@ -62,6 +62,27 @@ pub fn center(s: &str) -> Option<(f64, f64)> {
     Some((lat + lat_size / 2.0, lon + lon_size / 2.0))
 }
 
+/// The Maidenhead locator (4, 6, 8 or 10 characters) of a position in degrees north and east: FM05pu. None for a
+/// position that isn't one.
+pub fn locator_from(lat: f64, lon: f64, chars: usize) -> Option<String> {
+    if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) || !matches!(chars, 4 | 6 | 8 | 10) {
+        return None;
+    }
+    // Just inside the far edges, so 90 north or 180 east stays in the last square.
+    let mut lon = (lon + 180.0).min(359.999_999_9);
+    let mut lat = (lat + 90.0).min(179.999_999_9);
+    let mut out = String::new();
+    for (i, (max, dlon, dlat)) in PAIRS.iter().take(chars / 2).enumerate() {
+        let (x, y) = ((lon / dlon).floor(), (lat / dlat).floor());
+        lon -= x * dlon;
+        lat -= y * dlat;
+        let base = if *max == b'9' { b'0' } else if i == 0 { b'A' } else { b'a' };
+        out.push((base + x as u8) as char);
+        out.push((base + y as u8) as char);
+    }
+    Some(normalize_locator(&out))
+}
+
 /// Great-circle distance between the centres of two locators, each truncated to
 /// `max_chars` characters if given (e.g. 6 to measure between sub-square centres).
 pub fn distance_km_limited(a: &str, b: &str, max_chars: Option<usize>) -> Option<f64> {
@@ -100,6 +121,20 @@ mod tests {
     fn a_locator_cut_inside_a_character_is_not_a_panic() {
         let _ = distance_km_limited("QF22l\u{e9}", "QF56", Some(6));
         let _ = distance_km_limited("QF\u{e9}\u{e9}\u{e9}", "QF56LB", Some(4));
+    }
+
+    #[test]
+    fn a_position_gives_its_locator() {
+        // Mount Mitchell, North Carolina; Sydney; and the far corners.
+        assert_eq!(locator_from(35.7650, -82.2652, 6).as_deref(), Some("EM85us"));
+        assert_eq!(locator_from(-33.8688, 151.2093, 6).as_deref(), Some("QF56od"));
+        assert_eq!(locator_from(35.7650, -82.2652, 4).as_deref(), Some("EM85"));
+        assert_eq!(locator_from(90.0, 180.0, 6).as_deref(), Some("RR99xx"));
+        assert_eq!(locator_from(-90.0, -180.0, 6).as_deref(), Some("AA00aa"));
+        assert!(locator_from(91.0, 0.0, 6).is_none());
+        // Its centre comes back near where it started.
+        let (lat, lon) = center(&locator_from(35.7650, -82.2652, 8).unwrap()).unwrap();
+        assert!(distance_between(lat, lon, 35.7650, -82.2652) < 1.0);
     }
 
     #[test]

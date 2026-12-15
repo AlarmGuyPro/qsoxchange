@@ -2,6 +2,8 @@
   import { untrack } from "svelte";
   import CodeSuggest from "./CodeSuggest.svelte";
   import TwinHint from "./TwinHint.svelte";
+  import ParkCard from "./ParkCard.svelte";
+  import { locate, fromParks, denied as locationDenied } from "$lib/location";
   import { parkRefs, sentHint, sentNumberProblem, summitRef } from "$lib/exchange";
   import { codeMatches, isLocator, isRover, numberMeaning, pad, type Bonus, type ContestDef, type LogSetup } from "$lib/api";
 
@@ -143,6 +145,56 @@
     setup.contest_id = id;
     contestChanged();
   }
+
+  /** Where the grid locator came from, when QSOXchange filled it in; "" once it's typed. */
+  let gridFrom = $state("");
+  let gridApprox = $state(false);
+  /** Typed by hand: from then on it's left alone. */
+  let gridTyped = $state(false);
+  let locating = $state(false);
+  /** The home grid from Settings, as the form opened. */
+  const homeGrid = untrack(() => setup.station.locator);
+  /** Location is turned off for QSOXchange in the system settings. */
+  let gridDenied = $state(false);
+  /** A field log (a park or summit activation), where the home grid is very likely wrong. */
+  let fieldLog = $derived(contest?.number_rules === "pota" || contest?.number_rules === "sota");
+
+  async function fillGrid(force = false) {
+    if (gridTyped && !force) return;
+    locating = true;
+    try {
+      const parks = contest?.number_rules === "pota" ? parkRefs(setup.sent_number) : [];
+      const at = await locate(parks);
+      gridDenied = locationDenied;
+      if (!at || (gridTyped && !force)) return;
+      // A park's listed position is only near you: it doesn't replace a better one.
+      if (at.approximate && gridFrom && !gridApprox) return;
+      setup.station.locator = at.locator;
+      gridFrom = at.label;
+      gridApprox = at.approximate;
+      if (force) gridTyped = false;
+    } finally {
+      locating = false;
+    }
+  }
+
+  /** A park typed with no better position yet: the grid from the park's listed position. */
+  async function parkGrid() {
+    if (gridTyped || (gridFrom && !gridApprox) || contest?.number_rules !== "pota") return;
+    const at = await fromParks(parkRefs(setup.sent_number));
+    if (at && !gridTyped) {
+      setup.station.locator = at.locator;
+      gridFrom = at.label;
+      gridApprox = true;
+    }
+  }
+
+  // A new log looks for where you are as it opens; a field log again when it's chosen.
+  $effect(() => {
+    if (!isNew) return;
+    void fieldLog;
+    untrack(() => fillGrid());
+  });
 
   /** The contest restarts serials at 001 on each band for this category choice. */
   function wantsSeparateSerials(): boolean {
@@ -292,7 +344,7 @@
         </select>
       </label>
       {#if contest?.number_rules === "pota"}
-        <p class="hint">
+        <p class="hint words">
           For activating a park: put its POTA park (AU-1961; several, for an n-fer) and its WWFF reference (VKFF-0195)
           below, with commas. Each station counts once per band and mode on each UTC day. POTA needs ten contacts at a
           park in one UTC day (sessions that day add up); VKFF needs ten, and WWFF elsewhere 44, which can be built up over
@@ -413,8 +465,38 @@
         </label>
         <label>
           Grid locator *
-          <input class="mono" bind:value={setup.station.locator} maxlength="10" />
+          <span class="gridrow">
+            <input
+              class="mono"
+              bind:value={setup.station.locator}
+              maxlength="10"
+              oninput={() => {
+                gridTyped = true;
+                gridFrom = "";
+              }}
+            />
+            <button
+              type="button"
+              class="locate"
+              disabled={locating}
+              onclick={() => fillGrid(true)}
+              title="Find where you are: this device's location, a GPS plugged in, your last known position, or your park's listed position"
+              >{locating ? "Locating…" : "Locate"}</button
+            >
+          </span>
         </label>
+        {#if gridFrom}
+          <p class="hint words" class:approx={gridApprox}>Grid {gridFrom}.</p>
+        {:else if locating}
+          <p class="hint words">Looking for where you are…</p>
+        {:else if fieldLog && !gridTyped && isNew}
+          <p class="hint words approx">
+            {setup.station.locator && setup.station.locator === homeGrid ? "This is your home grid, from Settings. " : ""}
+            {gridDenied
+              ? "Location is turned off for QSOXchange: turn it on in System Settings › Privacy & Security › Location Services, then press Locate. Or type your grid, or your park."
+              : "No location found: press Locate, or type your grid, or your park and it's worked out from there."}
+          </p>
+        {/if}
       </div>
       {#if contest?.exchange.includes("number")}
         {@const list = contest.number_list}
@@ -443,11 +525,15 @@
               class="mono"
               bind:value={setup.sent_number}
               oninput={() => contest.number_rules !== "plain" && (setup.sent_number = setup.sent_number.toUpperCase())}
+              onblur={parkGrid}
               inputmode={contest.number_rules === "plain" ? "numeric" : "text"}
               placeholder={sentHint[contest.number_rules] ?? ""}
             />
           {/if}
         </label>
+        {#if contest.number_rules === "pota" && isNew && parkRefs(setup.sent_number).length}
+          <ParkCard references={parkRefs(setup.sent_number)} />
+        {/if}
         {#if contest.number_rules === "pota"}
           <TwinHint value={setup.sent_number} onadd={(r) => (setup.sent_number = [...parkRefs(setup.sent_number), r].join(", "))} />
         {/if}
@@ -620,6 +706,22 @@
   }
   .hidden {
     display: none;
+  }
+  .gridrow {
+    display: flex;
+    gap: 6px;
+  }
+  .gridrow input {
+    flex: 1;
+    min-width: 9ch;
+  }
+  .locate {
+    text-transform: none;
+    padding: 2px 8px;
+    font-size: 0.8rem;
+  }
+  .hint.approx {
+    color: var(--warn, #d9a441);
   }
   label.check {
     flex-direction: row;
