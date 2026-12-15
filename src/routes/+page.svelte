@@ -64,6 +64,7 @@
     type Spot,
     type CabrilloFinding,
   } from "$lib/api";
+  import RoleBanner from "$lib/components/RoleBanner.svelte";
   import EntryLine from "$lib/components/EntryLine.svelte";
   import BandSpectrum from "$lib/components/BandSpectrum.svelte";
   import { PLANS } from "$lib/bandplan";
@@ -1907,6 +1908,7 @@
   {#if view}
     <main style:grid-template-columns={noSide ? "minmax(0, 1fr)" : `minmax(0, 1fr) 8px ${sideWidth}px`}>
       <div class="left" class:moving={!!leftDragging} bind:this={leftColumn}>
+        <RoleBanner {view} />
         {#each leftOrder as b (b)}
           {#if b !== "spectrum" || (viewMode.mode === "advanced" && entryBand in PLANS)}
             <div class="block {b}" class:dragged={leftDragging === b} data-block={b}>
