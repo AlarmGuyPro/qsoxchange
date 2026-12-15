@@ -697,12 +697,12 @@
           <span>Parks near you:</span>
           {#each nearParks as p (p.reference)}
             <button type="button" onclick={() => addPark(p.reference)} title="{p.name}, {p.location}: its listed position is {p.km.toFixed(1)} km away">
-              {p.reference} {p.name} · {p.km < 1 ? "<1" : p.km.toFixed(0)} km
+              {p.reference} · {p.km < 1 ? "<1" : p.km.toFixed(0)} km · {p.name}
             </button>
           {/each}
         </div>
       {/if}
-      {#if parkRefs(setup.sent_number).length}<ParkCard references={parkRefs(setup.sent_number)} />{/if}
+      {#if parkRefs(setup.sent_number).length}<ParkCard side references={parkRefs(setup.sent_number)} />{/if}
     </section>
     {/if}
 
@@ -817,10 +817,6 @@
       grid-row: span 2;
     }
   }
-  /* Small enough that the park, its map and the folded station details fit beside the form. */
-  .parkside :global(.map) {
-    max-width: 230px;
-  }
   .more summary {
     cursor: pointer;
     color: var(--label);
@@ -899,6 +895,13 @@
   }
   .near span {
     width: 100%;
+  }
+  /* Two to a row, so the park column fits beside the form without scrolling; hover for the whole name. */
+  .parkside .near button {
+    max-width: calc(50% - 2px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .near button {
     text-transform: none;
