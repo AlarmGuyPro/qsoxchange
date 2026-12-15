@@ -23,6 +23,9 @@ export interface SummitProgress {
   s2s: number;
 }
 
+/** A summit reference as a contact keeps it: W4C/CM-001 (see SUMMIT_REF in exchange.ts for what's typed). */
+const LOGGED_SUMMIT = /^(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,4}\/[A-Z][A-Z0-9]-\d{3}$/;
+
 /** The base callsign, without a /P, /M or /QRP after it, so W4AAA and W4AAA/P are one station. */
 const station = (call: string) => call.toUpperCase().replace(/\/(P|M|MM|AM|QRP)$/, "");
 
@@ -36,7 +39,9 @@ export function summitProgress(qsos: SummitContact[], day: string): SummitProgre
     const s = out.get(summit) ?? { calls: new Set<string>(), at: null, s2s: 0 };
     s.calls.add(station(q.call));
     if (s.at === null && s.calls.size === SOTA_NEEDED) s.at = q.time;
-    if (q.rcvd_exch.trim()) s.s2s++;
+    // Only a real summit reference (stored tidied, as W4G/NG-001): "MT MITCHELL" in Their summit is flagged, not
+    // counted.
+    if (LOGGED_SUMMIT.test(q.rcvd_exch.trim())) s.s2s++;
     out.set(summit, s);
   }
   return [...out].map(([summit, s]) => ({ summit, stations: s.calls.size, activatedAt: s.at, s2s: s.s2s }));
