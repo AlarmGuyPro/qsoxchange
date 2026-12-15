@@ -691,13 +691,14 @@
     {/if}
 
     <section>
-      <h3>{general ? "Station details" : "Station details (Cabrillo header)"}</h3>
       {#if !stationOpen}
-        <p class="folded">
+        <div class="folded">
+          <h3>{general ? "Station details" : "Station details (Cabrillo header)"}</h3>
           <span>{[st.name, [st.city, st.state].filter(Boolean).join(", "), st.country].filter(Boolean).join(" · ")}</span>
           <button type="button" onclick={() => (stationOpen = true)}>Change…</button>
-        </p>
+        </div>
       {:else}
+      <h3>{general ? "Station details" : "Station details (Cabrillo header)"}</h3>
       <div class="row">
         {#if !general}
           <label>Operators <input class="mono" bind:value={setup.station.operators} placeholder="VK3ABC VK3XYZ" /></label>
@@ -775,13 +776,18 @@
   .folded {
     margin: 0;
     display: flex;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 4px 10px;
     align-items: center;
     font-size: 0.9rem;
+  }
+  .folded h3 {
+    margin: 0;
   }
   .folded span {
     flex: 1;
     min-width: 0;
+    color: var(--muted);
   }
   section {
     display: flex;
