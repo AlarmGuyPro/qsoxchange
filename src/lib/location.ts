@@ -16,6 +16,9 @@ export interface Located {
 }
 
 const LAST_KEY = "qsoxchange.lastPosition";
+
+/** The last look found location turned off for QSOXchange in the system settings. */
+export let denied = false;
 /** How long a last known position is trusted. */
 const LAST_FOR_MS = 3 * 60 * 60 * 1000;
 
@@ -76,7 +79,18 @@ function ago(ms: number): string {
  * 5. The listed position of the park you're activating, if one's given: near you, not exactly where you are.
  */
 export async function locate(parks: string[] = []): Promise<Located | null> {
-  const here = await deviceLocation(6000);
+  denied = false;
+  // A Mac's Location Services, asked directly (its web view doesn't pass the page's request on).
+  const native = await api.deviceLocation().catch(() => ({ kind: "none" }) as const);
+  if (native.kind === "fix") {
+    const locator = await api.locatorOf(native.latitude, native.longitude).catch(() => null);
+    if (locator) {
+      remember(native.latitude, native.longitude, locator);
+      return { ...native, locator, source: "device", label: "from this computer's location", approximate: false };
+    }
+  }
+  if (native.kind === "denied") denied = true;
+  const here = native.kind === "none" ? await deviceLocation(6000) : null;
   if (here) {
     const locator = await api.locatorOf(here.latitude, here.longitude).catch(() => null);
     if (locator) {

@@ -2342,6 +2342,13 @@ pub async fn gps_fix() -> Option<GpsFix> {
     Some(GpsFix { locator: crate::geo::locator_from(fix.latitude, fix.longitude, 6)?, latitude: fix.latitude, longitude: fix.longitude, port: fix.port })
 }
 
+/// This computer's own position, from its location service (Location Services on a Mac). Elsewhere it says None,
+/// and the page asks the web view instead.
+#[tauri::command]
+pub async fn device_location(app: tauri::AppHandle) -> crate::here::Here {
+    crate::here::here(&app, std::time::Duration::from_secs(15)).await
+}
+
 /// The 6-character grid locator of a position (from the device's location service, or a park's listed position).
 #[tauri::command]
 pub fn locator_of(latitude: f64, longitude: f64) -> Option<String> {

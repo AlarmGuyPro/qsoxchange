@@ -1290,6 +1290,13 @@ export const api = {
   parkLookup: (references: string[]) => invoke<(ParkInfo | null)[]>("park_lookup", { references }),
   /** A position from a USB or Bluetooth GPS, if one is plugged in and has a fix. */
   gpsFix: () => invoke<{ latitude: number; longitude: number; locator: string; port: string } | null>("gps_fix"),
+  /** This computer's own position, from its location service (a Mac's Location Services); elsewhere "none". */
+  deviceLocation: () =>
+    invoke<
+      | { kind: "fix"; latitude: number; longitude: number; accuracy_m: number }
+      | { kind: "denied" }
+      | { kind: "none" }
+    >("device_location"),
   /** The 6-character grid locator of a position. */
   locatorOf: (latitude: number, longitude: number) => invoke<string | null>("locator_of", { latitude, longitude }),
   /** Look the references up online and keep them, with their maps, for the field. */
