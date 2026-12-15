@@ -362,6 +362,12 @@
   }
   /** A new park log with parks to offer or a park typed: its column beside the form. */
   let showParkSide = $derived(isNew && contest?.number_rules === "pota" && (nearParks.length > 0 || parkRefs(setup.sent_number).length > 0));
+  /** A new everyday, park or summit log with the station details already filled in shows them as one line, to fit
+   * without scrolling; Change… opens them. */
+  let st = $derived(setup.station);
+  let stationOpen = $state(
+    untrack(() => !(isNew && contest?.general && ["name", "email", "city", "state", "country"].every((k) => String((setup.station as unknown as Record<string, unknown>)[k] ?? "").trim()))),
+  );
 </script>
 
   <div class="fit">
@@ -387,23 +393,31 @@
       {#if contest?.number_rules === "pota"}
         <p class="hint words">
           For activating a park: put its POTA park (AU-1961; several, for an n-fer) and its WWFF reference (VKFF-0195)
-          below, with commas. Each station counts once per band and mode on each UTC day. POTA needs ten contacts at a
+          below, with commas.
+        </p>
+        <details class="more hint words">
+          <summary>More about park activations</summary>
+          Each station counts once per band and mode on each UTC day. POTA needs ten contacts at a
           park in one UTC day (sessions that day add up); VKFF needs ten, and WWFF elsewhere 44, which can be built up over
           several activations. Any mode counts, VHF and UHF simplex too, but not through a repeater, IRLP or EchoLink. You
           and your gear must be inside the park. Type the other station's park in Park for a park-to-park contact.
           Afterwards, Log › Park upload files makes the files for pota.app and for the WWFF (VKFF) log manager: send them
           even with fewer contacts than an activation needs, so the hunters get credit.
-        </p>
+        </details>
       {:else if contest?.number_rules === "sota"}
         <p class="hint words">
           For activating a summit: put its SOTA reference (W4C/CM-001) below. A reference is the association, a slash,
           the region, a dash and the summit's number in that region: in W4C/CM-001, W4C is the Carolinas association,
-          CM its Central Mountains region and 001 the summit. Type it with or without the dash and in any case, and it's
+          CM its Central Mountains region and 001 the summit.
+        </p>
+        <details class="more hint words">
+          <summary>More about summit activations</summary>
+          Type it with or without the dash and in any case, and it's
           tidied to that form. A summit is activated, and scores its points, with contacts with four different stations
           on one UTC day; each station counts once. Type the other station's summit in Their summit for a summit-to-summit
           contact. You must be inside the activation zone, and not arrive by motor vehicle. Contacts aren't sent to the online logs as they're logged: back home, Upload new
           contacts sends them, and Export ADIF makes the file for the SOTA database (with MY_SOTA_REF and SOTA_REF).
-        </p>
+        </details>
       {:else if general}
         <p class="hint">
           For everyday operating and chasing DX: no contest period, scoring or dupes. Shows each station's country and
@@ -678,6 +692,12 @@
 
     <section>
       <h3>{general ? "Station details" : "Station details (Cabrillo header)"}</h3>
+      {#if !stationOpen}
+        <p class="folded">
+          <span>{[st.name, [st.city, st.state].filter(Boolean).join(", "), st.country].filter(Boolean).join(" · ")}</span>
+          <button type="button" onclick={() => (stationOpen = true)}>Change…</button>
+        </p>
+      {:else}
       <div class="row">
         {#if !general}
           <label>Operators <input class="mono" bind:value={setup.station.operators} placeholder="VK3ABC VK3XYZ" /></label>
@@ -700,6 +720,7 @@
       {#if !general}
         <label>Location <input bind:value={setup.location} placeholder="e.g. VIC" /></label>
         <label>Soapbox <textarea rows="2" bind:value={setup.soapbox}></textarea></label>
+      {/if}
       {/if}
       {#each bandBonuses as b (b.category)}
         <div class="bands">
@@ -747,8 +768,24 @@
       grid-row: span 2;
     }
   }
+  /* Small enough that the park, its map and the folded station details fit beside the form. */
   .parkside :global(.map) {
-    max-width: 420px;
+    max-width: 230px;
+  }
+  .more summary {
+    cursor: pointer;
+    color: var(--label);
+  }
+  .folded {
+    margin: 0;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    font-size: 0.9rem;
+  }
+  .folded span {
+    flex: 1;
+    min-width: 0;
   }
   section {
     display: flex;
