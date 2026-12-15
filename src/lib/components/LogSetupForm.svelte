@@ -591,7 +591,10 @@
             <input
               class="mono"
               bind:value={setup.sent_number}
-              oninput={() => contest.number_rules !== "plain" && (setup.sent_number = setup.sent_number.toUpperCase())}
+              oninput={() => {
+                parkSuggested = false;
+                if (contest.number_rules !== "plain") setup.sent_number = setup.sent_number.toUpperCase();
+              }}
               onblur={() => {
                 parkGrid();
                 if (contest?.number_rules === "pota") checkParks();

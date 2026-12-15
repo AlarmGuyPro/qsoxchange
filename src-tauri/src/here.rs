@@ -42,6 +42,8 @@ mod mac {
             let mut m = m.borrow_mut();
             let manager = m.get_or_insert_with(|| unsafe {
                 let manager = CLLocationManager::new();
+                // A grid square is kilometres across: a rough fix comes much sooner than a precise one.
+                manager.setDesiredAccuracy(1000.0);
                 if manager.authorizationStatus() == CLAuthorizationStatus::NotDetermined {
                     manager.requestWhenInUseAuthorization();
                 }
@@ -58,6 +60,16 @@ mod mac {
                 } else {
                     Seen::Waiting
                 };
+                #[cfg(debug_assertions)]
+                eprintln!(
+                    "location: status {}, {}",
+                    status.0,
+                    match &seen {
+                        Seen::Waiting => "waiting".to_string(),
+                        Seen::Denied => "denied".to_string(),
+                        Seen::Fix(a, b, acc) => format!("fix {a:.3},{b:.3} ±{acc:.0} m"),
+                    }
+                );
                 if stop || !matches!(seen, Seen::Waiting) {
                     manager.stopUpdatingLocation();
                     *m = None;

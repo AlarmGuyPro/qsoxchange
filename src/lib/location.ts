@@ -105,7 +105,7 @@ export async function locate(parks: string[] = []): Promise<Located | null> {
   }
   const last = lastKnown();
   if (last) {
-    return { ...last, source: "last", label: `last known position, ${ago(Date.now() - last.at)}`, approximate: false };
+    return { ...last, source: "last", label: `from your last known position, ${ago(Date.now() - last.at)}`, approximate: false };
   }
   return parks.length ? fromParks(parks) : null;
 }
