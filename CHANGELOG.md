@@ -40,6 +40,10 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **What's needed is judged across every log in your database**, not only the open one: in the DX cluster, band
   spectrum, DXpedition list and ticker.
 
+### Fixed
+
+- **Park logs: a dupe shows as one when it's logged.** A contact with a station already worked on the band and mode that UTC day was counted toward the park's ten until the log was opened again; it's now marked a dupe, and not counted, straight away. Summit logs too, with their summit warnings.
+
 ## [26.12.34] - 2026-12-15
 
 ### Added
