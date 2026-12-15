@@ -23,6 +23,10 @@ const GPS_VENDORS: [(u16, Option<u16>); 2] = [(0x1546, None), (0x067b, Some(0xaa
 /// The serial ports that say they're a GPS, by name (a Bluetooth GPS on a Mac is /dev/cu.GPS-xxxx) or by USB id
 /// and description.
 pub fn gps_ports() -> Vec<String> {
+    // The automated tests' pretend GPS: a pseudo-terminal sending NMEA.
+    if let Ok(port) = std::env::var("QSOXCHANGE_TEST_GPS_PORT") {
+        return vec![port];
+    }
     let Ok(ports) = serialport::available_ports() else { return Vec::new() };
     ports
         .into_iter()

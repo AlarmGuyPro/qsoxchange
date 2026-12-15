@@ -6,7 +6,6 @@ use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub enum Here {
     /// A position, in degrees north and east, and how close it is, in metres.
     Fix { latitude: f64, longitude: f64, accuracy_m: f64 },
@@ -109,6 +108,14 @@ mod mac {
 
 /// This computer's position from its location service, within about `wait`. Only a Mac answers here.
 pub async fn here<R: tauri::Runtime>(_app: &tauri::AppHandle<R>, _wait: std::time::Duration) -> Here {
+    // The automated tests give a fixed position ("35.5952,-84.2241"), or "denied", so every run is the same.
+    if let Ok(v) = std::env::var("QSOXCHANGE_TEST_POSITION") {
+        return match v.split_once(',').and_then(|(a, b)| Some((a.trim().parse().ok()?, b.trim().parse().ok()?))) {
+            Some((latitude, longitude)) => Here::Fix { latitude, longitude, accuracy_m: 10.0 },
+            None if v == "denied" => Here::Denied,
+            None => Here::None,
+        };
+    }
     #[cfg(target_os = "macos")]
     return mac::here(_app, _wait).await;
     #[cfg(not(target_os = "macos"))]
