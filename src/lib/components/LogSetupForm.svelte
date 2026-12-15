@@ -122,9 +122,9 @@
 
   /** What you're doing, asked first in a new log: each picks its log type, and a contest shows the list of them. */
   const ACTIVITIES = [
-    { key: "everyday", label: "Everyday logging", tip: "Everyday operating, DX, and hunting parks or chasing summits: the park or summit goes with each contact" },
-    { key: "pota", label: "Activating a park", tip: "You're in a park (POTA, WWFF): your park goes with every contact" },
-    { key: "sota", label: "Activating a summit", tip: "You're on a summit (SOTA): your summit goes with every contact" },
+    { key: "pota", label: "At a park (activating)", tip: "You're in a park (POTA, WWFF): your park goes with every contact, and their park too for park-to-park" },
+    { key: "sota", label: "On a summit (activating)", tip: "You're on a summit (SOTA): your summit goes with every contact, and their summit too for summit-to-summit" },
+    { key: "everyday", label: "At home (hunting, chasing, DX)", tip: "Everyday logging: working parks and summits from home or anywhere, and DX. The park or summit goes with each contact for the hunter and chaser awards" },
     { key: "contest", label: "A contest", tip: "Choose the contest from the list" },
   ] as const;
   type Activity = (typeof ACTIVITIES)[number]["key"];
@@ -373,8 +373,8 @@
     <section>
       <h3>{general ? "Log" : "Contest"}</h3>
       {#if isNew}
-        <div class="activity" role="radiogroup" aria-label="What are you doing?">
-          <span>What are you doing?</span>
+        <div class="activity" role="radiogroup" aria-label="Where are you operating from?">
+          <span>Where are you operating from?</span>
           {#each ACTIVITIES as a (a.key)}
             <button
               type="button"
@@ -389,8 +389,9 @@
       {/if}
       {#if activity === "everyday" && isNew}
         <p class="hint words">
-          Hunting parks or chasing summits? Log them here, in your everyday log: click a park spot, or put the park or
-          summit in the contact's edit window, and it goes with the contact for the hunter and chaser awards.
+          Hunting parks or chasing summits from home: log them here. Click a park spot, or put the park or summit in
+          the contact's edit window, and it goes with the contact for the hunter and chaser awards. Out at a park or on a
+          summit yourself? Pick that instead, even if you also work other parks and summits from there.
         </p>
       {/if}
       <label class:hidden={isNew && activity !== "contest"}>
