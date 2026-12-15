@@ -17,5 +17,10 @@
   <string>QSOXchange opens and saves your logbooks and ADIF files on your Desktop.</string>
   <key>NSDownloadsFolderUsageDescription</key>
   <string>QSOXchange opens your logbooks and ADIF files from your Downloads folder.</string>
+  <!-- A new log fills in your grid locator from where you are. -->
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string>QSOXchange fills in your grid locator from where you are, for logging in the field.</string>
+  <key>NSLocationUsageDescription</key>
+  <string>QSOXchange fills in your grid locator from where you are, for logging in the field.</string>
 </dict>
 </plist>

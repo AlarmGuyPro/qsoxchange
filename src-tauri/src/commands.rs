@@ -2131,6 +2131,28 @@ pub fn export_cabrillo(state: State<AppState>, path: String) -> CmdResult<()> {
     std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))
 }
 
+/// Where the station is, from a USB or Bluetooth GPS: its position, grid locator and port. None when no GPS is
+/// plugged in or it has no fix yet.
+#[derive(Serialize)]
+pub struct GpsFix {
+    latitude: f64,
+    longitude: f64,
+    locator: String,
+    port: String,
+}
+
+#[tauri::command]
+pub async fn gps_fix() -> Option<GpsFix> {
+    let fix = tauri::async_runtime::spawn_blocking(|| crate::gps::read_fix(std::time::Duration::from_secs(3))).await.ok()??;
+    Some(GpsFix { locator: crate::geo::locator_from(fix.latitude, fix.longitude, 6)?, latitude: fix.latitude, longitude: fix.longitude, port: fix.port })
+}
+
+/// The 6-character grid locator of a position (from the device's location service, or a park's listed position).
+#[tauri::command]
+pub fn locator_of(latitude: f64, longitude: f64) -> Option<String> {
+    crate::geo::locator_from(latitude, longitude, 6)
+}
+
 /// What's known about each park reference without going online (looked up before, or in POTA's list): one for
 /// each, None where nothing is.
 #[tauri::command(async)]

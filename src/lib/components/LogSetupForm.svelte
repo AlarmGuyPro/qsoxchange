@@ -2,6 +2,8 @@
   import { untrack } from "svelte";
   import CodeSuggest from "./CodeSuggest.svelte";
   import TwinHint from "./TwinHint.svelte";
+  import ParkCard from "./ParkCard.svelte";
+  import { locate, fromParks } from "$lib/location";
   import { parkRefs, sentHint, sentNumberProblem, summitRef } from "$lib/exchange";
   import { codeMatches, isLocator, isRover, numberMeaning, pad, type Bonus, type ContestDef, type LogSetup } from "$lib/api";
 
@@ -116,6 +118,51 @@
     }
     defaultOffset();
   }
+
+  /** Where the grid locator came from, when QSOXchange filled it in; "" once it's typed. */
+  let gridFrom = $state("");
+  let gridApprox = $state(false);
+  /** Typed by hand: from then on it's left alone. */
+  let gridTyped = $state(false);
+  let locating = $state(false);
+  /** A field log (a park or summit activation), where the home grid is very likely wrong. */
+  let fieldLog = $derived(contest?.number_rules === "pota" || contest?.number_rules === "sota");
+
+  async function fillGrid(force = false) {
+    if (gridTyped && !force) return;
+    locating = true;
+    try {
+      const parks = contest?.number_rules === "pota" ? parkRefs(setup.sent_number) : [];
+      const at = await locate(parks);
+      if (!at || (gridTyped && !force)) return;
+      // A park's listed position is only near you: it doesn't replace a better one.
+      if (at.approximate && gridFrom && !gridApprox) return;
+      setup.station.locator = at.locator;
+      gridFrom = at.label;
+      gridApprox = at.approximate;
+      if (force) gridTyped = false;
+    } finally {
+      locating = false;
+    }
+  }
+
+  /** A park typed with no better position yet: the grid from the park's listed position. */
+  async function parkGrid() {
+    if (gridTyped || (gridFrom && !gridApprox) || contest?.number_rules !== "pota") return;
+    const at = await fromParks(parkRefs(setup.sent_number));
+    if (at && !gridTyped) {
+      setup.station.locator = at.locator;
+      gridFrom = at.label;
+      gridApprox = true;
+    }
+  }
+
+  // A new log looks for where you are as it opens; a field log again when it's chosen.
+  $effect(() => {
+    if (!isNew) return;
+    void fieldLog;
+    untrack(() => fillGrid());
+  });
 
   /** The contest restarts serials at 001 on each band for this category choice. */
   function wantsSeparateSerials(): boolean {
@@ -365,8 +412,31 @@
         </label>
         <label>
           Grid locator *
-          <input class="mono" bind:value={setup.station.locator} maxlength="10" />
+          <span class="gridrow">
+            <input
+              class="mono"
+              bind:value={setup.station.locator}
+              maxlength="10"
+              oninput={() => {
+                gridTyped = true;
+                gridFrom = "";
+              }}
+            />
+            <button
+              type="button"
+              class="locate"
+              disabled={locating}
+              onclick={() => fillGrid(true)}
+              title="Find where you are: this device's location, a GPS plugged in, your last known position, or your park's listed position"
+              >{locating ? "Locating…" : "Locate"}</button
+            >
+          </span>
         </label>
+        {#if gridFrom}
+          <p class="hint words" class:approx={gridApprox}>Grid {gridFrom}.</p>
+        {:else if fieldLog && !gridTyped && !locating && isNew}
+          <p class="hint words">No location found: type your grid, or your park, and it's worked out from there.</p>
+        {/if}
       </div>
       {#if contest?.exchange.includes("number")}
         {@const list = contest.number_list}
@@ -395,11 +465,15 @@
               class="mono"
               bind:value={setup.sent_number}
               oninput={() => contest.number_rules !== "plain" && (setup.sent_number = setup.sent_number.toUpperCase())}
+              onblur={parkGrid}
               inputmode={contest.number_rules === "plain" ? "numeric" : "text"}
               placeholder={sentHint[contest.number_rules] ?? ""}
             />
           {/if}
         </label>
+        {#if contest.number_rules === "pota" && isNew && parkRefs(setup.sent_number).length}
+          <ParkCard references={parkRefs(setup.sent_number)} />
+        {/if}
         {#if contest.number_rules === "pota"}
           <TwinHint value={setup.sent_number} onadd={(r) => (setup.sent_number = [...parkRefs(setup.sent_number), r].join(", "))} />
         {/if}
@@ -554,6 +628,22 @@
     font-size: 0.9rem;
     font-weight: 600;
     text-transform: capitalize;
+  }
+  .gridrow {
+    display: flex;
+    gap: 6px;
+  }
+  .gridrow input {
+    flex: 1;
+    min-width: 9ch;
+  }
+  .locate {
+    text-transform: none;
+    padding: 2px 8px;
+    font-size: 0.8rem;
+  }
+  .hint.approx {
+    color: var(--warn, #d9a441);
   }
   label.check {
     flex-direction: row;
