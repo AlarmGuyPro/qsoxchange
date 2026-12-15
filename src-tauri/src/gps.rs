@@ -24,6 +24,7 @@ const GPS_VENDORS: [(u16, Option<u16>); 2] = [(0x1546, None), (0x067b, Some(0xaa
 /// and description.
 pub fn gps_ports() -> Vec<String> {
     // The automated tests' pretend GPS: a pseudo-terminal sending NMEA.
+    #[cfg(debug_assertions)] // Only in debug (test) builds, never in a release.
     if let Ok(port) = std::env::var("QSOXCHANGE_TEST_GPS_PORT") {
         return vec![port];
     }
