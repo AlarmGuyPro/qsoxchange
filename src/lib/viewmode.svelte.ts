@@ -43,14 +43,41 @@ export function setViewMode(mode: ViewMode) {
 /** Where a view's hidden side panels are kept. Advanced carries on from the list kept before there were views. */
 export const hiddenKey = (mode: ViewMode) => (mode === "advanced" ? OLD_HIDDEN_KEY : `${OLD_HIDDEN_KEY}.${mode}`);
 
-/** The side panels each view hides until you change it: Minimal keeps only a contest's score and time. */
+/** The side panels each view hides until you change it: Minimal keeps only a contest's score and time. Park spots
+ * are for an activation (the POTA view) and shown in an everyday log only when you bring them back. */
 export const VIEW_PRESET_HIDDEN: Record<ViewMode, string[]> = {
-  minimal: ["dxcc", "bands", "info", "conditions", "map", "rotator", "contestBands", "cluster", "dxped", "chase", "chat", "previous"],
-  standard: ["conditions", "rotator", "dxped", "chat"],
-  advanced: [],
+  minimal: ["parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "contestBands", "cluster", "dxped", "chase", "chat", "previous"],
+  standard: ["parkspots", "conditions", "rotator", "dxped", "chat"],
+  advanced: ["parkspots"],
   // An activation: its progress and who's been worked before, and nothing to scroll past in a pile-up.
   pota: ["dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "contestBands", "cluster", "dxped", "chase", "chat"],
 };
+
+/** Panels a view came to hide after its list could already be saved: each is added to a saved list once, so
+ * someone who brings it back keeps it. */
+const LATER_HIDDEN: Record<ViewMode, string[]> = { minimal: ["parkspots"], standard: ["parkspots"], advanced: ["parkspots"], pota: [] };
+
+/** A view's saved hidden list with the panels it has come to hide since added, once each. */
+export function withLaterHidden(mode: ViewMode, saved: string[]): string[] {
+  const doneKey = `${hiddenKey(mode)}.added`;
+  try {
+    const done: string[] = JSON.parse(localStorage.getItem(doneKey) ?? "[]");
+    const todo = LATER_HIDDEN[mode].filter((t) => !done.includes(t));
+    if (!todo.length) return saved;
+    const next = [...saved, ...todo.filter((t) => !saved.includes(t))];
+    localStorage.setItem(hiddenKey(mode), JSON.stringify(next));
+    localStorage.setItem(doneKey, JSON.stringify([...done, ...todo]));
+    return next;
+  } catch {
+    return saved;
+  }
+}
+
+/** A view's hidden list is being saved from what's on screen: it has every later panel already. */
+export function saveHidden(mode: ViewMode, list: string[]) {
+  localStorage.setItem(hiddenKey(mode), JSON.stringify(list));
+  localStorage.setItem(`${hiddenKey(mode)}.added`, JSON.stringify(LATER_HIDDEN[mode]));
+}
 
 const BEFORE_POTA_KEY = "qsoxchange.view.beforePota";
 

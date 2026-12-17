@@ -55,7 +55,7 @@
   import ChatPanel from "./ChatPanel.svelte";
   import RotatorPanel from "./RotatorPanel.svelte";
   import { rotator, watchRotator } from "$lib/rotator.svelte";
-  import { hiddenKey, viewMode, VIEW_PRESET_HIDDEN, type ViewMode } from "$lib/viewmode.svelte";
+  import { hiddenKey, saveHidden, viewMode, VIEW_PRESET_HIDDEN, withLaterHidden, type ViewMode } from "$lib/viewmode.svelte";
   import { isWwff, parkRefs } from "$lib/exchange";
   import ConditionsPanel from "./ConditionsPanel.svelte";
   import InfoPanel from "./InfoPanel.svelte";
@@ -300,7 +300,7 @@
   function savedHidden(mode: ViewMode): TileId[] {
     try {
       const saved = localStorage.getItem(hiddenKey(mode));
-      return known(saved == null ? VIEW_PRESET_HIDDEN[mode] : JSON.parse(saved));
+      return known(saved == null ? VIEW_PRESET_HIDDEN[mode] : withLaterHidden(mode, known(JSON.parse(saved))));
     } catch {
       return known(VIEW_PRESET_HIDDEN[mode]);
     }
@@ -318,7 +318,7 @@
   function setOff(next: TileId[]) {
     off = next;
     try {
-      localStorage.setItem(hiddenKey(viewMode.mode), JSON.stringify(off));
+      saveHidden(viewMode.mode, off);
     } catch {
       // Not kept: they stay hidden until QSOXchange closes.
     }

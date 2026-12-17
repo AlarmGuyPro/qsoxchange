@@ -49,6 +49,8 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   database.
 - **What's needed is judged across every log in your database**, not only the open one: in the DX cluster, band
   spectrum, DXpedition list and ticker.
+- **Park spots are hidden in an everyday log** (the Minimal, Standard and Advanced views), and still shown in a park
+  activation. **＋ Park spots** at the foot of the side panels brings them back, and they stay.
 
 ### Fixed
 
