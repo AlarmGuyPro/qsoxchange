@@ -25,6 +25,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   spotted or decoded in WSJT-X, and each is ticked off once worked. It suggests DXpeditions to countries you haven't
   worked, and is kept in your database.
 
+- **A chirp for new spots** (#15): the bell in the DX cluster tile turns it on and off. It sounds for each new spot
+  the list shows with its filter (New, Band, DXped or All), at most every couple of seconds, and a brighter two-note
+  chirp for a needed or chased station's alert.
 - **A grid-square layer on the world map** (Grids): the Maidenhead fields, the squares and their names as you zoom in,
   and each square worked or confirmed (LoTW or card) filled in, with a count. Pick a band to see one band. In a general
   log it counts every log in your database; in a contest log, that log.

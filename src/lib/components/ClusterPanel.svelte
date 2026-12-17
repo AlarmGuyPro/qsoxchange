@@ -5,6 +5,7 @@
   import { isMyCall } from "$lib/contestinfo";
   import { api, errorText, hhmm, type ClusterStatus, type QsoRow, type Spot } from "$lib/api";
   import { needIndex } from "$lib/needed.svelte";
+  import { chirp, chirpSetting, setChirp } from "$lib/chirp.svelte";
   import { spotMode } from "$lib/bandplan";
 
   let {
@@ -139,6 +140,28 @@
     return s.band && !workedBand.has(`${s.dxcc}|${s.band}`) ? "band" : null;
   }
 
+  /** Whether the list, with its filter, shows a spot (searching aside). */
+  function wantedSpot(s: Spot, n: "country" | "band" | null): boolean {
+    // DXpedition spots always show, worked or not; All shows every spot, the needed ones marked.
+    return filter === "all" || !!s.dxpedition || (filter !== "dxped" && (n === "country" || (filter === "band" && n === "band")));
+  }
+
+  // A chirp when a spot the list shows comes in: not for the node's backlog on connecting, nor a station already
+  // in the list on that band.
+  let heardUpTo: Spot | undefined;
+  $effect(() => {
+    const latest = spots[spots.length - 1];
+    if (!latest || latest === heardUpTo) return;
+    const first = heardUpTo === undefined;
+    heardUpTo = latest;
+    if (first || !chirpSetting.on || Date.now() - new Date(latest.time).getTime() > 10 * 60_000) return;
+    if (!wantedSpot(latest, need(latest))) return;
+    const again = spots.some(
+      (o) => o !== latest && o.call === latest.call && o.band === latest.band && Date.now() - new Date(o.time).getTime() < minutes * 60_000,
+    );
+    if (!again) chirp("spot");
+  });
+
   function matches(s: Spot): boolean {
     return [s.call, s.country ?? "", s.band ?? "", s.comment, s.dxpedition?.entity ?? ""].some((x) => x.toUpperCase().includes(query));
   }
@@ -154,9 +177,7 @@
       const s = spots[i];
       if (now - new Date(s.time).getTime() > minutes * 60_000) continue;
       const n = need(s);
-      // DXpedition spots always show, worked or not; All shows every spot, the needed ones marked.
-      const wanted =
-        filter === "all" || !!s.dxpedition || (filter !== "dxped" && (n === "country" || (filter === "band" && n === "band")));
+      const wanted = wantedSpot(s, n);
       if (query ? !matches(s) : !wanted) continue;
       const key = `${s.call}|${s.band}`;
       if (seen.has(key)) continue;
@@ -204,6 +225,24 @@
         >{shown.length}{shown.length === MAX_SHOWN ? "+" : ""}</span
       >
     {/if}
+    <button
+      class="cog"
+      class:lit={chirpSetting.on}
+      aria-pressed={chirpSetting.on}
+      onclick={() => {
+        setChirp(!chirpSetting.on);
+        if (chirpSetting.on) chirp("spot", true);
+      }}
+      title={chirpSetting.on
+        ? "Chirping for new spots the list shows (and a brighter one for needed or chased stations). Click to stop"
+        : "Chirp when a new spot comes into the list, as its filter shows them (New, Band, DXped or All). Click to start"}
+      aria-label={chirpSetting.on ? "Stop the chirp for new spots" : "Chirp for new spots"}
+    >
+      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+        <path fill="currentColor" d="M8 1.5a1 1 0 0 1 1 1v.6a4.5 4.5 0 0 1 3.5 4.4v2.8l1.3 1.6a.6.6 0 0 1-.5 1H2.7a.6.6 0 0 1-.5-1l1.3-1.6V7.5A4.5 4.5 0 0 1 7 3.1v-.6a1 1 0 0 1 1-1zM6.3 13.9h3.4a1.7 1.7 0 0 1-3.4 0z" />
+        {#if !chirpSetting.on}<path d="M2 2l12 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />{/if}
+      </svg>
+    </button>
     {#if onspotbox}
       <button class="cog spotbox" onclick={onspotbox} title="Spot a station: type its call, frequency and a comment" aria-label="Spot a station">Spot…</button>
     {/if}
@@ -422,6 +461,9 @@
   .cog:focus-visible {
     color: var(--accent);
     background: var(--hover);
+  }
+  .cog.lit {
+    color: var(--accent);
   }
   /* A word, not an icon: wider than the others. */
   .cog.spotbox {

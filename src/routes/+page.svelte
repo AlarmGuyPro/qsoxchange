@@ -89,6 +89,7 @@
   import { loadWorked, needIndex } from "$lib/needed.svelte";
   import { needOf, type Need } from "$lib/needed";
   import { chased, loadChase, refreshChaseCalls } from "$lib/chase.svelte";
+  import { chirp } from "$lib/chirp.svelte";
   import { spotMode } from "$lib/bandplan";
   import RigDialog from "$lib/components/RigDialog.svelte";
   import RotatorDialog from "$lib/components/RotatorDialog.svelte";
@@ -397,6 +398,7 @@
     neededAt.set(k, Date.now());
     const words = need === "chase" ? `Chasing ${onList!.name}` : needWords(need, band, mode);
     neededAlert = { call, band, need, detail: `${words} · ${detail}`, spot };
+    chirp("needed");
     clearTimeout(neededTimer);
     neededTimer = setTimeout(() => (neededAlert = null), SPOTTED_MS);
     if (!document.hasFocus()) notifyNeeded(`${words}: ${call} on ${band}`, detail);
