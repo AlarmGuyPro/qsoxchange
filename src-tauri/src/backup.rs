@@ -21,6 +21,8 @@ pub struct BackupConfig {
     pub folder: String,
     /// How many backups of a database to keep; the oldest beyond that are removed.
     pub keep: u32,
+    /// Folders each log is also kept in as ADIF, rewritten as it changes (see `mirror`).
+    pub adif_folders: Vec<String>,
 }
 
 impl Default for BackupConfig {
@@ -29,6 +31,7 @@ impl Default for BackupConfig {
             enabled: true,
             folder: String::new(),
             keep: 20,
+            adif_folders: Vec::new(),
         }
     }
 }

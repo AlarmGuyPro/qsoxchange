@@ -38,6 +38,7 @@
     HEARD_REPORTS_EVENT,
     HEARD_STATUS_EVENT,
     WSJTX_QSO_EVENT,
+    ADIF_BACKUP_ERROR_EVENT,
     WSJTX_STATUS_EVENT,
     type WsjtxQso,
     type WsjtxStatus,
@@ -695,6 +696,7 @@
       if (view) setView(applyChange(view, change), change);
     });
     const unlistenOnline = listen<string[]>(SHARED_ONLINE_EVENT, (e) => (sharedOperators = e.payload));
+    const unlistenAdifBackup = listen<string>(ADIF_BACKUP_ERROR_EVENT, (e) => say(e.payload, true));
     const unlistenWsjtx = listen<WsjtxQso>(WSJTX_QSO_EVENT, (e) => logWsjtx(e.payload));
     api.wsjtxStatus().then((s) => (wsjtx = s)).catch(() => {});
     const unlistenWsjtxStatus = listen<WsjtxStatus>(WSJTX_STATUS_EVENT, (e) => (wsjtx = e.payload));
@@ -802,6 +804,7 @@
       unlistenShared.then((f) => f());
       unlistenOnline.then((f) => f());
       unlistenWsjtx.then((f) => f());
+      unlistenAdifBackup.then((f) => f());
       clearInterval(ticker);
       remoteHandlers.changed = remoteHandlers.reload = remoteHandlers.closed = remoteHandlers.lost = undefined;
     };

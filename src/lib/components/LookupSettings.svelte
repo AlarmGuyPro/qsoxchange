@@ -58,7 +58,7 @@
   import { FILTER_BANDS, FILTER_MODES, HF_BANDS, MICROWAVE_ID } from "$lib/spotfilter";
   import { open } from "@tauri-apps/plugin-dialog";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { api, dateTimeText, errorText, zoneLabel, type BackupConfig, type BackupStatus, type ChatConfig, type ClubLogConfig, type ClusterConfig, type CodeListStatus, type ConnectionEntry, type LogView, type LotwConfig, type MergeSummary, type CtyStatus, type EqslConfig, type QrzConfig, type ScpStatus, type WsjtxConfig, type WsjtxStatus, WSJTX_STATUS_EVENT } from "$lib/api";
+  import { api, dateTimeText, errorText, zoneLabel, type BackupConfig, type BackupStatus, type AdifFolderStatus, type ChatConfig, type ClubLogConfig, type ClusterConfig, type CodeListStatus, type ConnectionEntry, type LogView, type LotwConfig, type MergeSummary, type CtyStatus, type EqslConfig, type QrzConfig, type ScpStatus, type WsjtxConfig, type WsjtxStatus, WSJTX_STATUS_EVENT } from "$lib/api";
   import { listen } from "@tauri-apps/api/event";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
@@ -221,6 +221,28 @@
     const timer = setTimeout(() => api.backupStatus(cfg).then((s) => (backupStatus = s)).catch(() => {}), 200);
     return () => clearTimeout(timer);
   });
+
+  // How the saved ADIF folders are doing, while the page is up.
+  let adifStatus = $state<AdifFolderStatus[]>([]);
+  $effect(() => {
+    if (section !== "backup") return;
+    const look = () => api.adifBackupStatus().then((s) => (adifStatus = s)).catch(() => {});
+    look();
+    const timer = setInterval(look, 2000);
+    return () => clearInterval(timer);
+  });
+
+  async function addAdifFolder() {
+    const dir = await open({ directory: true, multiple: false, title: "Folder for an ADIF backup" });
+    if (typeof dir === "string" && !backup.adif_folders.includes(dir)) backup.adif_folders.push(dir);
+  }
+
+  function adifFolderState(folder: string): { text: string; bad: boolean } {
+    const s = adifStatus.find((x) => x.folder === folder.trim());
+    if (!s) return { text: "Starts when you save", bad: false };
+    if (s.error) return { text: `Failing: ${s.error}`, bad: true };
+    return { text: s.last_ok ? `Last written ${dateTimeText(s.last_ok)} (${zoneLabel()})` : "Nothing written yet", bad: false };
+  }
 
   async function backUpNow() {
     backupBusy = true;
@@ -1134,6 +1156,23 @@
       past the number to keep. To go back to one, choose Open log, then open the backup as your database (or close
       QSOXchange and copy it over your database). A folder on another drive or a synced folder (OneDrive, Dropbox) keeps
       them safe if this computer's disk fails. Back up now uses the folder and number saved, so save first after changing them.
+    </p>
+    <h3>ADIF backups as you log</h3>
+    {#each backup.adif_folders as folder, i (folder)}
+      {@const s = adifFolderState(folder)}
+      <div class="row">
+        <span class="grow">{folder}<br /><span class="status" class:bad={s.bad}>{s.text}</span></span>
+        <button onclick={() => backup.adif_folders.splice(i, 1)}>Remove</button>
+      </div>
+    {/each}
+    <div class="row">
+      <button onclick={addAdifFolder}>Add a folder…</button>
+    </div>
+    <p class="hint">
+      Each log in your database is kept as an ADIF (.adi) file in every folder here, rewritten within a few seconds of a
+      contact being logged, edited or deleted. Use a second drive, a USB stick, a network share or a synced folder
+      (OneDrive, Dropbox). A folder that's missing is tried again until it's back. These files follow your log, deletions
+      included: the database backups above are what you go back to after a mistake.
     </p>
     {/if}
     {#if section === "connections"}

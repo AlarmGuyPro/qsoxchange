@@ -1040,7 +1040,18 @@ export interface BackupConfig {
   folder: string;
   /** How many to keep; the oldest beyond that are removed. */
   keep: number;
+  /** Folders each log is also kept in as ADIF, rewritten as it changes. */
+  adif_folders: string[];
 }
+
+/** How one ADIF backup folder is doing. */
+export interface AdifFolderStatus {
+  folder: string;
+  last_ok: string | null;
+  error: string | null;
+}
+
+export const ADIF_BACKUP_ERROR_EVENT = "adif-backup-error";
 
 export interface BackupStatus {
   folder: string;
@@ -1303,6 +1314,7 @@ export const api = {
     invoke<{ message: string; view: LogView }>("eqsl_upload", { config, ids: ids ?? null }).then((r) => ({ ...r, view: fillView(r.view) })),
   /** Back up the open database now; returns the backup's path. */
   backupNow: () => invoke<string>("backup_now"),
+  adifBackupStatus: () => invoke<AdifFolderStatus[]>("adif_backup_status"),
   /** The open database's backups, with `config` (being edited) where given; null with no database open. */
   backupStatus: (config?: BackupConfig) => invoke<BackupStatus | null>("backup_status", { config: config ?? null }),
   /** Record from the microphone into a file in the voice folder until stopped. */

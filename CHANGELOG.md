@@ -7,6 +7,14 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [Unreleased]
+
+### Added
+
+- **ADIF backups as you log**, under Settings › Backups: each log is kept as an `.adi` file in as many folders as you
+  like (second drive, USB stick, network share, synced folder), rewritten within a few seconds of a change. A folder
+  that can't be written is said so and tried again, without holding up logging or the other folders.
+
 ## [26.12.34] - 2026-12-15
 
 ### Added

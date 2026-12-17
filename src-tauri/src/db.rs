@@ -247,6 +247,15 @@ impl Database {
 
     /// Open a log: its setup and a store for its contacts, which notes it as just used.
     pub fn open_log(&self, id: i64) -> Result<(LogStore, LogSetup, String), String> {
+        let log = self.read_log(id)?;
+        self.conn
+            .execute("UPDATE log SET opened = ?2 WHERE id = ?1", params![id, now()])
+            .map_err(err)?;
+        Ok(log)
+    }
+
+    /// As `open_log`, without noting it as used.
+    pub fn read_log(&self, id: i64) -> Result<(LogStore, LogSetup, String), String> {
         let (name, setup): (String, String) = self
             .conn
             .query_row("SELECT name, setup FROM log WHERE id = ?1 AND deleted = 0", [id], |r| {
@@ -261,9 +270,6 @@ impl Database {
                 *b = crate::bands::canonical(b);
             }
         }
-        self.conn
-            .execute("UPDATE log SET opened = ?2 WHERE id = ?1", params![id, now()])
-            .map_err(err)?;
         Ok((LogStore { conn: connect(&self.path)?, log_id: id }, setup, name))
     }
 

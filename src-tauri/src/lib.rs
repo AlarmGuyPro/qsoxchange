@@ -23,6 +23,7 @@ mod keyer;
 mod lock;
 mod lotw;
 mod migrate;
+mod mirror;
 mod model;
 mod n1mm;
 mod netlog;
@@ -44,7 +45,7 @@ mod wsjtx;
 
 use crate::lock::LockExt;
 use commands::AppState;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -150,6 +151,20 @@ pub fn run() {
                     state.back_up_soon(false);
                 }
             });
+            // ADIF backups: look every couple of seconds for something to write.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let emitter = handle.clone();
+                let on_error: mirror::OnError = std::sync::Arc::new(move |e: String| {
+                    eprintln!("{e}");
+                    let _ = emitter.emit(commands::ADIF_BACKUP_ERROR_EVENT, e);
+                });
+                let mut watch = commands::AdifWatch::default();
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    handle.state::<AppState>().write_adif_backups(&mut watch, &on_error);
+                }
+            });
             let (cluster, login) = {
                 let s = app.state::<AppState>().settings.guard().clone();
                 (s.cluster.clone(), commands::cluster_login(&s))
@@ -221,6 +236,7 @@ pub fn run() {
             commands::wsjtx_status,
             commands::backup_now,
             commands::backup_status,
+            commands::adif_backup_status,
             commands::chat_key,
             commands::chat_key_set,
             commands::lotw_tqsl,
@@ -320,6 +336,8 @@ pub fn run() {
                 state.keyer.winkeyer.close();
                 state.rig.shutdown();
                 state.rotator.shutdown();
+                // What was logged in the last moment before closing goes to the ADIF backups too.
+                state.finish_adif_backups();
                 // A last backup on the way out, if the database has changed: waited for here.
                 let db = state.database.guard().as_ref().map(|d| d.path().to_path_buf());
                 if let Some(path) = db {

@@ -165,6 +165,8 @@ pub struct AppState {
     pub hub: shared::Hub,
     /// Listening for contacts logged in WSJT-X.
     pub wsjtx: crate::wsjtx::Wsjtx,
+    /// The ADIF copies of the logs.
+    pub mirror: crate::mirror::Mirror,
 }
 
 impl AppState {
@@ -210,6 +212,7 @@ impl AppState {
             heard: Default::default(),
             hub: shared::Hub::default(),
             wsjtx: Default::default(),
+            mirror: Default::default(),
         }
     }
 
@@ -225,6 +228,93 @@ impl AppState {
                 eprintln!("{e}");
             }
         });
+    }
+
+    /// Send the ADIF backups anything that has changed: the open log, or every log when
+    /// another database or log has been opened, or the folders have changed.
+    pub fn write_adif_backups(&self, watch: &mut AdifWatch, on_error: &crate::mirror::OnError) {
+        let folders = self.settings.guard().backup.adif_folders.clone();
+        let new_folders = self.mirror.set_folders(&folders, on_error);
+        if !self.mirror.is_on() {
+            return;
+        }
+        let Some(path) = self.database.guard().as_ref().map(|d| d.path().to_path_buf()) else {
+            return;
+        };
+        if watch.conn.as_ref().is_none_or(|(p, _)| *p != path) {
+            watch.conn = rusqlite::Connection::open(&path).ok().map(|c| (path.clone(), c));
+            watch.version = None;
+            watch.open_log = None;
+        }
+        // SQLite's count of writes made by other connections: ours makes none.
+        let version = watch
+            .conn
+            .as_ref()
+            .and_then(|(_, c)| c.query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0)).ok());
+        let open_log = self.log.guard().as_ref().map(|l| l.log_id);
+        let all = new_folders || watch.version.is_none() || open_log != watch.open_log;
+        if !all && version == watch.version {
+            return;
+        }
+        match self.send_adif(&path, all) {
+            Ok(()) => {
+                watch.version = version;
+                watch.open_log = open_log;
+            }
+            // Busy, perhaps: tried again next time round.
+            Err(e) => eprintln!("ADIF backup: {e}"),
+        }
+    }
+
+    /// Render the open log, or with `all` every log of the database at `path`, for the ADIF backups.
+    fn send_adif(&self, path: &Path, all: bool) -> CmdResult<()> {
+        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "QSOXchange".into());
+        // Copied out, so no lock is held while rendering.
+        let open = self.log.guard().as_ref().filter(|l| l.path == path).map(|l| {
+            (l.log_id, l.name.clone(), l.setup.clone(), l.def.clone(), l.qsos.clone())
+        });
+        let open_id = open.as_ref().map(|o| o.0);
+        let send = |id: i64, name: &str, setup: &LogSetup, def: &ContestDef, qsos: &[Qso]| {
+            let text = adif::render(def, setup, qsos, &self.cty.guard(), VERSION);
+            self.mirror.send(crate::mirror::file_name(&stem, id, name), text);
+        };
+        if let Some((id, name, setup, def, qsos)) = &open {
+            send(*id, name, setup, def, qsos);
+        }
+        if !all {
+            return Ok(());
+        }
+        let logs = match self.database.guard().as_ref() {
+            Some(db) => db.logs()?,
+            None => return Ok(()),
+        };
+        for info in logs.into_iter().filter(|l| Some(l.id) != open_id) {
+            let read = match self.database.guard().as_ref() {
+                Some(db) if db.path() == path => db.read_log(info.id)?,
+                _ => return Ok(()),
+            };
+            let (store, setup, name) = read;
+            // A log whose contest definition has gone can't be rendered: the others still are.
+            match self.contest_for(&setup) {
+                Ok(def) => send(info.id, &name, &setup, &def, &store.qsos()?),
+                Err(e) => eprintln!("ADIF backup of {name}: {e}"),
+            }
+        }
+        Ok(())
+    }
+
+    /// On closing: send what's there now and wait a little for it to be written.
+    pub fn finish_adif_backups(&self) {
+        if !self.mirror.is_on() {
+            return;
+        }
+        let path = self.database.guard().as_ref().map(|d| d.path().to_path_buf());
+        if let Some(path) = path {
+            if let Err(e) = self.send_adif(&path, false) {
+                eprintln!("ADIF backup: {e}");
+            }
+            self.mirror.flush(std::time::Duration::from_secs(5));
+        }
     }
 
     fn load_contests(&self) -> (Vec<ContestDef>, Vec<String>) {
@@ -250,6 +340,17 @@ impl AppState {
         s.database = Some(path.display().to_string());
         let _ = s.save(&self.settings_path);
     }
+}
+
+/// Told to the window when an ADIF backup folder stops taking files.
+pub const ADIF_BACKUP_ERROR_EVENT: &str = "adif-backup-error";
+
+/// What the ADIF backups last saw, to tell when there's something new.
+#[derive(Default)]
+pub struct AdifWatch {
+    conn: Option<(PathBuf, rusqlite::Connection)>,
+    version: Option<i64>,
+    open_log: Option<i64>,
 }
 
 /// What a QTC row reports, as the log shows it.
@@ -978,6 +1079,12 @@ pub fn backup_status(
     Some(crate::backup::status(&cfg, &path))
 }
 
+/// How each ADIF backup folder is doing.
+#[tauri::command]
+pub fn adif_backup_status(state: State<AppState>) -> Vec<crate::mirror::FolderStatus> {
+    state.mirror.status()
+}
+
 /// The key `server` gave `call`, if it has given one.
 #[tauri::command]
 pub fn chat_key(state: State<AppState>, server: String, call: String) -> Option<String> {
@@ -1081,6 +1188,12 @@ pub fn log_import(state: State<AppState>, path: String) -> CmdResult<Imported> {
             s.last_log = None;
             let _ = s.save(&state.settings_path);
         }
+    }
+    // It's backed up even if it isn't opened.
+    state.mirror.forget();
+    let path = state.database.guard().as_ref().map(|d| d.path().to_path_buf());
+    if let Some(path) = path.filter(|_| state.mirror.is_on()) {
+        state.send_adif(&path, true)?;
     }
     Ok(Imported { id, name, database: database_state_of(&state)? })
 }
@@ -3615,6 +3728,37 @@ mod tests {
             .collect();
         store.insert_all(&mut qsos).unwrap();
         OpenLog::new(path, id, "Test".into(), store, setup, def, qsos)
+    }
+
+    #[test]
+    fn adif_backups_follow_the_log() {
+        let log = general_log(&["JA1AA", "W1AW"]);
+        let dir = log.path.parent().unwrap().to_path_buf();
+        let out = dir.join("adif");
+        std::fs::create_dir_all(&out).unwrap();
+        let state = AppState::new(&dir, &dir);
+        state.settings.guard().backup.adif_folders = vec![out.display().to_string()];
+        *state.database.guard() = Some(Database::open(&log.path).unwrap());
+        let (file, second) = (out.join("test - 1 Test.adi"), log.qsos[1].id);
+        *state.log.guard() = Some(log);
+        let on_error: crate::mirror::OnError = std::sync::Arc::new(|e| panic!("{e}"));
+        let mut watch = AdifWatch::default();
+        let mut tick = || {
+            state.write_adif_backups(&mut watch, &on_error);
+            state.mirror.flush(std::time::Duration::from_secs(5));
+            std::fs::read_to_string(&file).unwrap()
+        };
+        let text = tick();
+        assert!(text.contains("JA1AA") && text.contains("W1AW"), "{text}");
+        // A deleted contact leaves the file too.
+        {
+            let mut guard = state.log.guard();
+            let log = guard.as_mut().unwrap();
+            log.store.delete(second).unwrap();
+            log.qsos.retain(|q| q.id != second);
+        }
+        let text = tick();
+        assert!(text.contains("JA1AA") && !text.contains("W1AW"), "{text}");
     }
 
     fn ids(c: &Changed) -> (Vec<(String, bool)>, Option<i64>) {
