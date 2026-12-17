@@ -884,6 +884,7 @@
   }
   .hidden {
     display: none;
+  }
   .gridrow {
     display: flex;
     gap: 6px;
