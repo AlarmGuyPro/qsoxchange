@@ -1727,7 +1727,7 @@ fn sota_summit_references() {
     ] {
         assert_eq!(summit_ref(typed).as_deref(), Some(want), "{typed}");
     }
-    for bad in ["", "W4C", "W4C-CM-001", "W4C/CM-01", "W4C/CM-0001", "W4C/C-001", "W4C/CMX-001", "12/CM-001", "W4CXY/CM-001", "US-1234"] {
+    for bad in ["", "W4C", "W4C-CM-001", "W4C/CM-01", "W4C/CM-0001", "W4C/C-001", "W4C/CMX-001", "12/CM-001", "W4CXY/CM-001", "US-1234", "W4C/CMé01", "W4C/Cé-001"] {
         assert_eq!(summit_ref(bad), None, "{bad}");
     }
 }

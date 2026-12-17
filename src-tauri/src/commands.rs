@@ -2083,6 +2083,8 @@ fn scored_changes(
     before: &std::collections::HashMap<i64, QsoResult>,
     edited: Option<i64>,
 ) -> (Vec<QsoRow>, Score) {
+    // A park or summit log is general, and comes this way for its dupes: its rows have their countries.
+    let firsts = if log.def.general { first_of_country(log, cty) } else { Default::default() };
     log.evaluation(cty);
     let eval = log.eval.as_ref().unwrap();
     let rows = log
@@ -2100,8 +2102,8 @@ fn scored_changes(
             eqsl_ag: crate::eqsl::is_ag(q),
             qso: q.clone(),
             result: r.clone(),
-            country: None,
-            new_dxcc: false,
+            country: log.def.general.then(|| country_of(cty, q)).flatten(),
+            new_dxcc: firsts.contains(&q.id),
         })
         .collect();
     (rows, eval.score.clone())
@@ -4138,6 +4140,7 @@ mod tests {
         for (contest, mine, theirs, warning) in [("pota", "US-0034", "", ""), ("sota", "W4C/CM-001", "Mt Mitchell", "not a summit reference")] {
             let dir = std::env::temp_dir().join(format!("qsox-activation-rows-{}-{contest}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("cty.csv"), CTY).unwrap();
             let state = AppState::new(&dir, &dir);
             let setup: LogSetup = serde_json::from_str(&format!(
                 r#"{{"contest_id":"{contest}","start":"2026-12-15T00:00:00Z","station":{{"callsign":"KQ4WLR"}},"sent_number":"{mine}"}}"#
@@ -4161,7 +4164,9 @@ mod tests {
                 Logged::View { view } => serde_json::from_str(view.qsos.get()).unwrap(),
             };
             let newest = |v: serde_json::Value| v.as_array().unwrap().iter().max_by_key(|r| r["id"].as_i64()).cloned().unwrap();
-            log_qso_inner(&state, None, input("W4AAA", ""), None, true).unwrap();
+            // Sent back scored, it still has its country, and is the first with it.
+            let first = newest(rows(log_qso_inner(&state, None, input("W4AAA", ""), None, true).unwrap()));
+            assert_eq!((first["country"].as_str(), first["new_dxcc"].as_bool()), (Some("United States"), Some(true)), "{contest}: {first}");
             // The same station on the same band and mode that day: a dupe, shown as soon as it's logged.
             let again = newest(rows(log_qso_inner(&state, None, input("W4AAA", ""), None, true).unwrap()));
             assert_eq!(again["dupe"], true, "{contest}: {again}");

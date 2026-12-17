@@ -254,8 +254,8 @@ export type QsoRow = Qso &
     iota?: string;
     /** The other station's park(s), POTA's and WWFF's, where the contact has them (a hunter's). */
     park?: string;
-  /** The other station's summit, where the contact has one (a chaser's). */
-  summit?: string;
+    /** The other station's summit, where the contact has one (a chaser's). */
+    summit?: string;
     /** eQSL says the station that sent its eQSL is Authenticity Guaranteed. */
     eqsl_ag?: boolean;
   };

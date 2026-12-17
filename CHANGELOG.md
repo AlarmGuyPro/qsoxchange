@@ -16,15 +16,12 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   that can't be written is said so and tried again, without holding up logging or the other folders.
 - **Needed-station alerts**, from the DX cluster and from WSJT-X's decodes: a new country, or (ticked under
   Settings › DX cluster) a country new on its band or mode, or still unconfirmed. None in a non-assisted contest entry.
-
 - **Worked before**, beside the band strip in a general log: a table of every band by phone, CW and data for the call
   you type (bold) and its country (faint), worked or confirmed, across every log in your database.
-
 - **Chase list**, a side panel in general logs: stations and countries you're after, on any band or only some. What's
   spotted goes to the top (click to go there), then those on a DXpedition now or soon; you're alerted when one is
   spotted or decoded in WSJT-X, and each is ticked off once worked. It suggests DXpeditions to countries you haven't
   worked, and is kept in your database.
-
 - **A chirp for new spots** (#15): the bell in the DX cluster tile turns it on and off. It sounds for each new spot
   the list shows with its filter (New, Band, DXped or All), at most every couple of seconds, and a brighter two-note
   chirp for a needed or chased station's alert.

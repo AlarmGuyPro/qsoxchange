@@ -209,6 +209,10 @@ pub fn park_refs(s: &str) -> Option<Vec<String>> {
 /// the summit's three-digit number.
 pub fn summit_ref(s: &str) -> Option<String> {
     let s: String = s.split_whitespace().collect::<String>().to_ascii_uppercase();
+    // Only letters, digits and the separators: anything else isn't a summit, and the cut below counts bytes.
+    if !s.is_ascii() {
+        return None;
+    }
     let (association, rest) = s.split_once('/')?;
     let (region, number) = match rest.split_once('-') {
         Some(parts) => parts,
