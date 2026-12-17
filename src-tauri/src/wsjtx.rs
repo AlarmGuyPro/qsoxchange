@@ -99,6 +99,8 @@ pub struct WsjtxDecode {
     pub snr: i32,
     pub dxcc: Option<u32>,
     pub country: Option<String>,
+    pub cont: Option<String>,
+    pub cqz: Option<u8>,
 }
 
 pub const DECODE_EVENT: &str = "wsjtx-decode";
@@ -426,6 +428,8 @@ async fn listen_wsjtx(app: AppHandle, shared: Shared, socket: std::net::UdpSocke
                             grid,
                             snr,
                             dxcc: country.as_ref().map(|c| c.dxcc),
+                            cont: country.as_ref().map(|c| c.cont.clone()),
+                            cqz: country.as_ref().map(|c| c.cqz).filter(|&z| z > 0),
                             country: country.map(|c| c.country),
                         },
                     );

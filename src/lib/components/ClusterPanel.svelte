@@ -6,6 +6,8 @@
   import { api, errorText, hhmm, type ClusterStatus, type QsoRow, type Spot } from "$lib/api";
   import { needIndex } from "$lib/needed.svelte";
   import { chirp, chirpSetting, setChirp } from "$lib/chirp.svelte";
+  import { loadVerdictData, stationVerdict } from "$lib/verdict.svelte";
+  import { verdictText } from "$lib/verdict";
   import { spotMode } from "$lib/bandplan";
 
   let {
@@ -21,6 +23,8 @@
     onpopout,
     chatOn = false,
     assistNote = "",
+    general = true,
+    locator = "",
   }: {
     /** Recent spots, oldest first. */
     spots: Spot[];
@@ -43,7 +47,20 @@
     chatOn?: boolean;
     /** In a non-assisted contest entry: a reminder that using spots makes it assisted. */
     assistNote?: string;
+    /** An everyday log: the chase list and the awards count toward what a spot is worth. */
+    general?: boolean;
+    /** Your grid square, for the beam heading to each spot. */
+    locator?: string;
   } = $props();
+
+  loadVerdictData();
+  /** What a spot is worth: every reason, most wanted first, and the beam heading. */
+  const verdictFor = (s: Spot) =>
+    stationVerdict({ call: s.call, dxcc: s.dxcc, band: s.band, mode: modeOf(s) || null, cont: s.cont, cqz: s.cqz, country: s.country }, qsos, {
+      general,
+      myCall,
+      locator,
+    });
 
   const MAX_SHOWN = 100;
   const FILTER_KEY = "qsoxchange.cluster.filter";
@@ -355,6 +372,9 @@
         </li>
       {/if}
       {#each shown as s (`${s.call}|${s.band}`)}
+        {@const v = verdictFor(s)}
+        {@const top = v.reasons[0]}
+        {@const why = verdictText(v)}
         <li>
           <button
             class:dxped={!!s.dxpedition}
@@ -366,7 +386,9 @@
             }}
             title="{s.dxpedition
               ? `DXpedition to ${s.dxpedition.entity} until ${s.dxpedition.end}${s.dxpedition.qsl ? ` · QSL ${s.dxpedition.qsl}` : ''} · `
-              : ''}{s.comment ? `${s.comment} · ` : ''}spotted by {s.spotter} at {hhmm(s.time)}. Click to log, right-click for more."
+              : ''}{s.comment ? `${s.comment} · ` : ''}spotted by {s.spotter} at {hhmm(s.time)}. Click to log, right-click for more.{why
+              ? `\n${why}`
+              : ''}"
           >
             <span class="mono freq">{s.freq_khz.toFixed(1)}</span>
             <span class="mono call">{s.call}</span>
@@ -379,8 +401,13 @@
               <span class="mono col spotter" title="Spotted by {s.spotter}">{s.spotter}</span>
               {#if wider}<span class="col comment" title={s.comment}>{s.comment}</span>{/if}
             {/if}
-            {#if s.need}
-              <span class="tag" class:band={s.need === "band"}>{s.need === "country" ? "ATNO" : s.band}</span>
+            {#if top}
+              <span
+                class="tag"
+                class:chase={top.kind === "chase"}
+                class:band={top.kind === "band" || top.kind === "mode"}
+                class:minor={top.kind === "award" || top.kind === "confirm" || top.kind === "lotw"}>{top.short}</span
+              >
             {:else}
               <span class="worked" title="Worked on {s.band}">{s.band ?? ""}</span>
             {/if}
@@ -674,6 +701,17 @@
   .tag.band {
     border-color: var(--warn);
     color: var(--warn);
+  }
+  /* On the chase list: filled, the strongest of the tags. */
+  .tag.chase {
+    background: var(--accent);
+    color: var(--panel);
+  }
+  /* Worth a look, not a new one: an award's new unit, or a confirmation still to get. */
+  .tag.minor {
+    border-color: var(--border);
+    color: var(--muted);
+    font-weight: 600;
   }
   li button.dxped .call {
     color: var(--accent);

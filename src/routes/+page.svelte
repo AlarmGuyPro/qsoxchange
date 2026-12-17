@@ -87,8 +87,9 @@
   import NewOneBanner, { MILESTONES, type Celebration } from "$lib/components/NewOneBanner.svelte";
   import { logIndex } from "$lib/logindex";
   import { loadWorked, needIndex } from "$lib/needed.svelte";
-  import { needOf, type Need } from "$lib/needed";
-  import { chased, loadChase, refreshChaseCalls } from "$lib/chase.svelte";
+  import { loadVerdictData, stationVerdict, type OnAir } from "$lib/verdict.svelte";
+  import { URGENT, type Heading } from "$lib/verdict";
+  import { loadChase, refreshChaseCalls } from "$lib/chase.svelte";
   import { chirp } from "$lib/chirp.svelte";
   import { spotMode } from "$lib/bandplan";
   import RigDialog from "$lib/components/RigDialog.svelte";
@@ -355,7 +356,17 @@
   }
 
   // ── Needed stations: an alert when one is spotted or decoded ────────────────
-  type Wanted = { call: string; band: string; need: Need | "chase"; detail: string; spot: Spot | null };
+  type Wanted = {
+    call: string;
+    band: string;
+    title: "NEEDED" | "CHASED";
+    detail: string;
+    heading: Heading | null;
+    spot: Spot | null;
+    /** Worth breaking off for: a new country, or one on the chase list. */
+    urgent: boolean;
+    at: number;
+  };
   let neededAlert = $state<Wanted | null>(null);
   let neededTimer: ReturnType<typeof setTimeout> | undefined;
   /** When each call and band was last alerted, so a busy one isn't repeated. */
@@ -377,31 +388,63 @@
     if (view?.qsos) refreshChaseCalls();
   });
 
-  function needWords(n: Need, band: string, mode: string | null): string {
-    if (n === "country") return "New country";
-    if (n === "band") return `New on ${band}`;
-    if (n === "mode") return `New on ${mode && modeClass(mode) === "PH" ? "phone" : mode && modeClass(mode) === "CW" ? "CW" : "data"}`;
-    return `Unconfirmed on ${band}`;
-  }
+  loadVerdictData();
 
-  function alertNeeded(call: string, band: string, mode: string | null, dxcc: number | null | undefined, detail: string, spot: Spot | null) {
+  /** What you're doing that an alert would interrupt: transmitting (a chirp would go out on the air), or working a
+   * station (a call on the entry line). */
+  let busy = $derived(rig.transmitting === true ? "tx" : typedCall.trim() ? "typing" : null);
+  /** The alert kept back while busy: the most urgent, else the latest. */
+  let held: Wanted | null = null;
+  /** A kept-back alert older than this has gone stale. */
+  const HELD_MS = 5 * 60_000;
+  $effect(() => {
+    if (busy || !held) return;
+    const h = held;
+    held = null;
+    if (Date.now() - h.at < HELD_MS) showNeeded(h);
+  });
+
+  function alertNeeded(s: OnAir, detail: string, spot: Spot | null) {
     const levels = settings?.cluster.alert_needed ?? ["country"];
     // In a non-assisted entry an alert would be assistance.
-    if (!view || assistedNote(view) || isMyCall(call, myCall())) return;
-    const ix = needIndex(view.qsos);
-    // On the chase list, whatever else is ticked.
-    const onList = view.contest.general ? chased(ix, call, dxcc, band) : null;
-    const need: Need | "chase" | null = onList ? "chase" : levels.length ? needOf(ix, dxcc, band, mode, levels) : null;
-    if (!need) return;
-    const k = `${call}|${band}`;
+    if (!view || assistedNote(view) || isMyCall(s.call, myCall())) return;
+    const general = view.contest.general;
+    const v = stationVerdict(s, view.qsos, { general, myCall: myCall(), locator: view.setup.station.locator });
+    // The chase list always; the rest as ticked under Settings › DX cluster.
+    const wanted = v.reasons.filter((r) => r.kind === "chase" || levels.includes(r.kind));
+    if (!wanted.length) return;
+    const urgent = wanted[0].weight >= URGENT;
+    // In a contest, only what's worth breaking off for.
+    if (!general && !urgent) return;
+    const band = s.band ?? "";
+    const k = `${s.call}|${band}`;
     if (Date.now() - (neededAt.get(k) ?? 0) < NEEDED_REALERT_MS) return;
     neededAt.set(k, Date.now());
-    const words = need === "chase" ? `Chasing ${onList!.name}` : needWords(need, band, mode);
-    neededAlert = { call, band, need, detail: `${words} · ${detail}`, spot };
+    const beam = v.heading ? ` · beam ${Math.round(v.heading.short)}°` : "";
+    const w: Wanted = {
+      call: s.call,
+      band,
+      title: wanted[0].kind === "chase" ? "CHASED" : "NEEDED",
+      detail: `${wanted.slice(0, 3).map((r) => r.text).join(" · ")} · ${detail}${beam}`,
+      heading: v.heading,
+      spot,
+      urgent,
+      at: Date.now(),
+    };
+    // Transmitting: everything waits. Working a station: all but the urgent wait.
+    if (busy === "tx" || (busy === "typing" && !urgent)) {
+      if (!held || urgent || !held.urgent) held = w;
+      return;
+    }
+    showNeeded(w);
+  }
+
+  function showNeeded(w: Wanted) {
+    neededAlert = w;
     chirp("needed");
     clearTimeout(neededTimer);
     neededTimer = setTimeout(() => (neededAlert = null), SPOTTED_MS);
-    if (!document.hasFocus()) notifyNeeded(`${words}: ${call} on ${band}`, detail);
+    if (!document.hasFocus()) notifyNeeded(`${w.title === "CHASED" ? "Chased" : "Needed"}: ${w.call} on ${w.band}`, w.detail);
   }
 
   async function notifyNeeded(title: string, body: string) {
@@ -417,7 +460,7 @@
     if (!s.band || Date.now() - new Date(s.time).getTime() > NEEDED_FRESH_MS) return;
     if (settings && !spotAllowed(s, settings.cluster, myCall())) return;
     const detail = `${s.country ?? ""} · ${s.freq_khz.toFixed(1)} at ${hhmmUtc(s.time)}`;
-    alertNeeded(s.call, s.band, spotMode(s.band, s.freq_khz, s.comment), s.dxcc, detail, s);
+    alertNeeded({ call: s.call, dxcc: s.dxcc, band: s.band, mode: spotMode(s.band, s.freq_khz, s.comment), cont: s.cont, cqz: s.cqz, country: s.country }, detail, s);
   }
 
   // The window: small in Minimal, back as it was in the others.
@@ -773,7 +816,11 @@
     const unlistenAdifBackup = listen<string>(ADIF_BACKUP_ERROR_EVENT, (e) => say(e.payload, true));
     const unlistenDecode = listen<WsjtxDecode>(WSJTX_DECODE_EVENT, (e) => {
       const d = e.payload;
-      alertNeeded(d.call, d.band, d.mode, d.dxcc, `${d.country ?? ""} · ${d.mode} ${d.snr > 0 ? "+" : ""}${d.snr} dB${d.grid ? ` · ${d.grid}` : ""}`, null);
+      alertNeeded(
+        { call: d.call, dxcc: d.dxcc, band: d.band, mode: d.mode, cont: d.cont, cqz: d.cqz, country: d.country },
+        `${d.country ?? ""} · ${d.mode} ${d.snr > 0 ? "+" : ""}${d.snr} dB${d.grid ? ` · ${d.grid}` : ""}`,
+        null,
+      );
     });
     const unlistenWsjtx = listen<WsjtxQso>(WSJTX_QSO_EVENT, (e) => logWsjtx(e.payload));
     api.wsjtxStatus().then((s) => (wsjtx = s)).catch(() => {});
@@ -2503,10 +2550,17 @@
       }}
       title={n.spot ? "Go to that frequency" : "Decoded in WSJT-X: click to close"}
     >
-      <span class="you">{n.need === "chase" ? "CHASED" : "NEEDED"}</span>
+      <span class="you">{n.title}</span>
       <span><b class="mono">{n.call}</b> on <b class="mono">{n.band}</b></span>
       <span class="muted">{n.detail}</span>
     </button>
+    {#if n.heading && rotator.status.set_up}
+      <button
+        class="sturn"
+        onclick={() => turnToCall(n.call).then((m) => say(m))}
+        title="Turn the rotator to {n.call}, the short path ({Math.round(n.heading.short)}°)">Turn {Math.round(n.heading.short)}°</button
+      >
+    {/if}
     <button class="sclose" onclick={() => (neededAlert = null)} aria-label="Dismiss">✕</button>
   </div>
 {/if}
@@ -2953,6 +3007,10 @@
   }
   .spotted-alert .muted {
     color: rgb(255 255 255 / 0.8);
+  }
+  .spotted-alert .sturn {
+    margin-top: 6px;
+    font-size: 0.8rem;
   }
   .spotted-alert .sclose {
     all: unset;

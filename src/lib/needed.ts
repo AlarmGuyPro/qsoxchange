@@ -1,8 +1,8 @@
 // What's been worked across every log, and so what a spotted or decoded station is needed for.
 import type { QsoRow } from "./api";
 
-/** A country worked on a band in a mode class, and whether it's confirmed: from `worked_all`. */
-export type Worked = [dxcc: number, band: string, mode: string, confirmed: boolean];
+/** A country worked on a band in a mode class, whether it's confirmed (LoTW or card), and by LoTW: from `worked_all`. */
+export type Worked = [dxcc: number, band: string, mode: string, confirmed: boolean, lotw?: boolean];
 
 /** Most wanted first: a new country, one new on its band or in its mode, or one still to be confirmed. */
 export type Need = "country" | "band" | "mode" | "confirm";
@@ -15,28 +15,32 @@ export interface WorkedIndex {
   dxccMode: Set<string>;
   /** `${dxcc}|${band}` confirmed by LoTW or card. */
   confirmed: Set<string>;
+  /** `${dxcc}|${band}` confirmed by LoTW. */
+  lotw: Set<string>;
   /** `${dxcc}|${band}|${PH, CW or DG}`: whether it's been confirmed there. */
   slots: Map<string, boolean>;
 }
 
-const classOf = (mode: string) =>
+export const classOf = (mode: string) =>
   ["PH", "SSB", "USB", "LSB", "AM", "FM", "DIGITALVOICE"].includes(mode) ? "PH" : mode === "CW" ? "CW" : "DG";
 
 /** The other logs' rows and the open log's together. */
 export function workedIndex(all: readonly Worked[], qsos: readonly QsoRow[]): WorkedIndex {
-  const ix: WorkedIndex = { dxcc: new Set(), dxccBand: new Set(), dxccMode: new Set(), confirmed: new Set(), slots: new Map() };
-  const add = (dxcc: number, band: string, mode: string, confirmed: boolean) => {
+  const ix: WorkedIndex = { dxcc: new Set(), dxccBand: new Set(), dxccMode: new Set(), confirmed: new Set(), lotw: new Set(), slots: new Map() };
+  const add = (dxcc: number, band: string, mode: string, confirmed: boolean, lotw = false) => {
     ix.dxcc.add(dxcc);
     ix.dxccBand.add(`${dxcc}|${band}`);
     ix.dxccMode.add(`${dxcc}|${mode}`);
     if (confirmed) ix.confirmed.add(`${dxcc}|${band}`);
+    if (lotw) ix.lotw.add(`${dxcc}|${band}`);
     const k = `${dxcc}|${band}|${mode}`;
     ix.slots.set(k, confirmed || (ix.slots.get(k) ?? false));
   };
-  for (const [dxcc, band, mode, confirmed] of all) add(dxcc, band, mode, confirmed);
+  for (const [dxcc, band, mode, confirmed, lotw] of all) add(dxcc, band, mode, confirmed, lotw);
   for (const q of qsos) {
     if (q.dxcc == null || q.qtc) continue;
-    add(q.dxcc, q.band, classOf(q.mode), q.lotw_rcvd?.toUpperCase() === "Y" || q.qsl_rcvd?.toUpperCase() === "Y");
+    const lotw = q.lotw_rcvd?.toUpperCase() === "Y";
+    add(q.dxcc, q.band, classOf(q.mode), lotw || q.qsl_rcvd?.toUpperCase() === "Y", lotw);
   }
   return ix;
 }

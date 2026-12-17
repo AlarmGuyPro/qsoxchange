@@ -581,6 +581,8 @@
       onpopout={pop("cluster")}
       chatOn={!!chat?.enabled}
       assistNote={assistedNote(view)}
+      {general}
+      locator={view.setup.station.locator}
     />
   {:else if id === "dxped"}
     <DxpeditionPanel {spots} qsos={view.qsos} {onspot} onpopout={pop("dxped")} />

@@ -998,6 +998,8 @@ export interface WsjtxDecode {
   snr: number;
   dxcc: number | null;
   country: string | null;
+  cont: string | null;
+  cqz: number | null;
 }
 
 export const WSJTX_DECODE_EVENT = "wsjtx-decode";
@@ -1086,7 +1088,7 @@ export interface ClusterConfig {
   callsign: string;
   /** Mark, in the cluster list, when your own callsign is spotted. */
   alert_spotted: boolean;
-  /** What to alert to when a station is spotted or decoded: "country", "band", "mode", "confirm". */
+  /** What to alert to when a station is spotted or decoded: "country", "band", "mode", "confirm", "lotw", "award". */
   alert_needed: string[];
   /** Bands whose spots aren't shown, e.g. "2m". */
   hide_bands: string[];
@@ -1338,7 +1340,7 @@ export const api = {
   chaseGet: () => invoke<unknown[]>("chase_get"),
   chaseSet: (list: unknown[]) => invoke<void>("chase_set", { list }),
   bandsWorked: (calls: string[]) => invoke<string[][]>("bands_worked", { calls }),
-  workedAll: () => invoke<[number, string, string, boolean][]>("worked_all"),
+  workedAll: () => invoke<[number, string, string, boolean, boolean][]>("worked_all"),
   adifBackupStatus: () => invoke<AdifFolderStatus[]>("adif_backup_status"),
   /** The open database's backups, with `config` (being edited) where given; null with no database open. */
   backupStatus: (config?: BackupConfig) => invoke<BackupStatus | null>("backup_status", { config: config ?? null }),

@@ -1108,8 +1108,8 @@ pub fn backup_status(
     Some(crate::backup::status(&cfg, &path))
 }
 
-/// A country worked on a band in a mode class (PH, CW or DG), and whether it's confirmed.
-pub type Worked = (u32, String, &'static str, bool);
+/// A country worked on a band in a mode class (PH, CW or DG), whether it's confirmed (LoTW or card), and by LoTW.
+pub type Worked = (u32, String, &'static str, bool, bool);
 
 /// What's been worked in every log of the open database, for telling which stations are needed.
 #[tauri::command(async)]
@@ -1132,12 +1132,13 @@ fn slots_of(rows: Vec<(String, String, bool)>) -> Vec<Slot> {
     best.into_iter().map(|((band, class), need)| Slot { band, class, need }).collect()
 }
 
-fn worked_from(rows: Vec<(Option<u32>, String, String, String, bool)>, cty: &Cty) -> Vec<Worked> {
+#[allow(clippy::type_complexity)]
+fn worked_from(rows: Vec<(Option<u32>, String, String, String, bool, bool)>, cty: &Cty) -> Vec<Worked> {
     let set: std::collections::BTreeSet<Worked> = rows
         .into_iter()
-        .filter_map(|(dxcc, call, band, mode, confirmed)| {
+        .filter_map(|(dxcc, call, band, mode, confirmed, lotw)| {
             let dxcc = dxcc.or_else(|| cty.lookup(&call).map(|c| c.dxcc))?;
-            Some((dxcc, band, crate::modes::class(&mode), confirmed))
+            Some((dxcc, band, crate::modes::class(&mode), confirmed, lotw))
         })
         .collect();
     set.into_iter().collect()
@@ -3869,7 +3870,7 @@ mod tests {
         let worked = worked_from(db.worked().unwrap(), &Cty::parse(CTY));
         assert_eq!(
             worked,
-            vec![(291, "20m".into(), "PH", false), (339, "20m".into(), "PH", false), (339, "40m".into(), "CW", true)]
+            vec![(291, "20m".into(), "PH", false, false), (339, "20m".into(), "PH", false, false), (339, "40m".into(), "CW", true, true)]
         );
     }
 

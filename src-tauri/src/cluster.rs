@@ -46,7 +46,8 @@ pub struct ClusterConfig {
     /// Mark, in the cluster list, when the station's own callsign is spotted.
     pub alert_spotted: bool,
     /// What to alert to when a station is spotted or decoded in WSJT-X: "country" (a new one), "band"
-    /// (a country new on its band), "mode" (new in its mode class), "confirm" (worked, not confirmed).
+    /// (a country new on its band), "mode" (new in its mode class), "confirm" (worked, not confirmed), "lotw"
+    /// (confirmed by card, not LoTW), "award" (a new unit for an award: a zone, a prefix).
     pub alert_needed: Vec<String>,
     /// Bands whose spots aren't shown, e.g. "2m": spots from far away that can't be worked.
     pub hide_bands: Vec<String>,

@@ -339,21 +339,21 @@ impl Database {
         Ok(rows.next().map_err(err)?.map(|r| r.get::<_, String>(0)).transpose().map_err(err)?)
     }
 
-    /// What's been worked in every log here: each country (or, where none is stored, call), band and mode, and
-    /// whether it was confirmed by LoTW or card, as DXCC counts.
+    /// What's been worked in every log here: each country (or, where none is stored, call), band and mode, whether
+    /// it was confirmed by LoTW or card, as DXCC counts, and whether by LoTW.
     #[allow(clippy::type_complexity)]
-    pub fn worked(&self) -> Result<Vec<(Option<u32>, String, String, String, bool)>, String> {
+    pub fn worked(&self) -> Result<Vec<(Option<u32>, String, String, String, bool, bool)>, String> {
         let mut stmt = self
             .conn
             .prepare(
                 r#"SELECT DISTINCT q.dxcc, CASE WHEN q.dxcc IS NULL THEN q.call ELSE '' END, q.band, q.mode,
-                          (UPPER(q.lotw_rcvd) = 'Y' OR UPPER(q.qsl_rcvd) = 'Y')
+                          (UPPER(q.lotw_rcvd) = 'Y' OR UPPER(q.qsl_rcvd) = 'Y'), UPPER(q.lotw_rcvd) = 'Y'
                    FROM qso q JOIN log l ON l.id = q.log_id
                    WHERE q.deleted = 0 AND l.deleted = 0 AND q.adif NOT LIKE '%"APP!_QSOX!_QTC"%' ESCAPE '!'"#,
             )
             .map_err(err)?;
         let rows = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
             .map_err(err)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)
     }

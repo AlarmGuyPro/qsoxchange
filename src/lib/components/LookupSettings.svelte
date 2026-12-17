@@ -983,8 +983,12 @@
       {#if newClusterProblem}<p class="status bad">{newClusterProblem}</p>{/if}
       <p class="hint">Any DX Spider, AR-Cluster or CC Cluster node that takes telnet logins. Its address and port are on its web page or in cluster lists such as ng3k.com.</p>
     {/if}
-    <p class="hint">Alert me to a station that's needed, when it's spotted here or decoded in WSJT-X (judged across every log in your database):</p>
-    {#each [["country", "A new country"], ["band", "A country new on that band"], ["mode", "A country new in that mode (phone, CW or data)"], ["confirm", "Worked on that band but not confirmed there by LoTW or card"]] as [level, label] (level)}
+    <p class="hint">
+      Alert me to a station that's needed, when it's spotted here or decoded in WSJT-X (countries judged across every log
+      in your database; awards by the log that's open). Alerts wait while you're transmitting, and while a call is on the
+      entry line unless it's a new country or on your chase list; in a contest log only those two alert.
+    </p>
+    {#each [["country", "A new country"], ["band", "A country new on that band"], ["mode", "A country new in that mode (phone, CW or data)"], ["confirm", "Worked on that band but not confirmed there by LoTW or card"], ["lotw", "Confirmed on that band by card but not by LoTW"], ["award", "A new unit for an award (a CQ zone, WPX prefix, continent, DX Marathon country or zone, WIA award)"]] as [level, label] (level)}
       <label class="check">
         <input
           type="checkbox"
