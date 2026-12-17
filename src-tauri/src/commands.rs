@@ -3666,6 +3666,27 @@ pub fn heard_reports(state: State<AppState>) -> Vec<crate::heard::Report> {
     state.heard.reports()
 }
 
+/// Who the Reverse Beacon Network's skimmers have heard: for each spot (a call and its band), in the last ten minutes.
+#[derive(Serialize)]
+pub struct RbnAnswer {
+    /// Listening to the RBN: without it, nothing is heard.
+    on: bool,
+    heard: Vec<Option<crate::heard::RbnHeard>>,
+}
+
+#[tauri::command]
+pub fn rbn_heard(state: State<AppState>, spots: Vec<(String, Option<String>)>) -> RbnAnswer {
+    let (on, login) = {
+        let s = state.settings.guard();
+        (s.cluster.rbn, cluster_login(&s))
+    };
+    let on = on && state.heard.status().rbn.ok;
+    let cty = state.cty.guard();
+    let cont_of = |c: &str| cty.lookup(c).map(|x| x.cont);
+    let my_cont = cont_of(&login).unwrap_or_default();
+    RbnAnswer { on, heard: state.heard.rbn_heard(&spots, 10, cont_of, &my_cont) }
+}
+
 #[tauri::command]
 pub fn heard_status(state: State<AppState>) -> crate::heard::HeardStatus {
     state.heard.status()

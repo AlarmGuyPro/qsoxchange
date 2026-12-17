@@ -1102,6 +1102,19 @@ export interface ClusterConfig {
   nodes: string[];
 }
 
+/** Who's hearing a station now, from the Reverse Beacon Network's skimmers. */
+export interface RbnHeard {
+  skimmers: number;
+  best_snr: number | null;
+  best_by: string;
+  best_cont: string;
+  /** Skimmers on your continent that heard it. */
+  near: number;
+  conts: string[];
+  last: string;
+  wpm: number | null;
+}
+
 /** A station that heard you: from the Reverse Beacon Network or PSK Reporter. */
 export interface HeardReport {
   time: string;
@@ -1340,6 +1353,8 @@ export const api = {
   chaseGet: () => invoke<unknown[]>("chase_get"),
   chaseSet: (list: unknown[]) => invoke<void>("chase_set", { list }),
   bandsWorked: (calls: string[]) => invoke<string[][]>("bands_worked", { calls }),
+  /** For each spot (a call and its band), who the RBN's skimmers have heard in the last ten minutes. */
+  rbnHeard: (spots: [string, string | null][]) => invoke<{ on: boolean; heard: (RbnHeard | null)[] }>("rbn_heard", { spots }),
   workedAll: () => invoke<[number, string, string, boolean, boolean][]>("worked_all"),
   adifBackupStatus: () => invoke<AdifFolderStatus[]>("adif_backup_status"),
   /** The open database's backups, with `config` (being edited) where given; null with no database open. */

@@ -301,6 +301,7 @@ pub fn run() {
             commands::cluster_spots,
             commands::heard_reports,
             commands::heard_status,
+            commands::rbn_heard,
             commands::cluster_spot,
             commands::cluster_refresh,
         ])

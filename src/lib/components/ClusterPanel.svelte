@@ -3,7 +3,7 @@
   import SpotMenu from "./SpotMenu.svelte";
   import { postSpot } from "$lib/chatpost";
   import { isMyCall } from "$lib/contestinfo";
-  import { api, errorText, hhmm, type ClusterStatus, type QsoRow, type Spot } from "$lib/api";
+  import { api, errorText, hhmm, type ClusterStatus, type QsoRow, type RbnHeard, type Spot } from "$lib/api";
   import { needIndex } from "$lib/needed.svelte";
   import { chirp, chirpSetting, setChirp } from "$lib/chirp.svelte";
   import { loadVerdictData, stationVerdict } from "$lib/verdict.svelte";
@@ -54,6 +54,7 @@
   } = $props();
 
   loadVerdictData();
+
   /** What a spot is worth: every reason, most wanted first, and the beam heading. */
   const verdictFor = (s: Spot) =>
     stationVerdict({ call: s.call, dxcc: s.dxcc, band: s.band, mode: modeOf(s) || null, cont: s.cont, cqz: s.cqz, country: s.country }, qsos, {
@@ -203,6 +204,36 @@
     }
     return out;
   });
+
+  // ── Who's hearing each spot: the RBN's skimmers, asked for the spots in the list every half minute ──
+  let rbn = $state<{ on: boolean; heard: Map<string, RbnHeard> }>({ on: false, heard: new Map() });
+  let rbnKeys = $derived(shown.map((s) => `${s.call}|${s.band ?? ""}`).join(","));
+  $effect(() => {
+    const keys = rbnKeys ? rbnKeys.split(",") : [];
+    const ask = () => {
+      if (!keys.length) return;
+      const pairs = keys.map((k) => k.split("|")).map(([c, b]) => [c, b || null] as [string, string | null]);
+      api
+        .rbnHeard(pairs)
+        .then((a) => (rbn = { on: a.on, heard: new Map(keys.flatMap((k, i) => (a.heard[i] ? [[k, a.heard[i]!] as const] : []))) }))
+        .catch(() => {});
+    };
+    const first = setTimeout(ask, 400);
+    const timer = setInterval(ask, 30_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  });
+  /** What the skimmers say of a spot, for its tooltip: "" where they wouldn't hear it (phone, data) or RBN is off. */
+  function rbnText(s: Spot): string {
+    if (!rbn.on) return "";
+    const h = rbn.heard.get(`${s.call}|${s.band ?? ""}`);
+    if (!h) return /^(CW|RTTY)$/.test(modeOf(s)) ? "RBN: not heard by a skimmer in the last 10 minutes" : "";
+    const best = h.best_snr != null ? `, best ${h.best_snr} dB by ${h.best_by}${h.best_cont ? ` (${h.best_cont})` : ""}` : "";
+    const near = h.near ? `, ${h.near} on your continent` : ", none on your continent";
+    return `RBN: heard by ${h.skimmers} skimmer${h.skimmers === 1 ? "" : "s"} in the last 10 minutes${best}${near}${h.wpm ? ` · ${h.wpm} WPM` : ""}`;
+  }
 
   function onSearchKeydown(e: KeyboardEvent) {
     if (e.key === "Escape" && search) {
@@ -374,7 +405,8 @@
       {#each shown as s (`${s.call}|${s.band}`)}
         {@const v = verdictFor(s)}
         {@const top = v.reasons[0]}
-        {@const why = verdictText(v)}
+        {@const why = [verdictText(v), rbnText(s)].filter(Boolean).join("\n")}
+        {@const skim = rbn.on ? rbn.heard.get(`${s.call}|${s.band ?? ""}`) : undefined}
         <li>
           <button
             class:dxped={!!s.dxpedition}
@@ -391,7 +423,7 @@
               : ''}"
           >
             <span class="mono freq">{s.freq_khz.toFixed(1)}</span>
-            <span class="mono call">{s.call}</span>
+            <span class="mono call">{s.call}{#if skim}<sup class="rbn" class:near={skim.near > 0}>{skim.skimmers}</sup>{/if}</span>
             <span class="country" title={s.country}
               >{#if s.dxpedition}<span class="dxp" title="DXpedition">DXP</span>{/if}{s.country}</span
             >
@@ -701,6 +733,16 @@
   .tag.band {
     border-color: var(--warn);
     color: var(--warn);
+  }
+  /* How many RBN skimmers hear it now; brighter when one is on your continent. */
+  .rbn {
+    margin-left: 2px;
+    font-size: 0.65rem;
+    color: var(--muted);
+  }
+  .rbn.near {
+    color: var(--ok);
+    font-weight: 700;
   }
   /* On the chase list: filled, the strongest of the tags. */
   .tag.chase {

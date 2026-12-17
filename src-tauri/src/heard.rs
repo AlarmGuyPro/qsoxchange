@@ -1,5 +1,6 @@
 //! Where you are heard: reports of your own callsign from the Reverse Beacon Network (CW and RTTY skimmers, by telnet)
 //! and PSK Reporter (digital modes, by its query service). Each report says who heard you, on what, and where they are.
+//! The skimmers' spots of everyone else are kept for a while too, to say who's being heard now (see `Skim`).
 
 use crate::cluster::{asks_for_login, parse_live, ClusterConfig, Telnet};
 use crate::commands::AppState;
@@ -7,7 +8,7 @@ use crate::lock::LockExt;
 use crate::{bands, callsign, geo};
 use chrono::{DateTime, Duration as Days, Utc};
 use serde::Serialize;
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::async_runtime::JoinHandle;
@@ -27,6 +28,9 @@ const PSK_URL: &str = "https://retrieve.pskreporter.info/query";
 /// PSK Reporter asks that a program query no more than once in five minutes.
 const PSK_EVERY: Duration = Duration::from_secs(330);
 const RETRY: Duration = Duration::from_secs(30);
+/** Other stations' skimmer spots are kept this long, and no more than this many. */
+const SKIMS_FOR: Days = Days::minutes(15);
+const SKIMS_MAX: usize = 60_000;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// One station hearing you.
@@ -43,6 +47,35 @@ pub struct Report {
     pub snr: Option<i32>,
     /// "rbn" or "psk".
     pub source: &'static str,
+}
+
+/// A skimmer hearing another station: the RBN's whole feed, not only you.
+#[derive(Debug, Clone, PartialEq)]
+struct Skim {
+    time: DateTime<Utc>,
+    /// The station heard, as `base_call` has it.
+    dx: String,
+    skimmer: String,
+    band: Option<String>,
+    snr: Option<i32>,
+    wpm: Option<u32>,
+}
+
+/// Who's hearing a station now, from the skimmers.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RbnHeard {
+    /// Different skimmers that heard it.
+    pub skimmers: usize,
+    /// The strongest report, who made it and on which continent.
+    pub best_snr: Option<i32>,
+    pub best_by: String,
+    pub best_cont: String,
+    /// Skimmers on your continent that heard it.
+    pub near: usize,
+    /// The continents it was heard on.
+    pub conts: Vec<String>,
+    pub last: DateTime<Utc>,
+    pub wpm: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -63,12 +96,14 @@ pub struct Heard {
     tasks: Mutex<Vec<JoinHandle<()>>>,
     status: Arc<Mutex<HeardStatus>>,
     reports: Arc<Mutex<VecDeque<Report>>>,
+    skims: Arc<Mutex<VecDeque<Skim>>>,
 }
 
 struct Shared {
     app: AppHandle,
     status: Arc<Mutex<HeardStatus>>,
     reports: Arc<Mutex<VecDeque<Report>>>,
+    skims: Arc<Mutex<VecDeque<Skim>>>,
 }
 
 /// Whether a source's change goes in the connection log. Working is one entry, not one each time
@@ -122,6 +157,16 @@ impl Shared {
         }
     }
 
+    /// Keep another station's skimmer spot, and let the oldest go.
+    fn skim(&self, k: Skim) {
+        let mut all = self.skims.guard();
+        let cutoff = k.time - SKIMS_FOR;
+        all.push_back(k);
+        while all.len() > SKIMS_MAX || all.front().is_some_and(|s| s.time < cutoff) {
+            all.pop_front();
+        }
+    }
+
     /// Where a station is: the middle of its country, from its callsign.
     fn place_of(&self, call: &str) -> Option<(f64, f64)> {
         let state = self.app.state::<AppState>();
@@ -142,6 +187,70 @@ fn same_station(a: &str, b: &str) -> bool {
     !a.is_empty() && a == b
 }
 
+/// The number before a word in a skimmer's comment: `17 dB`, `22 WPM`.
+fn number_before<T: std::str::FromStr>(words: &[&str], unit: &str) -> Option<T> {
+    words.iter().position(|w| w.eq_ignore_ascii_case(unit)).and_then(|i| i.checked_sub(1)).and_then(|i| words[i].parse().ok())
+}
+
+/// Another station's spot from a line of the Reverse Beacon Network.
+fn parse_skim(line: &str, now: DateTime<Utc>) -> Option<Skim> {
+    let s = parse_live(line, now)?;
+    let words: Vec<&str> = s.comment.split_whitespace().collect();
+    Some(Skim {
+        time: s.time,
+        dx: base_call(&s.call),
+        skimmer: s.spotter.split('-').next().unwrap_or("").to_string(),
+        band: s.band,
+        snr: number_before(&words, "dB"),
+        wpm: number_before(&words, "WPM"),
+    })
+}
+
+/// Who heard each of `wanted` (a call, and a band or any) since `since`. `cont_of` gives a skimmer's continent.
+fn summarize(
+    skims: &VecDeque<Skim>,
+    wanted: &[(String, Option<String>)],
+    since: DateTime<Utc>,
+    cont_of: impl Fn(&str) -> Option<String>,
+    my_cont: &str,
+) -> Vec<Option<RbnHeard>> {
+    let calls: HashSet<String> = wanted.iter().map(|(c, _)| base_call(c)).collect();
+    let mut by_call: HashMap<&str, Vec<&Skim>> = HashMap::new();
+    for k in skims.iter().filter(|k| k.time >= since && calls.contains(&k.dx)) {
+        by_call.entry(k.dx.as_str()).or_default().push(k);
+    }
+    let mut conts: HashMap<String, Option<String>> = HashMap::new();
+    let mut cont = |skimmer: &str| conts.entry(skimmer.to_string()).or_insert_with(|| cont_of(skimmer)).clone().unwrap_or_default();
+    wanted
+        .iter()
+        .map(|(call, band)| {
+            let heard: Vec<&Skim> = by_call
+                .get(base_call(call).as_str())?
+                .iter()
+                .copied()
+                .filter(|k| band.is_none() || k.band == *band)
+                .collect();
+            let last = heard.iter().map(|k| k.time).max()?;
+            let skimmers: HashSet<&str> = heard.iter().map(|k| k.skimmer.as_str()).collect();
+            let best = heard.iter().filter(|k| k.snr.is_some()).max_by_key(|k| k.snr);
+            let mut seen: Vec<String> = skimmers.iter().map(|s| cont(s)).filter(|c| !c.is_empty()).collect();
+            let near = if my_cont.is_empty() { 0 } else { seen.iter().filter(|c| *c == my_cont).count() };
+            seen.sort();
+            seen.dedup();
+            Some(RbnHeard {
+                skimmers: skimmers.len(),
+                best_snr: best.and_then(|k| k.snr),
+                best_by: best.map(|k| k.skimmer.clone()).unwrap_or_default(),
+                best_cont: best.map(|k| cont(&k.skimmer)).unwrap_or_default(),
+                near,
+                conts: seen,
+                last,
+                wpm: heard.iter().max_by_key(|k| k.time).and_then(|k| k.wpm),
+            })
+        })
+        .collect()
+}
+
 /// A report from a line of the Reverse Beacon Network, if it's one of `me`:
 /// `DX de W3DAN-#:   7028.00  VK2YI  CW  7 dB  19 WPM  CQ  0554Z`. `place_of` finds where a skimmer is.
 fn parse_rbn(line: &str, me: &str, now: DateTime<Utc>, place_of: impl Fn(&str) -> Option<(f64, f64)>) -> Option<Report> {
@@ -153,7 +262,7 @@ fn parse_rbn(line: &str, me: &str, now: DateTime<Utc>, place_of: impl Fn(&str) -
     let skimmer = s.spotter.split('-').next().unwrap_or("").to_string();
     let (lat, lon) = place_of(&skimmer)?;
     let words: Vec<&str> = s.comment.split_whitespace().collect();
-    let snr = words.iter().position(|w| w.eq_ignore_ascii_case("dB")).and_then(|i| i.checked_sub(1)).and_then(|i| words[i].parse().ok());
+    let snr = number_before(&words, "dB");
     Some(Report {
         time: s.time,
         call: skimmer,
@@ -243,11 +352,14 @@ async fn rbn_session(shared: &Shared, me: &str) -> String {
         }
         while let Some(end) = pending.find('\n') {
             let line: String = pending.drain(..=end).collect();
-            // Most lines are other people's: a quick look before reading one properly.
+            // Most lines are other people's: a quick look before reading one as yours. The rest are kept for
+            // saying who's being heard.
             if line.to_ascii_uppercase().contains(me)
                 && let Some(r) = parse_rbn(&line, me, Utc::now(), |c| shared.place_of(c))
             {
                 shared.add(vec![r]);
+            } else if let Some(k) = parse_skim(&line, Utc::now()) {
+                shared.skim(k);
             }
         }
         // A node that never sends a line break shouldn't fill the memory.
@@ -310,7 +422,7 @@ impl Heard {
         for t in self.tasks.guard().drain(..) {
             t.abort();
         }
-        let shared = Arc::new(Shared { app, status: self.status.clone(), reports: self.reports.clone() });
+        let shared = Arc::new(Shared { app, status: self.status.clone(), reports: self.reports.clone(), skims: self.skims.clone() });
         let me = callsign::normalize(login);
         if !callsign::is_plausible(&me) {
             let why = "Enter your callsign to see where you are heard".to_string();
@@ -339,6 +451,17 @@ impl Heard {
 
     pub fn reports(&self) -> Vec<Report> {
         self.reports.guard().iter().cloned().collect()
+    }
+
+    /// Who's heard each of `wanted` (a call, and a band or any) in the last `minutes`.
+    pub fn rbn_heard(
+        &self,
+        wanted: &[(String, Option<String>)],
+        minutes: i64,
+        cont_of: impl Fn(&str) -> Option<String>,
+        my_cont: &str,
+    ) -> Vec<Option<RbnHeard>> {
+        summarize(&self.skims.guard(), wanted, Utc::now() - Days::minutes(minutes), cont_of, my_cont)
     }
 }
 
@@ -382,6 +505,30 @@ mod tests {
         // IN80ck55 is in Madrid: 40.4 N, 3.8 W.
         assert!((r[0].lat - 40.44).abs() < 0.1 && (r[0].lon + 3.79).abs() < 0.1, "{:?}", (r[0].lat, r[0].lon));
         assert_eq!((r[1].lat, r[1].lon, r[1].snr), (55.0, 83.0, None));
+    }
+
+    #[test]
+    fn who_hears_another_station() {
+        let now = DateTime::parse_from_rfc3339("2026-12-01T05:55:00Z").unwrap().to_utc();
+        let lines = [
+            "DX de W3DAN-#:   14025.00  3Y0J        CW    17 dB  22 WPM  CQ      0550Z",
+            "DX de JA1XYZ-#:  14025.10  3Y0J/P      CW    24 dB  23 WPM  CQ      0552Z",
+            "DX de W3DAN-#:   14025.00  3Y0J        CW    19 dB  23 WPM  CQ      0553Z",
+            "DX de W3DAN-#:   7025.00   3Y0J        CW     9 dB  23 WPM  CQ      0554Z",
+            "DX de W3DAN-#:   14030.00  K1ABC       CW    30 dB  30 WPM  CQ      0554Z",
+        ];
+        let skims: VecDeque<Skim> = lines.iter().filter_map(|l| parse_skim(l, now)).collect();
+        assert_eq!(skims.len(), 5);
+        let cont = |s: &str| Some(if s.starts_with('J') { "AS" } else { "NA" }.to_string());
+        let wanted = [("3Y0J".to_string(), Some("20m".to_string())), ("3Y0J".to_string(), None), ("VP8X".to_string(), None)];
+        let got = summarize(&skims, &wanted, now - Days::minutes(10), cont, "NA");
+        let on20 = got[0].as_ref().expect("heard on 20m");
+        assert_eq!((on20.skimmers, on20.best_snr, on20.best_by.as_str(), on20.best_cont.as_str()), (2, Some(24), "JA1XYZ", "AS"));
+        assert_eq!((on20.near, on20.conts.clone(), on20.wpm), (1, vec!["AS".to_string(), "NA".to_string()], Some(23)));
+        assert_eq!(got[1].as_ref().unwrap().skimmers, 2, "40m too, by a skimmer already counted");
+        assert!(got[2].is_none());
+        // Too long ago.
+        assert!(summarize(&skims, &wanted[..1], now, cont, "NA")[0].is_none());
     }
 
     #[test]
