@@ -17,8 +17,13 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **Needed-station alerts**, from the DX cluster and from WSJT-X's decodes: a new country, or (ticked under
   Settings › DX cluster) a country new on its band or mode, or still unconfirmed. None in a non-assisted contest entry.
 
+- **Worked before**, beside the band strip in a general log: a table of every band by phone, CW and data for the call
+  you type (bold) and its country (faint), worked or confirmed, across every log in your database.
+
 ### Changed
 
+- **The entry line's NEW COUNTRY, NEW BAND and NEW MODE, and the marks under the bands**, count every log in your
+  database.
 - **What's needed is judged across every log in your database**, not only the open one: in the DX cluster, band
   spectrum, DXpedition list and ticker.
 

@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS qso (
 );
 CREATE INDEX IF NOT EXISTS qso_log_time ON qso(log_id, deleted, time);
 CREATE INDEX IF NOT EXISTS qso_log_call ON qso(log_id, call);
+CREATE INDEX IF NOT EXISTS qso_call ON qso(call);
 ";
 
 const INSERT: &str = "INSERT INTO qso (time, call, band, mode, freq_khz, sent_rst, sent_nr, sent_locator,
@@ -151,6 +152,8 @@ impl Database {
             Some(store::OPENVKCL_TAG) => return Err(store::IS_OPENVKCL_LOG.into()),
             _ => return Err("That isn't a QSOXchange database".into()),
         }
+        // For finding a call in every log at once; an older QSOXchange ignores it. Not made in a file that's read-only.
+        let _ = db.conn.execute_batch("CREATE INDEX IF NOT EXISTS qso_call ON qso(call)");
         let version: i64 = db.meta("schema")?.and_then(|v| v.parse().ok()).unwrap_or(0);
         if version > DB_SCHEMA {
             return Err("This database was made by a newer version of QSOXchange".into());
@@ -304,6 +307,22 @@ impl Database {
         let rows = stmt
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
             .map_err(err)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)
+    }
+
+    /// Each band and mode `call` has been worked on in the logs other than `except`, and whether it was
+    /// confirmed there by LoTW or card.
+    pub fn call_history(&self, call: &str, except: i64) -> Result<Vec<(String, String, bool)>, String> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                r#"SELECT DISTINCT q.band, q.mode, (UPPER(q.lotw_rcvd) = 'Y' OR UPPER(q.qsl_rcvd) = 'Y')
+                   FROM qso q JOIN log l ON l.id = q.log_id
+                   WHERE q.call = ?1 AND q.log_id <> ?2 AND q.deleted = 0 AND l.deleted = 0
+                     AND q.adif NOT LIKE '%"APP!_QSOX!_QTC"%' ESCAPE '!'"#,
+            )
+            .map_err(err)?;
+        let rows = stmt.query_map(params![call, except], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(err)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)
     }
 

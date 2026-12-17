@@ -490,6 +490,8 @@ export interface CheckResult {
   /** Where the call's country is, in any log. */
   place: Place | null;
   previous: QsoRow[];
+  /** In general logs: where this call was worked in the database's other logs. */
+  elsewhere: { band: string; class: "PH" | "CW" | "DG"; need: Need }[];
 }
 
 /** A contest's list of exchange codes, e.g. the WIA's Shire.db3. */

@@ -603,7 +603,7 @@ pub struct CtyStatus {
 }
 
 /// Whether a country has been worked before, on a band or in a mode class.
-#[derive(Serialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum Need {
     New,
@@ -660,6 +660,8 @@ pub struct CheckResult {
     /// Where the call's country is, in any log, e.g. for its gray line.
     place: Option<Place>,
     previous: Vec<QsoRow>,
+    /// In general logs: the bands and mode classes this call was worked on in the database's other logs.
+    elsewhere: Vec<Slot>,
 }
 
 /// A country's name and middle, as (latitude north, longitude east).
@@ -1090,6 +1092,17 @@ pub fn worked_all(state: State<AppState>) -> CmdResult<Vec<Worked>> {
         None => Vec::new(),
     };
     Ok(worked_from(rows, &state.cty.guard()))
+}
+
+/// Each band and mode class's best, from (band, mode, confirmed) rows.
+fn slots_of(rows: Vec<(String, String, bool)>) -> Vec<Slot> {
+    let mut best: std::collections::BTreeMap<(String, &'static str), Need> = Default::default();
+    for (band, mode, confirmed) in rows {
+        let need = if confirmed { Need::Confirmed } else { Need::Worked };
+        let slot = best.entry((band, modes::class(&mode))).or_insert(need);
+        *slot = (*slot).max(need);
+    }
+    best.into_iter().map(|((band, class), need)| Slot { band, class, need }).collect()
 }
 
 fn worked_from(rows: Vec<(Option<u32>, String, String, String, bool)>, cty: &Cty) -> Vec<Worked> {
@@ -1734,11 +1747,18 @@ pub fn check_qso_inner(state: &AppState, input: QsoInput) -> CmdResult<CheckResu
             dx,
             place,
             previous,
+            elsewhere: Vec::new(),
         })
     })?;
     // Not in this log: the name from any other log in the database, so regulars are named offline (out of reach
     // of QRZ.com in a park). Looked up after the log is let go, and only for a full-looking call.
     let call = callsign::normalize(&input.call);
+    let open_log = state.log.guard().as_ref().map(|l| l.log_id);
+    if let (Some(open_log), true) = (open_log, call.len() >= 3 && checked.dx.is_some()) {
+        if let Some(db) = state.database.guard().as_ref() {
+            checked.elsewhere = slots_of(db.call_history(&call, open_log).unwrap_or_default());
+        }
+    }
     if checked.known_name.is_none() && call.len() >= 3 && checked.dx.is_some() {
         if let Some(db) = state.database.guard().as_ref() {
             checked.known_name = db.known_name(&call).ok().flatten();
@@ -3769,6 +3789,9 @@ mod tests {
         q.band = "15m".into();
         q.details.adif.insert("APP_QSOX_QTC".into(), "S".into());
         store.insert_all(std::slice::from_mut(&mut q)).unwrap();
+        // The call in the other log, not the open one.
+        let elsewhere = slots_of(db.call_history("JA1AA", log.log_id).unwrap());
+        assert_eq!(elsewhere.iter().map(|s| (s.band.as_str(), s.class, s.need)).collect::<Vec<_>>(), [("40m", "CW", Need::Confirmed)]);
         let worked = worked_from(db.worked().unwrap(), &Cty::parse(CTY));
         assert_eq!(
             worked,

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { needOf, workedIndex } from "../src/lib/needed.ts";
+import { countrySlots, needOf, workedIndex } from "../src/lib/needed.ts";
 
 test("needed: new country, band, mode, then unconfirmed", () => {
   const ix = workedIndex([[339, "20m", "PH", false], [291, "20m", "CW", true]], []);
@@ -12,4 +12,5 @@ test("needed: new country, band, mode, then unconfirmed", () => {
   assert.equal(needOf(ix, 339, "40m", "CW", ["country"]), null);
   assert.equal(needOf(ix, 339, "20m", "CW", ["country", "confirm"]), "confirm");
   assert.equal(needOf(ix, null, "20m", "CW"), null);
+  assert.deepEqual([...countrySlots(ix, 339)], [["20m|PH", "worked"]]);
 });

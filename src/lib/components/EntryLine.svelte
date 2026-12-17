@@ -36,6 +36,8 @@
   import { PARK_REF, parkRefs } from "$lib/exchange";
   import TwinHint from "./TwinHint.svelte";
   import Countdown from "./Countdown.svelte";
+  import { needIndex } from "$lib/needed.svelte";
+  import { countrySlots } from "$lib/needed";
 
   let {
     contest,
@@ -381,9 +383,71 @@
       const k = `${q.band}|${modeClass(q.mode)}`;
       if (m.get(k) !== "confirmed") m.set(k, isConfirmed(q) ? "confirmed" : "worked");
     }
+    // The same call in the database's other logs.
+    for (const s of check?.elsewhere ?? []) {
+      const k = `${s.band}|${s.class}`;
+      if (m.get(k) !== "confirmed") m.set(k, s.need);
+    }
     return m;
   });
-  let countryNeed = $derived(new Map(callKey ? (check?.dx?.slots ?? []).map((s) => [`${s.band}|${s.class}`, s.need]) : []));
+  /** Its country on each band and mode class, in this log (from the check) and every other. */
+  let countryNeed = $derived.by(() => {
+    const m = new Map<string, Need>();
+    const dx = callKey ? check?.dx : null;
+    if (!dx) return m;
+    for (const s of dx.slots) m.set(`${s.band}|${s.class}`, s.need);
+    for (const [k, n] of countrySlots(needIndex(qsos), dx.country.dxcc)) if (m.get(k) !== "confirmed") m.set(k, n);
+    return m;
+  });
+  const RANK: Record<Need, number> = { new: 0, worked: 1, confirmed: 2 };
+  const best = (needs: Need[]): Need => needs.reduce<Need>((a, n) => (RANK[n] > RANK[a] ? n : a), "new");
+  /** The country overall, on this band and in this mode class, across every log. */
+  let dxNeed = $derived.by(() => {
+    const all = [...countryNeed];
+    const cls = modeClass(mode);
+    return {
+      any: best(all.map(([, n]) => n)),
+      band: best(all.filter(([k]) => k.startsWith(`${band}|`)).map(([, n]) => n)),
+      mode: best(all.filter(([k]) => k.endsWith(`|${cls}`)).map(([, n]) => n)),
+    };
+  });
+
+  // ── The worked-before matrix: every band, phone, CW and data, for the call and its country ──────
+  const MATRIX_KEY = "qsox.matrix";
+  let showMatrix = $state((() => {
+    try {
+      return localStorage.getItem(MATRIX_KEY) === "1";
+    } catch {
+      return false;
+    }
+  })());
+  $effect(() => {
+    try {
+      localStorage.setItem(MATRIX_KEY, showMatrix ? "1" : "0");
+    } catch {
+      // Not kept: lasts until the app closes.
+    }
+  });
+  /** The strip's bands, and any other the call or its country has been worked on, in the log's order. */
+  let matrixBands = $derived.by(() => {
+    const used = new Set([...stationNeed.keys(), ...countryNeed.keys()].map((k) => k.split("|")[0]));
+    return contest.bands.filter((b) => stripBands.includes(b) || used.has(b));
+  });
+  /** A cell: what it shows, and what it says when pointed at. */
+  function matrixCell(b: string, c: string): { mark: Mark; text: string; title: string } {
+    const mark = markOf(b, c);
+    const st = stationNeed.get(`${b}|${c}`);
+    const ct = countryNeed.get(`${b}|${c}`);
+    const country = check?.dx?.country.country ?? "Its country";
+    const title = [
+      wholeCall ? (st ? `${callKey} ${st}` : `${callKey} not worked`) : "",
+      ct ? `${country} ${ct}` : `${country} not worked: a new slot`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    const text = mark === "c" ? "✓" : mark === "w" ? "W" : mark === "cc" ? "✓" : mark === "cw" ? "w" : "·";
+    return { mark, text, title };
+  }
   /** A band and mode class's mark: the station worked or confirmed (bold), else its country (faint). */
   function markOf(b: string, c: string): Mark {
     const st = stationNeed.get(`${b}|${c}`);
@@ -714,7 +778,7 @@
   }
 
   /** E.g. "Confirmed · 20m worked, not confirmed". */
-  function needText(dx: NonNullable<CheckResult["dx"]>): string {
+  function needText(dx: { any: Need; band: Need; mode: Need }): string {
     const word = (n: Need) => (n === "confirmed" ? "confirmed" : "worked, not confirmed");
     const parts = [`Country ${word(dx.any)}`];
     if (dx.band !== "new" && dx.band !== dx.any) parts.push(`${band} ${word(dx.band)}`);
@@ -784,11 +848,44 @@
       {/if}
     </span>
     {#if general}
-      <span class="bandkey" title="Under each band, Phone · CW · Data. Bold: this call worked (amber) or confirmed (green) there. Faint: its country worked or confirmed there. The mode you're on is taller.">
+      <span class="bandkey" title="Under each band, Phone · CW · Data, across every log in your database. Bold: this call worked (amber) or confirmed (green) there. Faint: its country worked or confirmed there. The mode you're on is taller.">
         <i class="m-w"></i>call <i class="m-c"></i>cfm <i class="m-cw"></i>country
       </span>
+      <button
+        class="matrixbtn"
+        class:on={showMatrix}
+        aria-pressed={showMatrix}
+        tabindex="-1"
+        onclick={() => (showMatrix = !showMatrix)}
+        title="Worked before: a table of every band by phone, CW and data for the call you type and its country"
+      >Worked before</button>
     {/if}
   </div>
+  {#if general && showMatrix && callKey && check?.dx}
+    <table class="matrix" aria-label="Worked before, by band and mode">
+      <thead>
+        <tr>
+          <th>{wholeCall ? callKey : check.dx.country.country}</th>
+          {#each matrixBands as b (b)}
+            <th class:here={b === band}>
+              <button tabindex="-1" onclick={() => (ongoband ? ongoband(b) : chooseBand(b))} title={bandTitle(b)}>{b.replace(/m$/, "")}</button>
+            </th>
+          {/each}
+        </tr>
+      </thead>
+      <tbody>
+        {#each CLASSES as [c, name] (c)}
+          <tr class:here={c === modeClass(mode)}>
+            <th>{name}</th>
+            {#each matrixBands as b (b)}
+              {@const cell = matrixCell(b, c)}
+              <td class="m-{cell.mark || 'none'}" class:here={b === band} title={cell.title}>{cell.text}</td>
+            {/each}
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
   <div class="workmain">
   <div class="fields">
     <label class="call" class:pileup={pota}>
@@ -963,12 +1060,12 @@
         {@const c = dx.country}
         <span class="country">{c.country}</span>
         <span class="muted">{[c.cont, c.cqz ? `CQ ${c.cqz}` : "", c.ituz ? `ITU ${c.ituz}` : ""].filter(Boolean).join(" · ")}</span>
-        {#if dx.any === "new"}
+        {#if dxNeed.any === "new"}
           <span class="mult strong">NEW COUNTRY</span>
         {:else}
-          {#if dx.band === "new"}<span class="mult strong">NEW BAND</span>{/if}
-          {#if dx.mode === "new"}<span class="mult strong">NEW MODE</span>{/if}
-          <span class={needClass(dx.any)}>{needText(dx)}</span>
+          {#if dxNeed.band === "new"}<span class="mult strong">NEW BAND</span>{/if}
+          {#if dxNeed.mode === "new"}<span class="mult strong">NEW MODE</span>{/if}
+          <span class={needClass(dxNeed.any)}>{needText(dxNeed)}</span>
         {/if}
       {:else if plausible}
         <span class="muted">Country not known: download the country file in Settings.</span>
@@ -1202,6 +1299,65 @@
     font-size: 0.7rem;
     color: var(--muted);
     white-space: nowrap;
+  }
+  .matrixbtn {
+    margin-left: 8px;
+    font-size: 0.7rem;
+    padding: 1px 6px;
+  }
+  .matrixbtn.on {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  /* The worked-before table: bold for the call, faint for its country, the band and mode you're on outlined. */
+  .matrix {
+    border-collapse: collapse;
+    font-size: 0.75rem;
+    margin: 2px 0 4px;
+    text-align: center;
+  }
+  .matrix th,
+  .matrix td {
+    padding: 1px 5px;
+    min-width: 1.8em;
+  }
+  .matrix thead th button {
+    all: unset;
+    cursor: pointer;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .matrix thead th.here button {
+    color: var(--accent);
+  }
+  .matrix tbody th {
+    text-align: left;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .matrix tbody tr.here th {
+    color: var(--fg);
+  }
+  .matrix td {
+    color: color-mix(in srgb, var(--muted) 55%, transparent);
+    border-radius: 2px;
+  }
+  .matrix tr.here td.here {
+    outline: 1px solid var(--accent);
+  }
+  .matrix td.m-w {
+    color: var(--accent);
+    font-weight: 800;
+  }
+  .matrix td.m-c {
+    color: var(--ok);
+    font-weight: 800;
+  }
+  .matrix td.m-cw {
+    color: color-mix(in srgb, var(--accent) 60%, transparent);
+  }
+  .matrix td.m-cc {
+    color: color-mix(in srgb, var(--ok) 60%, transparent);
   }
   .bandkey i {
     margin: 0 2px 0 8px;
