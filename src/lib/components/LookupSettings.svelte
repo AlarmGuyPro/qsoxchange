@@ -983,6 +983,17 @@
       {#if newClusterProblem}<p class="status bad">{newClusterProblem}</p>{/if}
       <p class="hint">Any DX Spider, AR-Cluster or CC Cluster node that takes telnet logins. Its address and port are on its web page or in cluster lists such as ng3k.com.</p>
     {/if}
+    <p class="hint">Alert me to a station that's needed, when it's spotted here or decoded in WSJT-X (judged across every log in your database):</p>
+    {#each [["country", "A new country"], ["band", "A country new on that band"], ["mode", "A country new in that mode (phone, CW or data)"], ["confirm", "Worked on that band but not confirmed there by LoTW or card"]] as [level, label] (level)}
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={cluster.alert_needed.includes(level)}
+          onchange={(e) => (cluster.alert_needed = e.currentTarget.checked ? [...cluster.alert_needed, level] : cluster.alert_needed.filter((l) => l !== level))}
+        />
+        {label}
+      </label>
+    {/each}
     <label class="check">
       <input type="checkbox" bind:checked={cluster.alert_spotted} />
       Alert me when my own callsign is spotted: flashing in the DX cluster list, and in the Minimal view a SPOTTED alert in the corner (and a notification when QSOXchange isn't in front)

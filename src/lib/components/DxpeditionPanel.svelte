@@ -1,6 +1,6 @@
 <script lang="ts">
   import PopOutButton from "./PopOutButton.svelte";
-  import { logIndex } from "$lib/logindex";
+  import { needIndex } from "$lib/needed.svelte";
   import { onMount } from "svelte";
   import { api, errorText, hhmm, type DxpedRow, type QsoRow, type Spot } from "$lib/api";
 
@@ -47,7 +47,7 @@
   let active = $derived(list.filter((d) => d.start <= today()));
   let soon = $derived(list.filter((d) => d.start > today()));
 
-  let worked = $derived(logIndex(qsos).dxcc);
+  let worked = $derived(needIndex(qsos).dxcc);
 
   /** The latest spot of each DXpedition in the last hour. */
   let lastSpot = $derived.by(() => {
@@ -105,7 +105,7 @@
         {:else}
           <span class="when">{on ? `to ${day(d.end)}` : day(d.start)}</span>
         {/if}
-        {#if need}<span class="tag" title="ATNO, an all-time new one: a country not yet in the log">ATNO</span>{:else}<span></span>{/if}
+        {#if need}<span class="tag" title="ATNO, an all-time new one: a country not yet in any of your logs">ATNO</span>{:else}<span></span>{/if}
       </button>
     </li>
   {/snippet}

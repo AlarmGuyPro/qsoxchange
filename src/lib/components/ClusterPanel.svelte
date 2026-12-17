@@ -4,7 +4,7 @@
   import { postSpot } from "$lib/chatpost";
   import { isMyCall } from "$lib/contestinfo";
   import { api, errorText, hhmm, type ClusterStatus, type QsoRow, type Spot } from "$lib/api";
-  import { logIndex } from "$lib/logindex";
+  import { needIndex } from "$lib/needed.svelte";
   import { spotMode } from "$lib/bandplan";
 
   let {
@@ -126,8 +126,8 @@
     return () => clearInterval(timer);
   });
 
-  let worked = $derived(logIndex(qsos).dxcc);
-  let workedBand = $derived(logIndex(qsos).dxccBand);
+  let worked = $derived(needIndex(qsos).dxcc);
+  let workedBand = $derived(needIndex(qsos).dxccBand);
 
   let search = $state("");
   let query = $derived(search.trim().toUpperCase());

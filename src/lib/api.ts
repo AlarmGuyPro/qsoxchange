@@ -984,6 +984,19 @@ export interface WsjtxStatus {
   last_heard: number | null;
 }
 
+/** A station WSJT-X decoded. */
+export interface WsjtxDecode {
+  call: string;
+  band: string;
+  mode: string;
+  grid: string;
+  snr: number;
+  dxcc: number | null;
+  country: string | null;
+}
+
+export const WSJTX_DECODE_EVENT = "wsjtx-decode";
+
 /** A contact WSJT-X logged. */
 export interface WsjtxQso {
   time: string;
@@ -1068,6 +1081,8 @@ export interface ClusterConfig {
   callsign: string;
   /** Mark, in the cluster list, when your own callsign is spotted. */
   alert_spotted: boolean;
+  /** What to alert to when a station is spotted or decoded: "country", "band", "mode", "confirm". */
+  alert_needed: string[];
   /** Bands whose spots aren't shown, e.g. "2m". */
   hide_bands: string[];
   /** Mode classes whose spots aren't shown: "CW", "PH" (phone) or "DG" (digital). */
@@ -1314,6 +1329,7 @@ export const api = {
     invoke<{ message: string; view: LogView }>("eqsl_upload", { config, ids: ids ?? null }).then((r) => ({ ...r, view: fillView(r.view) })),
   /** Back up the open database now; returns the backup's path. */
   backupNow: () => invoke<string>("backup_now"),
+  workedAll: () => invoke<[number, string, string, boolean][]>("worked_all"),
   adifBackupStatus: () => invoke<AdifFolderStatus[]>("adif_backup_status"),
   /** The open database's backups, with `config` (being edited) where given; null with no database open. */
   backupStatus: (config?: BackupConfig) => invoke<BackupStatus | null>("backup_status", { config: config ?? null }),

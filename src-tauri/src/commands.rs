@@ -1079,6 +1079,30 @@ pub fn backup_status(
     Some(crate::backup::status(&cfg, &path))
 }
 
+/// A country worked on a band in a mode class (PH, CW or DG), and whether it's confirmed.
+pub type Worked = (u32, String, &'static str, bool);
+
+/// What's been worked in every log of the open database, for telling which stations are needed.
+#[tauri::command(async)]
+pub fn worked_all(state: State<AppState>) -> CmdResult<Vec<Worked>> {
+    let rows = match state.database.guard().as_ref() {
+        Some(db) => db.worked()?,
+        None => Vec::new(),
+    };
+    Ok(worked_from(rows, &state.cty.guard()))
+}
+
+fn worked_from(rows: Vec<(Option<u32>, String, String, String, bool)>, cty: &Cty) -> Vec<Worked> {
+    let set: std::collections::BTreeSet<Worked> = rows
+        .into_iter()
+        .filter_map(|(dxcc, call, band, mode, confirmed)| {
+            let dxcc = dxcc.or_else(|| cty.lookup(&call).map(|c| c.dxcc))?;
+            Some((dxcc, band, crate::modes::class(&mode), confirmed))
+        })
+        .collect();
+    set.into_iter().collect()
+}
+
 /// How each ADIF backup folder is doing.
 #[tauri::command]
 pub fn adif_backup_status(state: State<AppState>) -> Vec<crate::mirror::FolderStatus> {
@@ -3728,6 +3752,28 @@ mod tests {
             .collect();
         store.insert_all(&mut qsos).unwrap();
         OpenLog::new(path, id, "Test".into(), store, setup, def, qsos)
+    }
+
+    #[test]
+    fn worked_in_every_log() {
+        let log = general_log(&["W1AW", "JA1AA"]);
+        let db = Database::open(&log.path).unwrap();
+        let other = db.create_log("Other", &log.setup).unwrap();
+        let (mut store, _, _) = db.open_log(other).unwrap();
+        let mut q = log.qsos[1].clone();
+        q.band = "40m".into();
+        q.mode = "CW".into();
+        q.details.lotw_rcvd = "Y".into();
+        store.insert_all(std::slice::from_mut(&mut q)).unwrap();
+        // A QTC isn't a contact.
+        q.band = "15m".into();
+        q.details.adif.insert("APP_QSOX_QTC".into(), "S".into());
+        store.insert_all(std::slice::from_mut(&mut q)).unwrap();
+        let worked = worked_from(db.worked().unwrap(), &Cty::parse(CTY));
+        assert_eq!(
+            worked,
+            vec![(291, "20m".into(), "PH", false), (339, "20m".into(), "PH", false), (339, "40m".into(), "CW", true)]
+        );
     }
 
     #[test]

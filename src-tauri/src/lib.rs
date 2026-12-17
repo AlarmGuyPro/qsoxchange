@@ -237,6 +237,7 @@ pub fn run() {
             commands::backup_now,
             commands::backup_status,
             commands::adif_backup_status,
+            commands::worked_all,
             commands::chat_key,
             commands::chat_key_set,
             commands::lotw_tqsl,

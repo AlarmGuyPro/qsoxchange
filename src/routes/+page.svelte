@@ -38,6 +38,8 @@
     HEARD_REPORTS_EVENT,
     HEARD_STATUS_EVENT,
     WSJTX_QSO_EVENT,
+    WSJTX_DECODE_EVENT,
+    type WsjtxDecode,
     ADIF_BACKUP_ERROR_EVENT,
     WSJTX_STATUS_EVENT,
     type WsjtxQso,
@@ -84,6 +86,9 @@
   import type { DeviceTab, SettingsSection } from "$lib/components/LookupSettings.svelte";
   import NewOneBanner, { MILESTONES, type Celebration } from "$lib/components/NewOneBanner.svelte";
   import { logIndex } from "$lib/logindex";
+  import { loadWorked, needIndex } from "$lib/needed.svelte";
+  import { needOf, type Need } from "$lib/needed";
+  import { spotMode } from "$lib/bandplan";
   import RigDialog from "$lib/components/RigDialog.svelte";
   import RotatorDialog from "$lib/components/RotatorDialog.svelte";
   import AntennaDialog from "$lib/components/AntennaDialog.svelte";
@@ -347,6 +352,61 @@
     }
   }
 
+  // ── Needed stations: an alert when one is spotted or decoded ────────────────
+  type Wanted = { call: string; band: string; need: Need; detail: string; spot: Spot | null };
+  let neededAlert = $state<Wanted | null>(null);
+  let neededTimer: ReturnType<typeof setTimeout> | undefined;
+  /** When each call and band was last alerted, so a busy one isn't repeated. */
+  const neededAt = new Map<string, number>();
+  const NEEDED_REALERT_MS = 30 * 60_000;
+  /** Spots older than this (the node's backlog on connecting) aren't alerted to. */
+  const NEEDED_FRESH_MS = 10 * 60_000;
+
+  // The other logs, for what's been worked: read again when another log is opened.
+  let workedFor = $derived(view ? `${view.path}|${view.name}` : "");
+  $effect(() => {
+    if (workedFor) loadWorked();
+  });
+
+  function needWords(n: Need, band: string, mode: string | null): string {
+    if (n === "country") return "New country";
+    if (n === "band") return `New on ${band}`;
+    if (n === "mode") return `New on ${mode && modeClass(mode) === "PH" ? "phone" : mode && modeClass(mode) === "CW" ? "CW" : "data"}`;
+    return `Unconfirmed on ${band}`;
+  }
+
+  function alertNeeded(call: string, band: string, mode: string | null, dxcc: number | null | undefined, detail: string, spot: Spot | null) {
+    const levels = settings?.cluster.alert_needed ?? ["country"];
+    // In a non-assisted entry an alert would be assistance.
+    if (!view || !levels.length || assistedNote(view) || isMyCall(call, myCall())) return;
+    const need = needOf(needIndex(view.qsos), dxcc, band, mode, levels);
+    if (!need) return;
+    const k = `${call}|${band}`;
+    if (Date.now() - (neededAt.get(k) ?? 0) < NEEDED_REALERT_MS) return;
+    neededAt.set(k, Date.now());
+    const words = needWords(need, band, mode);
+    neededAlert = { call, band, need, detail: `${words} · ${detail}`, spot };
+    clearTimeout(neededTimer);
+    neededTimer = setTimeout(() => (neededAlert = null), SPOTTED_MS);
+    if (!document.hasFocus()) notifyNeeded(`${words}: ${call} on ${band}`, detail);
+  }
+
+  async function notifyNeeded(title: string, body: string) {
+    getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {});
+    try {
+      if ((await isPermissionGranted()) || (await requestPermission()) === "granted") sendNotification({ title, body });
+    } catch {
+      // No notifications here: the alert in the window still shows.
+    }
+  }
+
+  function alertNeededSpot(s: Spot) {
+    if (!s.band || Date.now() - new Date(s.time).getTime() > NEEDED_FRESH_MS) return;
+    if (settings && !spotAllowed(s, settings.cluster, myCall())) return;
+    const detail = `${s.country ?? ""} · ${s.freq_khz.toFixed(1)} at ${hhmmUtc(s.time)}`;
+    alertNeeded(s.call, s.band, spotMode(s.band, s.freq_khz, s.comment), s.dxcc, detail, s);
+  }
+
   // The window: small in Minimal, back as it was in the others.
   let windowMode = viewMode.mode;
   $effect(() => {
@@ -423,7 +483,7 @@
     if (settings && !spotAllowed(s, settings.cluster, myCall())) return;
     let need: DxTick["need"] = null;
     if (view?.contest.general && s.dxcc != null) {
-      const ix = logIndex(view.qsos);
+      const ix = needIndex(view.qsos);
       if (!ix.dxcc.has(s.dxcc)) need = "country";
       else if (s.band && !ix.dxccBand.has(`${s.dxcc}|${s.band}`)) need = "band";
     }
@@ -659,6 +719,7 @@
     const unlistenSpots = listen<Spot>(CLUSTER_SPOT_EVENT, (e) => {
       noteOwnSpot(e.payload);
       alertDxpedition(e.payload);
+      alertNeededSpot(e.payload);
       const cutoff = Date.now() - KEEP_SPOTS_MS;
       const kept = spots.length && new Date(spots[0].time).getTime() < cutoff
         ? spots.filter((s) => new Date(s.time).getTime() >= cutoff)
@@ -697,6 +758,10 @@
     });
     const unlistenOnline = listen<string[]>(SHARED_ONLINE_EVENT, (e) => (sharedOperators = e.payload));
     const unlistenAdifBackup = listen<string>(ADIF_BACKUP_ERROR_EVENT, (e) => say(e.payload, true));
+    const unlistenDecode = listen<WsjtxDecode>(WSJTX_DECODE_EVENT, (e) => {
+      const d = e.payload;
+      alertNeeded(d.call, d.band, d.mode, d.dxcc, `${d.country ?? ""} · ${d.mode} ${d.snr > 0 ? "+" : ""}${d.snr} dB${d.grid ? ` · ${d.grid}` : ""}`, null);
+    });
     const unlistenWsjtx = listen<WsjtxQso>(WSJTX_QSO_EVENT, (e) => logWsjtx(e.payload));
     api.wsjtxStatus().then((s) => (wsjtx = s)).catch(() => {});
     const unlistenWsjtxStatus = listen<WsjtxStatus>(WSJTX_STATUS_EVENT, (e) => (wsjtx = e.payload));
@@ -804,6 +869,7 @@
       unlistenShared.then((f) => f());
       unlistenOnline.then((f) => f());
       unlistenWsjtx.then((f) => f());
+      unlistenDecode.then((f) => f());
       unlistenAdifBackup.then((f) => f());
       clearInterval(ticker);
       remoteHandlers.changed = remoteHandlers.reload = remoteHandlers.closed = remoteHandlers.lost = undefined;
@@ -2411,6 +2477,24 @@
       {#if s.comment}<span class="muted">{s.comment}</span>{/if}
     </button>
     <button class="sclose" onclick={() => (spottedAlert = null)} aria-label="Dismiss">✕</button>
+  </div>
+{/if}
+{#if neededAlert && !spottedAlert}
+  {@const n = neededAlert}
+  <div class="spotted-alert" role="alert">
+    <button
+      class="sbody"
+      onclick={() => {
+        if (n.spot) entry?.workSpot(n.spot);
+        neededAlert = null;
+      }}
+      title={n.spot ? "Go to that frequency" : "Decoded in WSJT-X: click to close"}
+    >
+      <span class="you">NEEDED</span>
+      <span><b class="mono">{n.call}</b> on <b class="mono">{n.band}</b></span>
+      <span class="muted">{n.detail}</span>
+    </button>
+    <button class="sclose" onclick={() => (neededAlert = null)} aria-label="Dismiss">✕</button>
   </div>
 {/if}
 {#if menuOpen}

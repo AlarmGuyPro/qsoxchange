@@ -45,6 +45,9 @@ pub struct ClusterConfig {
     pub callsign: String,
     /// Mark, in the cluster list, when the station's own callsign is spotted.
     pub alert_spotted: bool,
+    /// What to alert to when a station is spotted or decoded in WSJT-X: "country" (a new one), "band"
+    /// (a country new on its band), "mode" (new in its mode class), "confirm" (worked, not confirmed).
+    pub alert_needed: Vec<String>,
     /// Bands whose spots aren't shown, e.g. "2m": spots from far away that can't be worked.
     pub hide_bands: Vec<String>,
     /// Mode classes whose spots aren't shown: "CW", "PH" (phone) or "DG" (digital).
@@ -60,6 +63,7 @@ pub struct ClusterConfig {
 impl Default for ClusterConfig {
     fn default() -> Self {
         ClusterConfig {
+            alert_needed: vec!["country".into()],
             enabled: true,
             host: "hrd.wa9pie.net".into(),
             port: 8000,

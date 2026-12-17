@@ -14,6 +14,13 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **ADIF backups as you log**, under Settings › Backups: each log is kept as an `.adi` file in as many folders as you
   like (second drive, USB stick, network share, synced folder), rewritten within a few seconds of a change. A folder
   that can't be written is said so and tried again, without holding up logging or the other folders.
+- **Needed-station alerts**, from the DX cluster and from WSJT-X's decodes: a new country, or (ticked under
+  Settings › DX cluster) a country new on its band or mode, or still unconfirmed. None in a non-assisted contest entry.
+
+### Changed
+
+- **What's needed is judged across every log in your database**, not only the open one: in the DX cluster, band
+  spectrum, DXpedition list and ticker.
 
 ## [26.12.34] - 2026-12-15
 

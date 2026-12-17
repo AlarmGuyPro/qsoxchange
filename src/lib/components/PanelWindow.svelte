@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { loadWorked } from "$lib/needed.svelte";
   import { emit, listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import ScorePanel, { PANEL_TITLES, type PanelId } from "./ScorePanel.svelte";
@@ -44,6 +45,7 @@
 
   async function reload() {
     view = await api.getLog();
+    loadWorked();
   }
 
   onMount(() => {

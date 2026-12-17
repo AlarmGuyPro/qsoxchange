@@ -11,13 +11,15 @@ use serde::{Deserialize, Serialize};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use tauri::async_runtime::JoinHandle;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 pub const QSO_EVENT: &str = "wsjtx-qso";
 pub const STATUS_EVENT: &str = "wsjtx-status";
 
 const MAGIC: u32 = 0xADBC_CBDA;
 const HEARTBEAT: u32 = 0;
+const STATUS: u32 = 1;
+const DECODE: u32 = 2;
 const CLOSE: u32 = 6;
 const LOGGED_ADIF: u32 = 12;
 
@@ -85,6 +87,47 @@ pub struct WsjtxQso {
     pub program: String,
 }
 
+/// A station WSJT-X decoded.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WsjtxDecode {
+    pub call: String,
+    pub band: String,
+    /// E.g. "FT8".
+    pub mode: String,
+    /// Its grid square, if the message gave one.
+    pub grid: String,
+    pub snr: i32,
+    pub dxcc: Option<u32>,
+    pub country: Option<String>,
+}
+
+pub const DECODE_EVENT: &str = "wsjtx-decode";
+
+/// Who sent a decoded message, and their grid if it has one: "CQ DX VK2YI QF56", "K1ABC VK2YI -10".
+fn sender(message: &str) -> Option<(String, String)> {
+    let words: Vec<&str> = message.split_whitespace().collect();
+    let call_at = |i: usize| {
+        let word = words.get(i)?.trim_start_matches('<').trim_end_matches('>');
+        let call = callsign::normalize(word);
+        callsign::is_plausible(&call).then_some(call)
+    };
+    let at = match *words.first()? {
+        // "CQ DX ...", "CQ POTA ...": the call is after the word, if there is one.
+        "CQ" | "QRZ" | "DE" if call_at(1).is_none() => 2,
+        _ => 1,
+    };
+    let call = call_at(at)?;
+    let grid = words.get(at + 1).filter(|g| is_grid(g)).map(|g| g.to_string()).unwrap_or_default();
+    Some((call, grid))
+}
+
+fn is_grid(g: &str) -> bool {
+    let b = g.as_bytes();
+    // RR73 is the sign-off, not a square.
+    g != "RR73" && b.len() == 4 && (b'A'..=b'R').contains(&b[0]) && (b'A'..=b'R').contains(&b[1])
+        && b[2].is_ascii_digit() && b[3].is_ascii_digit()
+}
+
 /// Reads the fields of one datagram in turn.
 struct Reader<'a> {
     bytes: &'a [u8],
@@ -104,6 +147,14 @@ impl Reader<'_> {
         self.take(4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
     }
 
+    fn u64(&mut self) -> Option<u64> {
+        Some((u64::from(self.u32()?) << 32) | u64::from(self.u32()?))
+    }
+
+    fn flag(&mut self) -> Option<bool> {
+        self.take(1).map(|b| b[0] != 0)
+    }
+
     /// A `QByteArray` of UTF-8: its length, or 0xFFFFFFFF for none, then the bytes.
     fn utf8(&mut self) -> Option<String> {
         match self.u32()? {
@@ -121,6 +172,10 @@ enum Message {
     Closed(String),
     /// A contact was logged: the program, and the contact as an ADIF record.
     Logged(String, String),
+    /// Where a program is: its dial frequency in Hz and its mode.
+    Status(String, u64, String),
+    /// A message a program has just decoded, and its signal report.
+    Decoded(String, String, i32),
     Other,
 }
 
@@ -136,6 +191,20 @@ fn decode(datagram: &[u8]) -> Option<Message> {
         HEARTBEAT => Message::Heartbeat(id),
         CLOSE => Message::Closed(id),
         LOGGED_ADIF => Message::Logged(id, r.utf8()?),
+        STATUS => Message::Status(id, r.u64()?, r.utf8()?),
+        DECODE => {
+            let new = r.flag()?;
+            let _time = r.u32()?;
+            let snr = r.u32()? as i32;
+            let (_dt, _df, _symbol) = (r.u64()?, r.u32()?, r.utf8()?);
+            let message = r.utf8()?;
+            let _low_confidence = r.flag();
+            // Replayed decodes and ones from a recording aren't on the air now.
+            match new && r.flag() != Some(true) {
+                true => Message::Decoded(id, message, snr),
+                false => Message::Other,
+            }
+        }
         _ => Message::Other,
     })
 }
@@ -320,6 +389,8 @@ async fn listen_wsjtx(app: AppHandle, shared: Shared, socket: std::net::UdpSocke
     };
     let mut buf = vec![0u8; 65_536];
     let mut backoff = Backoff::default();
+    // The band and mode each program says it's on.
+    let mut on: std::collections::HashMap<String, (String, String)> = Default::default();
     loop {
         let n = match socket.recv_from(&mut buf).await {
             Ok((n, _)) => {
@@ -335,6 +406,31 @@ async fn listen_wsjtx(app: AppHandle, shared: Shared, socket: std::net::UdpSocke
             Some(Message::Heartbeat(id)) => hear(&app, &shared, Some(id)),
             Some(Message::Closed(_)) => hear(&app, &shared, None),
             Some(Message::Logged(id, adif)) => logged(&app, &shared, &adif, &id),
+            Some(Message::Status(id, hz, mode)) => match bands::from_khz(hz as f64 / 1000.0) {
+                Some(band) => {
+                    on.insert(id, (band.name.to_string(), mode));
+                }
+                None => {
+                    on.remove(&id);
+                }
+            },
+            Some(Message::Decoded(id, message, snr)) => {
+                if let (Some((band, mode)), Some((call, grid))) = (on.get(&id), sender(&message)) {
+                    let country = app.state::<crate::commands::AppState>().cty.guard().lookup(&call);
+                    let _ = app.emit(
+                        DECODE_EVENT,
+                        WsjtxDecode {
+                            call,
+                            band: band.clone(),
+                            mode: mode.clone(),
+                            grid,
+                            snr,
+                            dxcc: country.as_ref().map(|c| c.dxcc),
+                            country: country.map(|c| c.country),
+                        },
+                    );
+                }
+            }
             Some(Message::Other) | None => {}
         }
     }
@@ -507,6 +603,35 @@ mod tests {
         // Not WSJT-X's, or cut short.
         assert_eq!(decode(b"hello there"), None);
         assert_eq!(decode(&datagram(LOGGED_ADIF, "WSJT-X", &[])[..20]), None);
+    }
+
+    #[test]
+    fn reads_status_and_decodes() {
+        let mut status = datagram(STATUS, "WSJT-X", &[]);
+        status.extend_from_slice(&14_074_000u64.to_be_bytes());
+        utf8(&mut status, "FT8");
+        assert_eq!(decode(&status), Some(Message::Status("WSJT-X".into(), 14_074_000, "FT8".into())));
+        let mut heard = datagram(DECODE, "WSJT-X", &[]);
+        heard.push(1);
+        heard.extend_from_slice(&0u32.to_be_bytes());
+        heard.extend_from_slice(&(-12i32).to_be_bytes());
+        heard.extend_from_slice(&0.2f64.to_be_bytes());
+        heard.extend_from_slice(&1500u32.to_be_bytes());
+        utf8(&mut heard, "~");
+        utf8(&mut heard, "CQ DX JA1ABC PM95");
+        heard.extend_from_slice(&[0, 0]);
+        assert_eq!(decode(&heard), Some(Message::Decoded("WSJT-X".into(), "CQ DX JA1ABC PM95".into(), -12)));
+    }
+
+    #[test]
+    fn tells_who_sent_a_message() {
+        let from = |m| sender(m).map(|(c, g)| format!("{c} {g}").trim().to_string());
+        assert_eq!(from("CQ VK2YI QF56").as_deref(), Some("VK2YI QF56"));
+        assert_eq!(from("CQ POTA K1ABC FN42").as_deref(), Some("K1ABC FN42"));
+        assert_eq!(from("K1ABC JA1ABC -10").as_deref(), Some("JA1ABC"));
+        assert_eq!(from("K1ABC JA1ABC RR73").as_deref(), Some("JA1ABC"));
+        assert_eq!(from("<...> 3B9KW R-05").as_deref(), Some("3B9KW"));
+        assert_eq!(from("TNX 73 GL"), None);
     }
 
     #[test]
