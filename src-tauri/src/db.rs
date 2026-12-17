@@ -248,6 +248,23 @@ impl Database {
         self.set_meta(CHASE_KEY, &list.to_string())
     }
 
+    /// Each grid square (4 characters) worked on each band in any log here, and whether it was confirmed
+    /// by LoTW or card.
+    pub fn grids_worked(&self) -> Result<Vec<(String, String, bool)>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                r#"SELECT DISTINCT UPPER(SUBSTR(TRIM(q.rcvd_locator), 1, 4)), q.band,
+                          (UPPER(q.lotw_rcvd) = 'Y' OR UPPER(q.qsl_rcvd) = 'Y')
+                   FROM qso q JOIN log l ON l.id = q.log_id
+                   WHERE q.deleted = 0 AND l.deleted = 0 AND LENGTH(TRIM(q.rcvd_locator)) >= 4"#,
+            )
+            .map_err(err)?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?))).map_err(err)?;
+        let all = rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)?;
+        Ok(all.into_iter().filter(|(g, _, _)| crate::geo::is_square(g)).collect())
+    }
+
     /// The bands each of `calls` has been worked on, in any log here.
     pub fn bands_worked(&self, calls: &[String]) -> Result<Vec<Vec<String>>, String> {
         let mut stmt = self

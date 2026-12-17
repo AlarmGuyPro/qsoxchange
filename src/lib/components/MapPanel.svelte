@@ -8,6 +8,7 @@
   import { locatorToLatLon } from "$lib/contestinfo";
   import { LAND_BOTTOM, LAND_TOP } from "$lib/landdata";
   import { dxccAt, isLand, landed } from "$lib/geogrid";
+  import { gridStatus, squareAt, squareCorner, squareOf } from "$lib/grids";
   import { rotator, turnTo } from "$lib/rotator.svelte";
   import { subsolarPoint } from "$lib/sun";
 
@@ -80,8 +81,8 @@
   ];
 
   const KEY = "qsoxchange.map";
-  type Layers = { spots: boolean; qsos: boolean; heard: boolean; log: boolean; night: boolean; ambient: boolean; toMe: boolean; dxcc: boolean; aurora: boolean };
-  const DEFAULT_LAYERS: Layers = { spots: true, qsos: true, heard: true, log: false, night: true, ambient: true, toMe: true, dxcc: false, aurora: false };
+  type Layers = { spots: boolean; qsos: boolean; heard: boolean; log: boolean; night: boolean; ambient: boolean; toMe: boolean; dxcc: boolean; grid: boolean; aurora: boolean };
+  const DEFAULT_LAYERS: Layers = { spots: true, qsos: true, heard: true, log: false, night: true, ambient: true, toMe: true, dxcc: false, grid: false, aurora: false };
   /** What the land and sea look like: dots, NASA's Blue Marble (with the Black Marble's city lights by night), the
    * lights alone, or Esri's imagery or street map (fetched from Esri, so they need the internet). */
   type Look = "dots" | "satellite" | "lights" | "esri" | "esristreet";
@@ -668,6 +669,8 @@
       }
     }
 
+    if (layers.grid) paintGrids(g, s);
+
     // The aurora: NOAA's forecast chance, a soft green glow over the poles.
     if (layers.aurora && auroraPts.length) {
       const deg = proj === "flat" ? s : s * D2R;
@@ -907,6 +910,97 @@
     }
     return m;
   });
+  /** For the grid layer, in a general log: the squares worked in the database's other logs too. */
+  let otherGrids = $state.raw<[string, string, boolean][]>([]);
+  let gridsTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    // Read again a moment after the log changes, and when the layer is turned on.
+    void qsos;
+    if (!general || !layers.grid) return;
+    clearTimeout(gridsTimer);
+    gridsTimer = setTimeout(() => api.gridsWorked().then((g) => (otherGrids = g)).catch(() => {}), 1500);
+    return () => clearTimeout(gridsTimer);
+  });
+  /** Each square's best, 1 worked or 2 confirmed (LoTW or card), on the band chosen: this log's and, in a general log, every log's. */
+  let squares = $derived.by(() => {
+    const rows: [string, string, boolean][] = general ? [...otherGrids] : [];
+    for (const q of qsos) {
+      const g = q.qtc ? "" : squareOf(q.rcvd_locator);
+      if (g) rows.push([g, q.band, q.lotw_rcvd.toUpperCase() === "Y" || q.qsl_rcvd.toUpperCase() === "Y"]);
+    }
+    return gridStatus(rows, bandOnly);
+  });
+  let gridCounts = $derived.by(() => {
+    let w = 0;
+    let cf = 0;
+    for (const v of squares.values()) v === 2 ? cf++ : w++;
+    return { worked: w, confirmed: cf };
+  });
+  /** Changes with the squares, so the map is painted again. */
+  let gridVersion = 0;
+  $effect(() => {
+    void squares;
+    gridVersion++;
+  });
+
+  /** The grid layer: the fields' lines, the squares' when zoomed in, and each square worked or confirmed filled in. */
+  function paintGrids(g: CanvasRenderingContext2D, s: number) {
+    const deg = proj === "flat" ? s : s * D2R;
+    g.strokeStyle = colors.line;
+    g.lineWidth = 1;
+    // The fields (20° by 10°), and when a square is big enough to see, the squares.
+    const steps: [number, number, number][] = [[20, 10, 0.35]];
+    if (deg * 2 >= 12) steps.push([2, 1, 0.14]);
+    for (const [dx, dy, alpha] of steps) {
+      g.globalAlpha = alpha;
+      g.beginPath();
+      for (let lon = -180; lon <= 180; lon += dx) {
+        const pts: [number, number][] = [];
+        for (let lat = -90; lat <= 90; lat += Math.min(dy, 5)) pts.push([lon, lat]);
+        polyline(g, pts);
+      }
+      for (let lat = -90; lat <= 90; lat += dy) {
+        const pts: [number, number][] = [];
+        for (let lon = -180; lon <= 180; lon += Math.min(dx, 5)) pts.push([lon, lat]);
+        polyline(g, pts);
+      }
+      g.stroke();
+    }
+    // The squares worked: each as its four corners, so it follows any projection.
+    const fills = [new Path2D(), new Path2D()];
+    for (const [sq, st] of squares) {
+      const [lo, la] = squareCorner(sq);
+      const corners = [project(lo, la), project(lo + 2, la), project(lo + 2, la + 1), project(lo, la + 1)];
+      if (corners.some((c) => !c) || corners.some((c) => c![2] !== corners[0]![2])) continue;
+      const path = fills[st - 1];
+      path.moveTo(corners[0]![0], corners[0]![1]);
+      for (const c of corners.slice(1)) path.lineTo(c![0], c![1]);
+      path.closePath();
+    }
+    g.globalAlpha = 0.55;
+    g.fillStyle = colors.worked;
+    g.fill(fills[0]);
+    g.globalAlpha = 0.75;
+    g.fillStyle = colors.confirmed;
+    g.fill(fills[1]);
+    // Their names, when there's room.
+    if (deg * 2 >= 34) {
+      g.globalAlpha = 0.7;
+      g.fillStyle = colors.fg;
+      g.font = `${Math.min(12, Math.max(8, deg * 0.5))}px system-ui, sans-serif`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      for (let lon = -180; lon < 180; lon += 2) {
+        for (let lat = -90; lat < 90; lat += 1) {
+          const p = project(lon + 1, lat + 0.5);
+          if (!p || p[0] < 0 || p[0] > W || p[1] < 0 || p[1] > H) continue;
+          g.fillText(squareAt(lon + 1, lat + 0.5), p[0], p[1]);
+        }
+      }
+    }
+    g.globalAlpha = 1;
+  }
+
   let dxccCounts = $derived.by(() => {
     let w = 0;
     let cf = 0;
@@ -1310,7 +1404,7 @@
     }
     // A replay redraws the background as its clock moves: each minute, or with a picture (whose every pixel is
     // sampled again) each ten, in which the gray line moves 2.5°.
-    const sig = `${proj}|${look}:${picturesVersion}|${zoom.toFixed(3)}|${cLon.toFixed(2)}|${cLat.toFixed(2)}|${W}x${H}|${layers.night}|${layers.log}|${layers.dxcc}|${layers.aurora}:${auroraVersion}|${logVersion}|${bandOnly}|${Math.floor((scrubAt ?? 0) / (look === "dots" ? 60_000 : 600_000))}`;
+    const sig = `${proj}|${look}:${picturesVersion}|${zoom.toFixed(3)}|${cLon.toFixed(2)}|${cLat.toFixed(2)}|${W}x${H}|${layers.night}|${layers.log}|${layers.dxcc}|${layers.grid}:${gridVersion}|${layers.aurora}:${auroraVersion}|${logVersion}|${bandOnly}|${Math.floor((scrubAt ?? 0) / (look === "dots" ? 60_000 : 600_000))}`;
     if (scrubAt !== null && playing) {
       const prev = scrubAt;
       scrubAt = prev + (now - last0) * speed;
@@ -1612,6 +1706,24 @@
     drag = { x: e.clientX, y: e.clientY, lon: cLon, lat: cLat, moved: false };
   }
 
+  /** Over the grid layer: the square under the pointer, and how it stands. */
+  function gridTip(e: PointerEvent): typeof tip {
+    const box = canvas!.getBoundingClientRect();
+    const x = e.clientX - box.left;
+    const y = e.clientY - box.top;
+    const p = unproject(x, y);
+    if (!p) return null;
+    const sq = squareAt(p[0], p[1]);
+    const st = squares.get(sq) ?? 0;
+    const on = bandOnly ? ` on ${bandOnly}` : "";
+    return {
+      x: Math.max(2, Math.min(x + 12, canvas!.clientWidth - 150)),
+      y: Math.max(2, y - 50),
+      call: sq,
+      text: st === 2 ? `Confirmed${on}` : st === 1 ? `Worked${on}, not confirmed` : `Not worked${on}`,
+    };
+  }
+
   /** Over the DXCC layer: the entity under the pointer, and how it stands. */
   function countryTip(e: PointerEvent): typeof tip {
     const box = canvas!.getBoundingClientRect();
@@ -1654,7 +1766,7 @@
     }
     const h = near(e);
     if (!h?.hit || !canvas) {
-      tip = canvas && layers.dxcc && general ? countryTip(e) : null;
+      tip = !canvas ? null : layers.grid ? gridTip(e) : layers.dxcc && general ? countryTip(e) : null;
       return;
     }
     const a = h.hit.arc;
@@ -1756,6 +1868,7 @@
     <button class:on={layers.heard} aria-pressed={layers.heard} onclick={() => toggle("heard")} title={heardTitle}>Heard</button>
     <button class:on={layers.log} aria-pressed={layers.log} onclick={() => toggle("log")} title="Every contact in this log, as a dot in its band's colour: at its grid square if it has one, else the middle of its country">Log</button>
     {#if general}<button class:on={layers.dxcc} aria-pressed={layers.dxcc} onclick={() => toggle("dxcc")} title="Colour the land by DXCC entity: confirmed (LoTW or card), worked, or not worked yet. Pick a band below to see it for one band">DXCC</button>{/if}
+    <button class:on={layers.grid} aria-pressed={layers.grid} onclick={() => toggle("grid")} title="Grid squares: the Maidenhead fields, the squares when zoomed in, and each square worked or confirmed (LoTW or card) filled in{general ? ', across every log in your database' : ''}. Pick a band below to see it for one band">Grids</button>
     <button class:on={layers.aurora} aria-pressed={layers.aurora} onclick={() => toggle("aurora")} title="The aurora: NOAA's live OVATION forecast of where it can be seen. Paths through it, over the poles, fade and flutter">Aurora</button>
     <button class:on={layers.night} aria-pressed={layers.night} onclick={() => toggle("night")} title="Shade the night side of the world, with the greyline (dawn and dusk) and the sun where it's overhead">Greyline</button>
     <button class:on={layers.ambient} aria-pressed={layers.ambient} onclick={() => toggle("ambient")} title="Between new spots, fly recent ones again so the map keeps moving">Ambient</button>
@@ -1791,6 +1904,13 @@
         <span><i class="cf"></i>Confirmed {dxccCounts.confirmed}</span>
         <span><i class="wk"></i>Worked {dxccCounts.worked}</span>
         <span><i class="no"></i>Not worked</span>
+        {#if bandOnly}<span class="muted">on {bandOnly}</span>{/if}
+      </div>
+    {/if}
+    {#if layers.grid}
+      <div class="dxkey" class:above={layers.dxcc && general} aria-label="Grid layer key">
+        <span><i class="cf"></i>Squares confirmed {gridCounts.confirmed}</span>
+        <span><i class="wk"></i>Worked {gridCounts.worked}</span>
         {#if bandOnly}<span class="muted">on {bandOnly}</span>{/if}
       </div>
     {/if}
@@ -2056,6 +2176,9 @@
     background: color-mix(in srgb, var(--panel) 82%, transparent);
     border-radius: var(--radius);
     pointer-events: none;
+  }
+  .dxkey.above {
+    bottom: 30px;
   }
   .dxkey i {
     display: inline-block;

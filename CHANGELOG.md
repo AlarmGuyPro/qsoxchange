@@ -25,6 +25,10 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   spotted or decoded in WSJT-X, and each is ticked off once worked. It suggests DXpeditions to countries you haven't
   worked, and is kept in your database.
 
+- **A grid-square layer on the world map** (Grids): the Maidenhead fields, the squares and their names as you zoom in,
+  and each square worked or confirmed (LoTW or card) filled in, with a count. Pick a band to see one band. In a general
+  log it counts every log in your database; in a contest log, that log.
+
 ### Changed
 
 - **The entry line's NEW COUNTRY, NEW BAND and NEW MODE, and the marks under the bands**, count every log in your

@@ -1331,6 +1331,7 @@ export const api = {
     invoke<{ message: string; view: LogView }>("eqsl_upload", { config, ids: ids ?? null }).then((r) => ({ ...r, view: fillView(r.view) })),
   /** Back up the open database now; returns the backup's path. */
   backupNow: () => invoke<string>("backup_now"),
+  gridsWorked: () => invoke<[string, string, boolean][]>("grids_worked"),
   chaseGet: () => invoke<unknown[]>("chase_get"),
   chaseSet: (list: unknown[]) => invoke<void>("chase_set", { list }),
   bandsWorked: (calls: string[]) => invoke<string[][]>("bands_worked", { calls }),

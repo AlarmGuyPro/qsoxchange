@@ -1116,6 +1116,15 @@ fn worked_from(rows: Vec<(Option<u32>, String, String, String, bool)>, cty: &Cty
     set.into_iter().collect()
 }
 
+/// Each grid square worked on each band in every log of the open database, and whether it's confirmed.
+#[tauri::command(async)]
+pub fn grids_worked(state: State<AppState>) -> CmdResult<Vec<(String, String, bool)>> {
+    match state.database.guard().as_ref() {
+        Some(db) => db.grids_worked(),
+        None => Ok(Vec::new()),
+    }
+}
+
 /// The open database's chase list.
 #[tauri::command]
 pub fn chase_get(state: State<AppState>) -> CmdResult<serde_json::Value> {
@@ -3816,6 +3825,11 @@ mod tests {
         let elsewhere = slots_of(db.call_history("JA1AA", log.log_id).unwrap());
         assert_eq!(elsewhere.iter().map(|s| (s.band.as_str(), s.class, s.need)).collect::<Vec<_>>(), [("40m", "CW", Need::Confirmed)]);
         assert_eq!(db.bands_worked(&["JA1AA".into(), "3Y0J".into()]).unwrap(), [vec!["15m".to_string(), "20m".into(), "40m".into()], vec![]]);
+        assert_eq!(db.grids_worked().unwrap(), Vec::<(String, String, bool)>::new());
+        let mut g = log.qsos[1].clone();
+        g.rcvd_locator = "pm95vq".into();
+        store.insert_all(std::slice::from_mut(&mut g)).unwrap();
+        assert_eq!(db.grids_worked().unwrap(), [("PM95".to_string(), "20m".to_string(), false)]);
         assert_eq!(db.chase().unwrap(), serde_json::json!([]));
         db.set_chase(&serde_json::json!([{ "kind": "call", "call": "3Y0J" }])).unwrap();
         assert_eq!(db.chase().unwrap()[0]["call"], "3Y0J");

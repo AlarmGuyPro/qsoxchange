@@ -239,6 +239,7 @@ pub fn run() {
             commands::adif_backup_status,
             commands::worked_all,
             commands::chase_get,
+            commands::grids_worked,
             commands::chase_set,
             commands::bands_worked,
             commands::chat_key,

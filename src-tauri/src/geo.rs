@@ -92,6 +92,12 @@ pub fn distance_between(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     2.0 * EARTH_RADIUS_KM * h.sqrt().asin()
 }
 
+/// Whether `g` is a 4-character grid square, like QF56.
+pub fn is_square(g: &str) -> bool {
+    let b = g.as_bytes();
+    b.len() == 4 && (b'A'..=b'R').contains(&b[0]) && (b'A'..=b'R').contains(&b[1]) && b[2].is_ascii_digit() && b[3].is_ascii_digit()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
