@@ -309,8 +309,11 @@
     const hunted = [r.park ? `park ${r.park}` : "", r.summit ? `summit ${r.summit}` : ""].filter(Boolean);
     return hunted.length ? { text: r.summit && !r.park ? "Chase" : "Hunt", title: `You working them in ${hunted.join(" and ")}` } : { text: "", title: "" };
   }
-  /** The Role column: in park and summit logs, and everyday logs (which is where hunting and chasing are logged). */
-  let showRole = $derived(contest.general);
+  /** The Role column: in park and summit logs, and in an everyday log once it has a hunted park or chased summit
+   * (an everyday log of ordinary DX contacts would only show an empty column). */
+  let showRole = $derived(
+    contest.number_rules === "pota" || contest.number_rules === "sota" || (contest.general && rows.some((r) => r.park || r.summit)),
+  );
 
   let generalColumns = $derived<Column[]>([
     { key: "time", label: timeLabel, width: "10rem", value: (r) => new Date(r.time).getTime() },
@@ -1411,7 +1414,7 @@
     border: 1px solid currentColor;
   }
   .role.activation {
-    color: var(--good, #4caf50);
+    color: var(--ok);
   }
   .role.p2p,
   .role.s2s {
@@ -1423,6 +1426,6 @@
   }
   .role.hunt,
   .role.chase {
-    color: #6aa9ec;
+    color: var(--cfm);
   }
 </style>

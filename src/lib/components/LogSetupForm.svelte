@@ -150,6 +150,8 @@
   /** Where the grid locator came from, when QSOXchange filled it in; "" once it's typed. */
   let gridFrom = $state("");
   let gridApprox = $state(false);
+  /** The grid was filled in by itself for a field log (not by Locate): leaving the field log puts the home grid back. */
+  let gridAuto = false;
   /** Where you are, when it's known (not a park's listed position): for checking the park you type. */
   let here = $state<{ latitude: number; longitude: number } | null>(null);
   /** A park's listed position further than this from you is worth a second look (big parks are tens of km across). */
@@ -251,6 +253,7 @@
       gridFrom = at.label;
       gridApprox = at.approximate;
       if (force) gridTyped = false;
+      gridAuto = !force;
       if (!at.approximate) here = { latitude: at.latitude, longitude: at.longitude };
       if (!at.approximate && contest?.number_rules === "pota") await suggestParks(at.latitude, at.longitude);
       if (!at.approximate && contest?.number_rules === "pota") checkParks();
@@ -267,15 +270,27 @@
       setup.station.locator = at.locator;
       gridFrom = at.label;
       gridApprox = true;
+      gridAuto = true;
     }
   }
 
-  // A new log looks for where you are as it opens; a field log again when it's chosen. A park log first makes sure
-  // the park list is here, so the parks near you can be found and named.
+  // A new park or summit log looks for where you are as it's chosen; a park log first makes sure the park list is
+  // here, so the parks near you can be found and named. An everyday or contest log keeps the home grid from
+  // Settings (Locate is there for anyone who wants it), and gets it back if a field log had filled one in.
   $effect(() => {
     if (!isNew) return;
     const pota = contest?.number_rules === "pota";
-    void fieldLog;
+    if (!fieldLog) {
+      untrack(() => {
+        if (gridAuto && !gridTyped) {
+          gridAuto = false;
+          setup.station.locator = homeGrid;
+          gridFrom = "";
+          gridApprox = false;
+        }
+      });
+      return;
+    }
     untrack(async () => {
       if (pota) await ensureParkList();
       await fillGrid();
@@ -418,8 +433,9 @@
       {/if}
       {#if activity === "everyday" && isNew}
         <p class="hint words">
-          Hunting parks or chasing summits from home: log them here. Click a park spot, or put the park or summit in
-          the contact's edit window, and it goes with the contact for the hunter and chaser awards. Out at a park or on a
+          Hunting parks or chasing summits from home: log them here. Bring back the park spots with ＋ Park spots at the
+          foot of the side panels and click one, or put the park or summit in the contact's edit window, and it goes
+          with the contact for the hunter and chaser awards. Out at a park or on a
           summit yourself? Pick that instead, even if you also work other parks and summits from there.
         </p>
       {/if}

@@ -7,6 +7,28 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [Unreleased]
+
+### Added
+
+- **New log asks where you're operating from** (thanks Morgan, KQ4WLR): at a park (activating), on a summit
+  (activating), at home (hunting, chasing, DX), or a contest. The first three pick their log type; a contest shows
+  the list of contests.
+- **Activating, at a glance.** A park or summit log has a strip over the logging screen: **Activating** your park or
+  summit, with today's count toward it (10 for POTA, 4 for SOTA). A **Role** column tags each contact: Activation,
+  P2P or S2S, or Dupe, or Check for a park or summit that isn't one (hover for why). An everyday log has the column
+  once it has a hunted park (Hunt) or chased summit (Chase).
+- **Grid locator from where you are** (thanks Morgan). A new park or summit log fills in your grid by itself, and
+  **Locate** beside it finds it again in any log. It tries, in turn: the computer's location service, a GPS plugged in
+  by USB or paired by Bluetooth (one sending NMEA; only ports that say they're a GPS are opened, never a radio's),
+  your last known position from the past three hours, and in a park log, your park's listed position (marked to
+  check, as a park can cover several squares). It says where the grid came from, and a grid you type is left alone.
+  Everyday and contest logs keep the home grid from Settings.
+- **Parks near you, in a new park log**: offered from the park lists on the computer (the nearest, within 10 km, goes
+  in the box to check). A typed park is named, or flagged when it isn't in the list or is more than 50 km from you.
+  The park's details and map show beside the form. Activation logs left unnamed are named after the park or summit
+  and the date.
+
 ## [26.12.35] - 2026-12-17
 
 ### Added

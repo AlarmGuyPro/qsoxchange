@@ -64,7 +64,10 @@ fn read_port(path: &str, baud: u32, wait: Duration) -> Option<(f64, f64)> {
     while start.elapsed() < wait {
         match port.read(&mut buf) {
             Ok(n) if n > 0 => text.push_str(&String::from_utf8_lossy(&buf[..n])),
-            _ => continue,
+            Ok(_) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => continue,
+            // Unplugged mid-read, or another error: no fix from this port (rather than retrying flat out).
+            Err(_) => return None,
         }
         while let Some(end) = text.find('\n') {
             let line: String = text.drain(..=end).collect();

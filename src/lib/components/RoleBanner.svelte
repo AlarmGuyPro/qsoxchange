@@ -5,7 +5,7 @@
   import { SOTA_NEEDED, summitProgress } from "$lib/summit";
 
   /** A strip over the logging screen that says what you're doing in this log: activating a park or summit (with
-   * today's count toward it), or hunting and chasing from an everyday log. Contest logs have none. */
+   * today's count toward it. Everyday and contest logs have none. */
   let { view }: { view: LogView } = $props();
 
   let now = $state(Date.now());
@@ -24,7 +24,14 @@
   $effect(() => {
     const first = parks[0];
     parkName = "";
-    if (first) api.parkLookup([first]).then((i) => (parkName = i[0]?.name ?? "")).catch(() => {});
+    // Only the latest park's answer counts: an earlier lookup can come back after a newer one.
+    if (first)
+      api
+        .parkLookup([first])
+        .then((i) => {
+          if (parks[0] === first) parkName = i[0]?.name ?? "";
+        })
+        .catch(() => {});
   });
 
   /** Today's contacts toward the first POTA park's ten (WWFF counts over all days, in its panel). */
@@ -49,12 +56,6 @@
     <span class="count" class:done={n >= need}>{n} of {need} today{n >= need ? " · activated" : ""}</span>
     <span class="aside">Their {rules === "pota" ? "park" : "summit"} in the box makes it {rules === "pota" ? "park-to-park" : "summit-to-summit"}</span>
   </div>
-{:else if view.contest.general}
-  <div class="banner hunting" role="status">
-    <strong>Everyday log</strong>
-    <span>Hunting and chasing: a park or summit added to a contact counts toward your hunter awards</span>
-    {#if view.setup.station.locator}<span class="aside mono">from {view.setup.station.locator}</span>{/if}
-  </div>
 {/if}
 
 <style>
@@ -73,19 +74,12 @@
     letter-spacing: 0.06em;
   }
   .activating {
-    border-color: color-mix(in srgb, var(--good, #4caf50) 60%, transparent);
-    background: color-mix(in srgb, var(--good, #4caf50) 14%, var(--panel));
+    border-color: color-mix(in srgb, var(--ok) 60%, transparent);
+    background: color-mix(in srgb, var(--ok) 14%, var(--panel));
   }
   .activating strong,
   .count.done {
-    color: var(--good, #4caf50);
-  }
-  .hunting {
-    border-color: color-mix(in srgb, #4a90d9 60%, transparent);
-    background: color-mix(in srgb, #4a90d9 14%, var(--panel));
-  }
-  .hunting strong {
-    color: #6aa9ec;
+    color: var(--ok);
   }
   .count {
     font-weight: 600;
