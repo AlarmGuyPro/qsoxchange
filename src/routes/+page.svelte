@@ -88,6 +88,7 @@
   import { logIndex } from "$lib/logindex";
   import { loadWorked, needIndex } from "$lib/needed.svelte";
   import { needOf, type Need } from "$lib/needed";
+  import { chased, loadChase, refreshChaseCalls } from "$lib/chase.svelte";
   import { spotMode } from "$lib/bandplan";
   import RigDialog from "$lib/components/RigDialog.svelte";
   import RotatorDialog from "$lib/components/RotatorDialog.svelte";
@@ -353,7 +354,7 @@
   }
 
   // ── Needed stations: an alert when one is spotted or decoded ────────────────
-  type Wanted = { call: string; band: string; need: Need; detail: string; spot: Spot | null };
+  type Wanted = { call: string; band: string; need: Need | "chase"; detail: string; spot: Spot | null };
   let neededAlert = $state<Wanted | null>(null);
   let neededTimer: ReturnType<typeof setTimeout> | undefined;
   /** When each call and band was last alerted, so a busy one isn't repeated. */
@@ -365,7 +366,14 @@
   // The other logs, for what's been worked: read again when another log is opened.
   let workedFor = $derived(view ? `${view.path}|${view.name}` : "");
   $effect(() => {
-    if (workedFor) loadWorked();
+    if (workedFor) {
+      loadWorked();
+      loadChase();
+    }
+  });
+  // A contact logged may tick off a chased call.
+  $effect(() => {
+    if (view?.qsos) refreshChaseCalls();
   });
 
   function needWords(n: Need, band: string, mode: string | null): string {
@@ -378,13 +386,16 @@
   function alertNeeded(call: string, band: string, mode: string | null, dxcc: number | null | undefined, detail: string, spot: Spot | null) {
     const levels = settings?.cluster.alert_needed ?? ["country"];
     // In a non-assisted entry an alert would be assistance.
-    if (!view || !levels.length || assistedNote(view) || isMyCall(call, myCall())) return;
-    const need = needOf(needIndex(view.qsos), dxcc, band, mode, levels);
+    if (!view || assistedNote(view) || isMyCall(call, myCall())) return;
+    const ix = needIndex(view.qsos);
+    // On the chase list, whatever else is ticked.
+    const onList = view.contest.general ? chased(ix, call, dxcc, band) : null;
+    const need: Need | "chase" | null = onList ? "chase" : levels.length ? needOf(ix, dxcc, band, mode, levels) : null;
     if (!need) return;
     const k = `${call}|${band}`;
     if (Date.now() - (neededAt.get(k) ?? 0) < NEEDED_REALERT_MS) return;
     neededAt.set(k, Date.now());
-    const words = needWords(need, band, mode);
+    const words = need === "chase" ? `Chasing ${onList!.name}` : needWords(need, band, mode);
     neededAlert = { call, band, need, detail: `${words} · ${detail}`, spot };
     clearTimeout(neededTimer);
     neededTimer = setTimeout(() => (neededAlert = null), SPOTTED_MS);
@@ -2490,7 +2501,7 @@
       }}
       title={n.spot ? "Go to that frequency" : "Decoded in WSJT-X: click to close"}
     >
-      <span class="you">NEEDED</span>
+      <span class="you">{n.need === "chase" ? "CHASED" : "NEEDED"}</span>
       <span><b class="mono">{n.call}</b> on <b class="mono">{n.band}</b></span>
       <span class="muted">{n.detail}</span>
     </button>

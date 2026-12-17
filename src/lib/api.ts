@@ -1331,6 +1331,9 @@ export const api = {
     invoke<{ message: string; view: LogView }>("eqsl_upload", { config, ids: ids ?? null }).then((r) => ({ ...r, view: fillView(r.view) })),
   /** Back up the open database now; returns the backup's path. */
   backupNow: () => invoke<string>("backup_now"),
+  chaseGet: () => invoke<unknown[]>("chase_get"),
+  chaseSet: (list: unknown[]) => invoke<void>("chase_set", { list }),
+  bandsWorked: (calls: string[]) => invoke<string[][]>("bands_worked", { calls }),
   workedAll: () => invoke<[number, string, string, boolean][]>("worked_all"),
   adifBackupStatus: () => invoke<AdifFolderStatus[]>("adif_backup_status"),
   /** The open database's backups, with `config` (being edited) where given; null with no database open. */

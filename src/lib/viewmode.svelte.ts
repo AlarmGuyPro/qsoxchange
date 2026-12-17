@@ -45,11 +45,11 @@ export const hiddenKey = (mode: ViewMode) => (mode === "advanced" ? OLD_HIDDEN_K
 
 /** The side panels each view hides until you change it: Minimal keeps only a contest's score and time. */
 export const VIEW_PRESET_HIDDEN: Record<ViewMode, string[]> = {
-  minimal: ["dxcc", "bands", "info", "conditions", "map", "rotator", "contestBands", "cluster", "dxped", "chat", "previous"],
+  minimal: ["dxcc", "bands", "info", "conditions", "map", "rotator", "contestBands", "cluster", "dxped", "chase", "chat", "previous"],
   standard: ["conditions", "rotator", "dxped", "chat"],
   advanced: [],
   // An activation: its progress and who's been worked before, and nothing to scroll past in a pile-up.
-  pota: ["dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "contestBands", "cluster", "dxped", "chat"],
+  pota: ["dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "contestBands", "cluster", "dxped", "chase", "chat"],
 };
 
 const BEFORE_POTA_KEY = "qsoxchange.view.beforePota";

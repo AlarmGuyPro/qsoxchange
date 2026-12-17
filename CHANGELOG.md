@@ -20,6 +20,11 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **Worked before**, beside the band strip in a general log: a table of every band by phone, CW and data for the call
   you type (bold) and its country (faint), worked or confirmed, across every log in your database.
 
+- **Chase list**, a side panel in general logs: stations and countries you're after, on any band or only some. What's
+  spotted goes to the top (click to go there), then those on a DXpedition now or soon; you're alerted when one is
+  spotted or decoded in WSJT-X, and each is ticked off once worked. It suggests DXpeditions to countries you haven't
+  worked, and is kept in your database.
+
 ### Changed
 
 - **The entry line's NEW COUNTRY, NEW BAND and NEW MODE, and the marks under the bands**, count every log in your

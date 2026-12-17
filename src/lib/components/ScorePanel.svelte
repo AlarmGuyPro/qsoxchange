@@ -46,6 +46,7 @@
   } from "$lib/api";
   import ClusterPanel from "./ClusterPanel.svelte";
   import DxpeditionPanel from "./DxpeditionPanel.svelte";
+  import ChasePanel from "./ChasePanel.svelte";
   import PopOutButton from "./PopOutButton.svelte";
   import ActivationPanel from "./ActivationPanel.svelte";
   import ParkCard from "./ParkCard.svelte";
@@ -250,11 +251,12 @@
     | "contestBands"
     | "cluster"
     | "dxped"
+    | "chase"
     | "chat"
     | "rotator"
     | "previous";
   /** The order they come in until they're moved: general logs' tiles and contest logs' in one list. */
-  const DEFAULT_ORDER: TileId[] = ["pota", "park", "parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "contestBands", "cluster", "dxped", "chat", "previous"];
+  const DEFAULT_ORDER: TileId[] = ["pota", "park", "parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "contestBands", "cluster", "dxped", "chase", "chat", "previous"];
 
   function savedOrder(): TileId[] {
     try {
@@ -283,6 +285,7 @@
     contestBands: "By band (contest)",
     cluster: "DX cluster",
     dxped: "DXpeditions",
+    chase: "Chase list",
     chat: "Chat",
     rotator: "Rotator",
     previous: "Worked before",
@@ -343,6 +346,9 @@
       case "cluster":
       case "dxped":
         return shows(t);
+      // Chasing DX belongs to everyday logging.
+      case "chase":
+        return general && !only;
       case "info":
         return !general && shows("info");
       case "conditions":
@@ -569,6 +575,8 @@
     />
   {:else if id === "dxped"}
     <DxpeditionPanel {spots} qsos={view.qsos} {onspot} onpopout={pop("dxped")} />
+  {:else if id === "chase"}
+    <ChasePanel {spots} qsos={view.qsos} {onspot} />
   {:else if id === "score"}
     {#if view.contest.generic}
       <section>

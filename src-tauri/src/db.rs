@@ -103,6 +103,7 @@ pub struct LogInfo {
 /// Where the pinned logs are kept: the database's meta table, a list of log ids, so they go with the database and an
 /// older QSOXchange (which doesn't know of pins) opens it as before.
 const PINNED_KEY: &str = "pinned_logs";
+const CHASE_KEY: &str = "chase_list";
 
 fn now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -233,6 +234,36 @@ impl Database {
             ids.push(id);
         }
         self.set_meta(PINNED_KEY, &serde_json::to_string(&ids).map_err(err)?)
+    }
+
+    /// The chase list, as the page keeps it (JSON): an empty list if there's none yet.
+    pub fn chase(&self) -> Result<serde_json::Value, String> {
+        Ok(self.meta(CHASE_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_else(|| serde_json::json!([])))
+    }
+
+    pub fn set_chase(&self, list: &serde_json::Value) -> Result<(), String> {
+        if !list.is_array() {
+            return Err("A chase list is a list".into());
+        }
+        self.set_meta(CHASE_KEY, &list.to_string())
+    }
+
+    /// The bands each of `calls` has been worked on, in any log here.
+    pub fn bands_worked(&self, calls: &[String]) -> Result<Vec<Vec<String>>, String> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT DISTINCT q.band FROM qso q JOIN log l ON l.id = q.log_id
+                 WHERE q.call = ?1 AND q.deleted = 0 AND l.deleted = 0 ORDER BY q.band",
+            )
+            .map_err(err)?;
+        calls
+            .iter()
+            .map(|c| {
+                let rows = stmt.query_map([c], |r| r.get(0)).map_err(err)?;
+                rows.collect::<rusqlite::Result<Vec<String>>>().map_err(err)
+            })
+            .collect()
     }
 
     /// A new, empty log; returns its id.

@@ -1116,6 +1116,29 @@ fn worked_from(rows: Vec<(Option<u32>, String, String, String, bool)>, cty: &Cty
     set.into_iter().collect()
 }
 
+/// The open database's chase list.
+#[tauri::command]
+pub fn chase_get(state: State<AppState>) -> CmdResult<serde_json::Value> {
+    match state.database.guard().as_ref() {
+        Some(db) => db.chase(),
+        None => Ok(serde_json::json!([])),
+    }
+}
+
+#[tauri::command]
+pub fn chase_set(state: State<AppState>, list: serde_json::Value) -> CmdResult<()> {
+    state.database.guard().as_ref().ok_or("Open your database first")?.set_chase(&list)
+}
+
+/// The bands each call has been worked on, in every log of the open database.
+#[tauri::command(async)]
+pub fn bands_worked(state: State<AppState>, calls: Vec<String>) -> CmdResult<Vec<Vec<String>>> {
+    match state.database.guard().as_ref() {
+        Some(db) => db.bands_worked(&calls),
+        None => Ok(vec![Vec::new(); calls.len()]),
+    }
+}
+
 /// How each ADIF backup folder is doing.
 #[tauri::command]
 pub fn adif_backup_status(state: State<AppState>) -> Vec<crate::mirror::FolderStatus> {
@@ -3792,6 +3815,11 @@ mod tests {
         // The call in the other log, not the open one.
         let elsewhere = slots_of(db.call_history("JA1AA", log.log_id).unwrap());
         assert_eq!(elsewhere.iter().map(|s| (s.band.as_str(), s.class, s.need)).collect::<Vec<_>>(), [("40m", "CW", Need::Confirmed)]);
+        assert_eq!(db.bands_worked(&["JA1AA".into(), "3Y0J".into()]).unwrap(), [vec!["15m".to_string(), "20m".into(), "40m".into()], vec![]]);
+        assert_eq!(db.chase().unwrap(), serde_json::json!([]));
+        db.set_chase(&serde_json::json!([{ "kind": "call", "call": "3Y0J" }])).unwrap();
+        assert_eq!(db.chase().unwrap()[0]["call"], "3Y0J");
+        assert!(db.set_chase(&serde_json::json!({})).is_err());
         let worked = worked_from(db.worked().unwrap(), &Cty::parse(CTY));
         assert_eq!(
             worked,
