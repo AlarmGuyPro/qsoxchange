@@ -37,8 +37,7 @@
     Delete "$SMPROGRAMS\${PRODUCTNAME}\${PRODUCTNAME}.lnk"
     RMDir "$SMPROGRAMS\${PRODUCTNAME}"
     Delete "$DESKTOP\${PRODUCTNAME}.lnk"
-    ; The window's web cache (WebView2), which is only a cache.
-    RMDir /r "$LOCALAPPDATA\${BUNDLEID}\EBWebView"
-    RMDir "$LOCALAPPDATA\${BUNDLEID}"
+    ; The window's web data (WebView2) holds the saved tile layout, so it stays unless
+    ; "Delete the application data" was ticked (the uninstaller handles that itself).
   ${EndIf}
 !macroend
