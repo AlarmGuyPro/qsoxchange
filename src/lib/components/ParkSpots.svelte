@@ -42,7 +42,11 @@
   let loaded = $state(false);
   let now = $state(Date.now());
 
+  let fetchedAt = 0;
   async function refresh() {
+    // Not while QSOXchange is minimised or out of sight: it looks again when it's back.
+    if (document.hidden) return;
+    fetchedAt = Date.now();
     try {
       spots = await api.parkSpots();
       error = "";
@@ -57,10 +61,15 @@
     refresh();
     // ParksnPeaks asks for no more than once a minute.
     const id = setInterval(refresh, 60_000);
+    const back = () => {
+      if (!document.hidden && Date.now() - fetchedAt > 60_000) refresh();
+    };
+    document.addEventListener("visibilitychange", back);
     const tick = setInterval(() => (now = Date.now()), 30_000);
     return () => {
       clearInterval(id);
       clearInterval(tick);
+      document.removeEventListener("visibilitychange", back);
     };
   });
 

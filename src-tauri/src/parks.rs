@@ -303,8 +303,8 @@ pub struct SelfSpot {
 }
 
 /// Spot yourself: a POTA park to POTA, a WWFF reference to ParksnPeaks. What happened, as a sentence.
-pub async fn spot(s: &SelfSpot, pnp: &PnpConfig, agent: &str) -> Result<String, String> {
-    let client = reqwest::Client::builder().user_agent(agent).timeout(TIMEOUT).build().unwrap_or_default();
+pub async fn spot(s: &SelfSpot, pnp: &PnpConfig) -> Result<String, String> {
+    let client = crate::commands::shared_http();
     let reference = rules::park_ref(&s.reference).ok_or_else(|| format!("{} isn't a park reference", s.reference))?;
     let activator = s.activator.trim().to_ascii_uppercase();
     if activator.is_empty() {
@@ -381,8 +381,8 @@ pub struct ParkSpot {
 
 /// The activators on the air now: POTA's spots and ParksnPeaks' (for VKFF), newest first. A feed that can't be
 /// reached is left out; an activator spotted on both, at the same reference, is listed once.
-pub async fn activator_spots(agent: &str) -> Result<Vec<ParkSpot>, String> {
-    let client = reqwest::Client::builder().user_agent(agent).timeout(TIMEOUT).build().unwrap_or_default();
+pub async fn activator_spots() -> Result<Vec<ParkSpot>, String> {
+    let client = crate::commands::shared_http();
     let (pota, pnp) = tokio::join!(fetch_text(&client, POTA_SPOTS_URL, "POTA"), fetch_text(&client, PNP_SPOTS_URL, "ParksnPeaks"));
     if let (Err(a), Err(_)) = (&pota, &pnp) {
         return Err(a.clone());

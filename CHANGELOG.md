@@ -35,6 +35,11 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   own contests, voice recordings and the window's layout and preferences in one .zip; Restore settings puts them
   back, on this computer or another, and restarts. Logs aren't in it: they're in the database and its backups.
 
+### Changed
+
+- **Less network work:** contacts sent to the QRZ Logbook as they're logged, and park spots, share one connection
+  instead of opening a new one each time, and park spots aren't fetched while QSOXchange is minimised or hidden.
+
 ## [26.12.37] - 2026-12-18
 
 ### Added

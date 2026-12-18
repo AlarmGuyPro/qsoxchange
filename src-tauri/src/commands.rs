@@ -2514,7 +2514,7 @@ pub async fn park_spot(state: State<'_, AppState>, spots: Vec<crate::parks::Self
     let pnp = state.settings.guard().pnp.clone();
     let mut out = Vec::new();
     for s in &spots {
-        out.push(match crate::parks::spot(s, &pnp, &qrz_agent()).await {
+        out.push(match crate::parks::spot(s, &pnp).await {
             Ok(said) => said,
             Err(e) => format!("✗ {e}"),
         });
@@ -2525,7 +2525,7 @@ pub async fn park_spot(state: State<'_, AppState>, spots: Vec<crate::parks::Self
 /// The activators on the air now: POTA's spots and ParksnPeaks', newest first.
 #[tauri::command]
 pub async fn park_spots() -> CmdResult<Vec<crate::parks::ParkSpot>> {
-    Ok(crate::parks::activator_spots(&qrz_agent()).await?)
+    Ok(crate::parks::activator_spots().await?)
 }
 
 /// The map kept for a park, if there is one.
@@ -2651,7 +2651,7 @@ pub fn export_adif(
 /// A contact just logged, to the QRZ Logbook in the background; marked Q when it's there.
 fn send_qrz_now(app: AppHandle, key: String, record: String, log_id: i64, id: i64, call: String) {
     tauri::async_runtime::spawn(async move {
-        let said = crate::qrz::insert(&reqwest::Client::new(), &key, &qrz_agent(), &record).await;
+        let said = crate::qrz::insert(&shared_http(), &key, &qrz_agent(), &record).await;
         let failed = match said {
             Ok(crate::qrz::Inserted::Added | crate::qrz::Inserted::Already) => {
                 let state = app.state::<AppState>();
@@ -3346,6 +3346,20 @@ pub async fn aurora() -> CmdResult<crate::aurora::Aurora> {
 
 pub fn qrz_agent() -> String {
     format!("QSOXchange/{VERSION}")
+}
+
+/// One HTTP client for the requests made again and again (a contact to the QRZ Logbook as it's logged, park spots
+/// each minute), so their connections, and the secure handshake each would cost, are reused.
+pub fn shared_http() -> reqwest::Client {
+    static HTTP: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+        reqwest::Client::builder()
+            .user_agent(qrz_agent())
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .timeout(std::time::Duration::from_secs(60))
+            .build()
+            .unwrap_or_default()
+    });
+    HTTP.clone()
 }
 
 /// Log in with `config` (which may not be saved yet) to check it works.
