@@ -1,6 +1,6 @@
 [package]
 name = "qsoxchange"
-version = "26.12.35"
+version = "26.12.36"
 description = "Contest and DX logger for amateur radio, forked from OpenVKCL"
 authors = ["Simon, ZL2BRG <simon.eatough@gmail.com>", "VK2YI"]
 license = "GPL-3.0-or-later"

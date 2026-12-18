@@ -7,7 +7,9 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
-## [Unreleased]
+## [26.12.36] - 2026-12-18
+
+26.12.35 wasn't released on its own: its changes come out in this version.
 
 ### Added
 
@@ -28,11 +30,6 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   in the box to check). A typed park is named, or flagged when it isn't in the list or is more than 50 km from you.
   The park's details and map show beside the form. Activation logs left unnamed are named after the park or summit
   and the date.
-
-## [26.12.35] - 2026-12-17
-
-### Added
-
 - **ADIF backups as you log**, under Settings › Backups: each log is kept as an `.adi` file in as many folders as you
   like (second drive, USB stick, network share, synced folder), rewritten within a few seconds of a change. A folder
   that can't be written is said so and tried again, without holding up logging or the other folders.
@@ -77,6 +74,7 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 ### Fixed
 
 - **Park logs: a dupe shows as one when it's logged.** A contact with a station already worked on the band and mode that UTC day was counted toward the park's ten until the log was opened again; it's now marked a dupe, and not counted, straight away. Summit logs too, with their summit warnings.
+- **Windows installer: an upgrade installs over the old version**, keeping the saved panel layout.
 
 ## [26.12.34] - 2026-12-15
 
