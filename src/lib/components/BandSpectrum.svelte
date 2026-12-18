@@ -6,6 +6,7 @@
   import { theme as appTheme } from "$lib/theme.svelte";
   import SpotMenu from "./SpotMenu.svelte";
   import { postSpot } from "$lib/chatpost";
+  import { fireworksNow, inSeason } from "$lib/festive";
 
   let {
     band,
@@ -170,12 +171,10 @@
     waterfall = !waterfall;
     store(FALL_KEY, waterfall ? "1" : "0");
   }
-  /** Snow drifting down the waterfall, for the festive season (1 December to 6 January): on unless turned off. */
+  /** The festive season's touches (1 December to 6 January), on unless turned off: snow drifting down the waterfall,
+   *  fairy lights along the top, and fireworks for a minute after midnight on New Year's Day. */
   const SNOW_KEY = "qsoxchange.spectrum.snow";
-  const festive = (() => {
-    const d = new Date();
-    return d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6);
-  })();
+  const festive = inSeason();
   let snow = $state(festive && load(SNOW_KEY) !== "0");
   function toggleSnow() {
     snow = !snow;
@@ -809,6 +808,7 @@
         g.fillRect(m.dotX - 26, m.dotY - 26, 52, 52);
       }
     }
+    if (snow) drawLights(g, t, W);
   }
 
   function drawFall(t: number) {
@@ -841,6 +841,7 @@
     g.shadowBlur = 0;
 
     if (snow && !still) drawSnow(g, t, W, H);
+    if (snow && !still && fireworksNow()) drawFireworks(g, t, W, H);
 
     // Ten-minute marks down the side.
     g.font = "9px ui-monospace, Menlo, monospace";
@@ -855,6 +856,58 @@
       g.setLineDash([]);
       g.fillStyle = `rgba(${ink.rgb}, 0.5)`;
       g.fillText(`${m} min`, 4, y - 2);
+    }
+  }
+
+  /** Fairy lights strung along the top of the spectrum, sagging between pegs and twinkling slowly. */
+  function drawLights(g: CanvasRenderingContext2D, t: number, W: number) {
+    const span = 90;
+    const sag = 7;
+    const wire = (x: number) => 2 + sag * Math.sin(((x % span) / span) * Math.PI);
+    g.strokeStyle = "rgba(60, 90, 60, 0.8)";
+    g.lineWidth = 1;
+    g.beginPath();
+    for (let x = 0; x <= W; x += 3) (x ? g.lineTo : g.moveTo).call(g, x, wire(x));
+    g.stroke();
+    const colours = ["255, 70, 70", "80, 220, 110", "255, 200, 60", "90, 160, 255"];
+    for (let i = 0, x = 11; x < W; i++, x += 22) {
+      const rgb = colours[i % colours.length];
+      const glow = still ? 0.85 : 0.55 + 0.45 * Math.sin(t / 700 + i * 1.7);
+      const y = wire(x) + 4;
+      g.fillStyle = `rgba(${rgb}, ${glow})`;
+      g.shadowColor = `rgba(${rgb}, ${glow})`;
+      g.shadowBlur = 8;
+      g.beginPath();
+      g.ellipse(x, y, 2.2, 3.2, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.shadowBlur = 0;
+  }
+
+  /** New Year's fireworks: a burst every 0.7 s somewhere across the waterfall, each spreading and fading. */
+  function drawFireworks(g: CanvasRenderingContext2D, t: number, W: number, H: number) {
+    const every = 700;
+    const life = 1600;
+    const colours = ["255, 90, 90", "255, 210, 80", "120, 220, 255", "180, 255, 140", "255, 140, 230"];
+    const rand = (n: number) => {
+      const x = Math.sin(n * 12.9898) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    const newest = Math.floor(t / every);
+    for (let b = newest; b > newest - life / every - 1; b--) {
+      const age = (t - b * every) / life;
+      if (age < 0 || age > 1) continue;
+      const cx = rand(b) * W;
+      const cy = H * (0.15 + rand(b + 0.5) * 0.5);
+      const rgb = colours[b % colours.length];
+      g.fillStyle = `rgba(${rgb}, ${1 - age})`;
+      for (let i = 0; i < 28; i++) {
+        const a = (i / 28) * Math.PI * 2;
+        const r = age * 55 * (0.7 + rand(b + i) * 0.3);
+        g.beginPath();
+        g.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r + age * age * 18, 1.6, 0, Math.PI * 2);
+        g.fill();
+      }
     }
   }
 
@@ -1159,8 +1212,8 @@
       <button class="act zoom" onclick={() => zoomBy(1 / 0.6)} disabled={!range} title="Zoom out (or the - key)" aria-label="Zoom out">−</button>
       <button class="act zoom" onclick={() => zoomBy(0.6)} title="Zoom in (or the + key). You can also drag across the spectrum to zoom into a stretch of it" aria-label="Zoom in">+</button>
       <button class="act" class:lit={waterfall} onclick={toggleWaterfall} aria-pressed={waterfall} title="The waterfall under the trace: each spot's streak over the last 30 minutes">Waterfall</button>
-      {#if festive && !still}
-        <button class="act" class:lit={snow} onclick={toggleSnow} aria-pressed={snow} title="Snow falling down the waterfall, for the festive season" aria-label="Snow">❄</button>
+      {#if festive}
+        <button class="act" class:lit={snow} onclick={toggleSnow} aria-pressed={snow} title="Festive touches: snow on the waterfall, fairy lights along the top, and fireworks at midnight on New Year's Day" aria-label="Festive touches">❄</button>
       {/if}
       <button class="act" class:lit={sweep} onclick={toggleSweep} aria-pressed={sweep} title="Sweep: a band of light that crosses the spectrum every seven seconds, like a radar scan, lighting up the peaks as it passes. For the look only: it shows nothing more{still ? '. Off while Windows is set to reduce animations' : ''}">Sweep</button>
       <button class="act" onclick={refreshSpots} title={refreshNote || "Ask the DX cluster for its recent spots again (sh/dx)"} aria-label="Refresh spots from the cluster">↻</button>
