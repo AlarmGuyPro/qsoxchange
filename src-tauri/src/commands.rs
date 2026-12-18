@@ -1104,6 +1104,24 @@ pub fn backup_now(state: State<AppState>) -> CmdResult<String> {
     Ok(made.display().to_string())
 }
 
+/// Save all of QSOXchange's settings to `path`, with the window's own preferences (`browser`, JSON). Returns how
+/// many files went in.
+#[tauri::command(async)]
+pub fn settings_export(state: State<AppState>, path: String, browser: String) -> CmdResult<usize> {
+    // What's in use now, saved first, so the file has it.
+    let _ = state.settings.guard().save(&state.settings_path);
+    crate::settings_backup::export(&state.config_dir, &browser, Path::new(&path))
+}
+
+/// Put back settings saved with settings_export, and use them. Returns the window's preferences (JSON) for the page
+/// to restore; QSOXchange is then restarted so everything picks them up.
+#[tauri::command(async)]
+pub fn settings_import(state: State<AppState>, path: String) -> CmdResult<String> {
+    let browser = crate::settings_backup::import(&state.config_dir, Path::new(&path))?;
+    *state.settings.guard() = Settings::load(&state.settings_path);
+    Ok(browser)
+}
+
 /// The cloud backups: the account connected, and how the uploads are doing.
 #[tauri::command]
 pub fn cloud_status(state: State<AppState>) -> crate::cloud::CloudStatus {

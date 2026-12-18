@@ -56,7 +56,8 @@
   import { onMount } from "svelte";
   import { ping } from "$lib/ping";
   import { FILTER_BANDS, FILTER_MODES, HF_BANDS, MICROWAVE_ID } from "$lib/spotfilter";
-  import { open } from "@tauri-apps/plugin-dialog";
+  import { open, save as saveDialog, ask } from "@tauri-apps/plugin-dialog";
+  import { relaunch } from "@tauri-apps/plugin-process";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { api, dateTimeText, errorText, zoneLabel, type BackupConfig, type BackupStatus, type CloudStatus, type AdifFolderStatus, type ChatConfig, type ClubLogConfig, type ClusterConfig, type CodeListStatus, type ConnectionEntry, type LogView, type LotwConfig, type MergeSummary, type CtyStatus, type EqslConfig, type QrzConfig, type ScpStatus, type WsjtxConfig, type WsjtxStatus, WSJTX_STATUS_EVENT } from "$lib/api";
   import { listen } from "@tauri-apps/api/event";
@@ -295,6 +296,48 @@
       cloudMessage = { text: errorText(e), bad: true };
     } finally {
       cloudBusy = false;
+    }
+  }
+
+  // All of QSOXchange's settings in one file, with the window's own preferences (kept in its storage, under qsox…).
+  let settingsMessage = $state<{ text: string; bad: boolean } | null>(null);
+  async function saveSettingsFile() {
+    settingsMessage = null;
+    const day = new Date().toISOString().slice(0, 10);
+    const path = await saveDialog({ title: "Save your QSOXchange settings", defaultPath: `QSOXchange settings ${day}.zip`, filters: [{ name: "QSOXchange settings", extensions: ["zip"] }] });
+    if (!path) return;
+    try {
+      const prefs: Record<string, string> = {};
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k?.startsWith("qsox")) prefs[k] = localStorage.getItem(k) ?? "";
+        }
+      } catch {
+        // No storage: the files alone.
+      }
+      await api.settingsExport(path, JSON.stringify(prefs));
+      settingsMessage = { text: `Saved to ${path}`, bad: false };
+    } catch (e) {
+      settingsMessage = { text: errorText(e), bad: true };
+    }
+  }
+  async function restoreSettingsFile() {
+    settingsMessage = null;
+    const path = await open({ title: "Restore QSOXchange settings", multiple: false, filters: [{ name: "QSOXchange settings", extensions: ["zip"] }] });
+    if (typeof path !== "string") return;
+    const sure = await ask("Replace your settings with the ones in this file? QSOXchange restarts to use them. The settings replaced are kept as settings-before-restore.json.", { title: "Restore settings", kind: "warning" });
+    if (!sure) return;
+    try {
+      const prefs = JSON.parse(await api.settingsImport(path)) as Record<string, string>;
+      try {
+        for (const [k, v] of Object.entries(prefs)) if (k.startsWith("qsox")) localStorage.setItem(k, v);
+      } catch {
+        // No storage: the files are back all the same.
+      }
+      await relaunch();
+    } catch (e) {
+      settingsMessage = { text: errorText(e), bad: true };
     }
   }
 
@@ -1197,6 +1240,18 @@
       past the number to keep. To go back to one, choose Open log, then open the backup as your database (or close
       QSOXchange and copy it over your database). A folder on another drive or a synced folder (OneDrive, Dropbox) keeps
       them safe if this computer's disk fails. Back up now uses the folder and number saved, so save first after changing them.
+    </p>
+    <h3>Your settings</h3>
+    <div class="row">
+      <button onclick={saveSettingsFile}>Save settings to a file…</button>
+      <button onclick={restoreSettingsFile}>Restore settings from a file…</button>
+    </div>
+    {#if settingsMessage}<p class="status" class:bad={settingsMessage.bad} class:ok={!settingsMessage.bad}>{settingsMessage.text}</p>{/if}
+    <p class="hint">
+      One file with all of QSOXchange's settings: these settings, your station and keyer, your own contests and voice
+      recordings, and how the window is laid out. Restore it after reinstalling, or on another computer. Your logs
+      aren't in it: they're in your database and its backups above. It holds your passwords and keys, so keep it
+      somewhere safe. Save these settings first if you've just changed them.
     </p>
     <h3>Backups in the cloud</h3>
     {#if cloud?.provider}

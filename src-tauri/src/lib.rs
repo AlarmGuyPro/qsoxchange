@@ -42,6 +42,7 @@ mod antenna;
 mod scp;
 mod shared;
 mod settings;
+mod settings_backup;
 mod store;
 mod tts;
 mod wsjtx;
@@ -245,6 +246,8 @@ pub fn run() {
             commands::wsjtx_status,
             commands::backup_now,
             commands::cloud_status,
+            commands::settings_export,
+            commands::settings_import,
             commands::cloud_connect,
             commands::cloud_disconnect,
             commands::cloud_sync_now,

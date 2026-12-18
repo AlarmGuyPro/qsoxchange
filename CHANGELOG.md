@@ -28,6 +28,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   browser; after that each backup is uploaded to QSOXchange's own folder in your OneDrive (under Apps), with the same
   number kept there as here. QSOXchange can see only that folder. Optionally, only the newest backup is kept on this
   computer. Dropbox and Google Drive are to follow.
+- **Your settings in one file.** Settings › Backups › Save settings to a file keeps all of QSOXchange's settings, your
+  own contests, voice recordings and the window's layout and preferences in one .zip; Restore settings puts them
+  back, on this computer or another, and restarts. Logs aren't in it: they're in the database and its backups.
 
 ## [26.12.37] - 2026-12-18
 

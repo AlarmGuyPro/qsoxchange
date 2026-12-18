@@ -1397,6 +1397,10 @@ export const api = {
     invoke<{ message: string; view: LogView }>("eqsl_upload", { config, ids: ids ?? null }).then((r) => ({ ...r, view: fillView(r.view) })),
   /** Back up the open database now; returns the backup's path. */
   backupNow: () => invoke<string>("backup_now"),
+  /** Save all of QSOXchange's settings to a file, with the window's own preferences (JSON). */
+  settingsExport: (path: string, browser: string) => invoke<number>("settings_export", { path, browser }),
+  /** Put back settings saved to a file; returns the window's preferences (JSON) to restore. */
+  settingsImport: (path: string) => invoke<string>("settings_import", { path }),
   /** The cloud backups' account and how the uploads are doing. */
   cloudStatus: () => invoke<CloudStatus>("cloud_status"),
   /** Connect a cloud account for backups, signing in in the browser. */
