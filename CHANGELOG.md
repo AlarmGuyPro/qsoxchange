@@ -9,6 +9,16 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ## [Unreleased]
 
+### Added
+
+- **The band spectrum shows what each spot is worth**, as the DX cluster does: a chase-list station in the app's
+  colour, a new country in orange, a country new on the band or mode in yellow, each label tagged CHASE, ATNO, the band
+  or the mode. A station worth a look but not new (an award's new unit, a confirmation still to get) has a dashed
+  label. Point at a spot for every reason and the beam heading.
+- **Next needed station**: Ctrl+↑ and Ctrl+↓ (⌘ on a Mac), or **◀ Needed** and **Needed ▶** under the band spectrum,
+  go to the next needed station up or down the band, tune there and fill its call in. Zoomed in, the spectrum moves
+  to show it.
+
 ### Changed
 
 - **Summit logs don't fetch confirmations by themselves**, as park logs already don't: on a summit there's usually

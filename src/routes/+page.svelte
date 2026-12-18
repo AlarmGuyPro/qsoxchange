@@ -167,6 +167,8 @@
   let range = $state<DateRange>({ from: "", to: "" });
 
   let entry: EntryLine | undefined = $state();
+  /** The band spectrum, when it's on show (the Advanced view): Ctrl+↑ and Ctrl+↓ go to its next needed station. */
+  let spectrum: BandSpectrum | undefined = $state();
   /** The title bar's drop-downs: which is open, and where it hangs (under its button). */
   let menuOpen = $state<"log" | "view" | "more" | null>(null);
   let menuAt = $state({ x: 0, y: 0 });
@@ -1788,6 +1790,19 @@
               ? "long"
               : e.code === "KeyT" && (e.shiftKey ? "long" : "toggle")
         : false;
+    // Ctrl+↑ and Ctrl+↓ (⌘ on a Mac): the band spectrum's next needed station up or down the band.
+    if (
+      (e.ctrlKey || e.metaKey) &&
+      !e.altKey &&
+      !e.shiftKey &&
+      (e.key === "ArrowUp" || e.key === "ArrowDown") &&
+      spectrum &&
+      !document.querySelector("[role=dialog]")
+    ) {
+      e.preventDefault();
+      spectrum.stepNeeded(e.key === "ArrowUp" ? 1 : -1);
+      return;
+    }
     if (rotorKey) {
       e.preventDefault();
       if (rotorKey === "stop") {
@@ -2053,6 +2068,7 @@
                 <div class="spectrum-panel">
                   {#if assistedNote(view)}<p class="assist-note">{assistedNote(view)}</p>{/if}
                   <BandSpectrum
+                    bind:this={spectrum}
                     band={entryBand}
                     freqKhz={rig.connected ? entryFreq : null}
                     spots={visibleSpots}
@@ -2062,6 +2078,9 @@
                     onclear={() => entry?.clear()}
                     onlookup={(s) => (lookupSpot = s)}
                     chatOn={!!settings?.chat.enabled}
+                    general={view.contest.general}
+                    myCall={myCall()}
+                    locator={view.setup.station.locator}
                   />
                 </div>
               {:else if b === "entry"}

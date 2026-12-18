@@ -1,7 +1,8 @@
 <script lang="ts">
   import { api, errorText, hhmm, type QsoRow, type Spot } from "$lib/api";
-  import { needIndex } from "$lib/needed.svelte";
-  import { PLANS, type Segment } from "$lib/bandplan";
+  import { PLANS, spotMode, type Segment } from "$lib/bandplan";
+  import { loadVerdictData, stationVerdict } from "$lib/verdict.svelte";
+  import { verdictText, type Reason } from "$lib/verdict";
   import { theme as appTheme } from "$lib/theme.svelte";
   import SpotMenu from "./SpotMenu.svelte";
   import { postSpot } from "$lib/chatpost";
@@ -16,6 +17,9 @@
     onclear,
     onlookup,
     chatOn = false,
+    general = true,
+    myCall = "",
+    locator = "",
   }: {
     band: string;
     /** The radio's frequency, when it's connected. */
@@ -33,7 +37,14 @@
     onlookup?: (spot: Spot) => void;
     /** The chat is on: spots can be posted in it. */
     chatOn?: boolean;
+    /** An everyday log: the chase list and the awards count toward what a spot is worth, as in the DX cluster. */
+    general?: boolean;
+    myCall?: string;
+    /** Your grid square, for the beam heading in each spot's tooltip. */
+    locator?: string;
   } = $props();
+
+  loadVerdictData();
 
   /** The right-click menu: which station, and where. */
   let menu = $state<{ spot: Spot; x: number; y: number } | null>(null);
@@ -325,15 +336,45 @@
     return () => clearInterval(timer);
   });
 
-  let worked = $derived(needIndex(qsos).dxcc);
-  let workedBand = $derived(needIndex(qsos).dxccBand);
+  /**
+   * What a spot's colour says, from its best reason to work it, as the DX cluster tags it: on your chase list, a new
+   * country, or new on this band or mode. "minor" is worth a look but not a new one (an award's new unit, a
+   * confirmation still to get); "worked" is nothing new.
+   */
+  type Kind = "chase" | "new" | "band" | "minor" | "worked";
+  const KIND_OF: Record<Reason["kind"], Kind> = {
+    chase: "chase",
+    country: "new",
+    band: "band",
+    mode: "band",
+    award: "minor",
+    confirm: "minor",
+    lotw: "minor",
+  };
+  /** A kind worth breaking off for: it glows, and the next-needed keys stop on it. */
+  const isNeeded = (k: Kind) => k === "chase" || k === "new" || k === "band";
 
-  type Kind = "new" | "band" | "worked";
-  function kindOf(s: Spot): Kind {
-    if (s.dxcc == null) return "worked";
-    if (!worked.has(s.dxcc)) return "new";
-    return workedBand.has(`${s.dxcc}|${s.band}`) ? "worked" : "band";
-  }
+  /** Each call's verdict on this band, as the DX cluster has it: every reason, best first. */
+  let judged = $derived.by(() => {
+    const out = new Map<string, { kind: Kind; top: Reason | null; why: string }>();
+    for (const s of spots) {
+      if (s.band !== band || out.has(s.call)) continue;
+      const v = stationVerdict(
+        { call: s.call, dxcc: s.dxcc, band: s.band, mode: spotMode(s.band, s.freq_khz, s.comment) ?? null, cont: s.cont, cqz: s.cqz, country: s.country },
+        qsos,
+        { general, myCall, locator },
+      );
+      const top = v.reasons[0] ?? null;
+      out.set(s.call, { kind: top ? KIND_OF[top.kind] : "worked", top, why: verdictText(v) });
+    }
+    return out;
+  });
+  const kindOf = (s: Spot): Kind => judged.get(s.call)?.kind ?? "worked";
+  /** The tag on a needed spot's label: CHASE, ATNO, the band, or the mode. */
+  const tagOf = (s: Spot) => {
+    const j = judged.get(s.call);
+    return j && isNeeded(j.kind) ? (j.top?.short ?? "") : "";
+  };
 
   /** This band's spots in the last half hour, the latest of each call, low to high. */
   let onBand = $derived.by(() => {
@@ -414,12 +455,13 @@
   let marks = $derived.by(() => {
     const placed = onBand.map(({ s, kind }) => {
       const x = frac(s.freq_khz) * width;
-      const w = s.call.length * 6.8 + 10 + (s.dxpedition ? 22 : 0);
+      const tag = tagOf(s);
+      const w = s.call.length * 6.8 + 10 + (s.dxpedition ? 22 : 0) + (tag ? tag.length * 5.6 + 9 : 0);
       const dotY = ((trace.ys[Math.round(frac(s.freq_khz) * N)] ?? 60) / 60) * scopeH;
       return { s, kind, x, w, dotY, ly: -1 };
     });
     const taken: { l: number; r: number; t: number }[] = [];
-    const order = [...placed].sort((a, b) => Number(a.kind === "worked") - Number(b.kind === "worked"));
+    const order = [...placed].sort((a, b) => Number(!isNeeded(a.kind)) - Number(!isNeeded(b.kind)));
     for (const m of order) {
       const l = Math.max(0, Math.min(width - m.w, m.x - m.w / 2));
       const r = l + m.w;
@@ -506,6 +548,9 @@
   let need = $derived(
     appTheme.mode === "light" ? { new: "230, 130, 0", band: "200, 160, 0", vfo: "211, 58, 44" } : { new: "255, 166, 48", band: "240, 216, 90", vfo: "255, 92, 77" },
   );
+  /** A kind's colour on the canvases, as "r, g, b": the chase list in the app's colour, as the DX cluster has it. */
+  const rgbOf = (k: Kind) =>
+    k === "chase" ? accentRgb.split(" ").join(", ") : k === "new" ? need.new : k === "band" ? need.band : ink.rgb;
 
   /** The radio's passband: CW round its frequency, data and phone on their sideband (lower below 10 MHz for phone). */
   let passband = $derived.by(() => {
@@ -662,7 +707,7 @@
         if (d > 30) continue;
         const k = 1 - d / 30;
         const rg = g.createRadialGradient(m.dotX, m.dotY, 0, m.dotX, m.dotY, 26);
-        const rgb = m.kind === "new" ? need.new : m.kind === "band" ? need.band : ink.rgb;
+        const rgb = rgbOf(m.kind);
         rg.addColorStop(0, `rgba(${rgb}, ${0.55 * k})`);
         rg.addColorStop(1, `rgba(${rgb}, 0)`);
         g.fillStyle = rg;
@@ -689,9 +734,9 @@
       const y1 = Math.min(H, ((at - st.t) / SHOW_MS) * H);
       const w = Math.max(2, st.w * W);
       const x = st.at * W - w / 2;
-      const rgb = st.kind === "new" ? need.new : st.kind === "band" ? need.band : ink.rgb;
+      const rgb = rgbOf(st.kind);
       const grd = g.createLinearGradient(0, 0, 0, Math.max(1, y1));
-      grd.addColorStop(0, `rgba(${rgb}, ${st.kind === "worked" ? 0.75 : 0.95})`);
+      grd.addColorStop(0, `rgba(${rgb}, ${isNeeded(st.kind) ? 0.95 : 0.75})`);
       grd.addColorStop(1, `rgba(${rgb}, 0.18)`);
       g.fillStyle = grd;
       g.shadowColor = `rgba(${rgb}, 0.7)`;
@@ -779,15 +824,55 @@
     else showRange(g.from, g.to);
   }
 
-  let needed = $derived(onBand.filter((m) => m.kind !== "worked").length);
+  let needed = $derived(onBand.filter((m) => isNeeded(m.kind)).length);
 
-  function describe(s: Spot, kind: Kind): string {
-    const need = kind === "new" ? "new country" : kind === "band" ? `new on ${band}` : "worked";
-    const parts = [s.call, s.country ?? "", `${s.freq_khz.toFixed(1)} kHz`, need];
+  /** A spot's tooltip: who and where, then every reason to work it and the beam heading, as the DX cluster has them. */
+  function describe(s: Spot): string {
+    const parts = [s.call, s.country ?? "", `${s.freq_khz.toFixed(1)} kHz`];
     if (s.dxpedition) parts.push(`DXpedition to ${s.dxpedition.entity}`);
     if (s.comment) parts.push(s.comment);
     parts.push(`spotted by ${s.spotter} at ${hhmm(s.time)}`);
-    return parts.filter(Boolean).join(" · ");
+    const why = judged.get(s.call)?.why || `Worked on ${band}`;
+    return `${parts.filter(Boolean).join(" · ")}\n${why}`;
+  }
+
+  /**
+   * Go to the next needed station up (1) or down (-1) the band from the radio (or the call on the entry line):
+   * tune there and fill its call in, as a click does. Zoomed in, the view moves to show it. False when there's none.
+   */
+  /** Said for a few seconds when there's no needed station further along. */
+  let nextNote = $state("");
+  let nextTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The buttons' and keys' way in: go, or say there's none. */
+  export function stepNeeded(dir: 1 | -1): Spot | null {
+    const s = nextNeeded(dir);
+    clearTimeout(nextTimer);
+    nextNote = s ? "" : `No needed station further ${dir > 0 ? "up" : "down"} ${band}`;
+    if (!s) nextTimer = setTimeout(() => (nextNote = ""), 3000);
+    return s;
+  }
+
+  /** The needed stations anywhere on the band (not only in view), the latest spot of each, low to high. */
+  let bandNeeded = $derived.by(() => {
+    if (!plan) return [];
+    const latest = new Map<string, Spot>();
+    for (const s of spots) if (s.band === band && now - new Date(s.time).getTime() <= SHOW_MS) latest.set(s.call, s);
+    return [...latest.values()].filter((s) => isNeeded(kindOf(s))).sort((a, b) => a.freq_khz - b.freq_khz);
+  });
+
+  export function nextNeeded(dir: 1 | -1): Spot | null {
+    const want = bandNeeded;
+    const pickedSpot = picked ? want.find((s) => s.call === picked) : undefined;
+    const from = pickedSpot?.freq_khz ?? freqKhz ?? (dir > 0 ? -Infinity : Infinity);
+    // Past the station already picked or tuned to (a spot within 50 Hz is the same one).
+    const next = dir > 0 ? want.find((s) => s.freq_khz > from + 0.05) : want.findLast((s) => s.freq_khz < from - 0.05);
+    if (!next) return null;
+    if (range && (next.freq_khz < view.lo || next.freq_khz > view.hi)) {
+      const w = view.hi - view.lo;
+      showRange(next.freq_khz - w / 2, next.freq_khz + w / 2);
+    }
+    onspot(next);
+    return next;
   }
 </script>
 
@@ -806,6 +891,7 @@
     aria-label="{band} spectrum: cluster spots"
     style:--sp-line={traceLine}
     style:--sp-rgb={traceRgb}
+    style:--chase-rgb={accentRgb}
   >
     <div class="plan">
       {#each segments as g (g.cls)}
@@ -845,18 +931,18 @@
             style:--letters={m.s.call.length}
             style:left="{m.x}px"
             style:top="{m.ly}px"
-            title="{describe(m.s, m.kind)}. Click to tune and fill the call, right-click for more."
+            title={`${describe(m.s)}\nClick to tune and fill the call, right-click for more.`}
             onclick={() => onspot(m.s)}
             oncontextmenu={(e) => openMenu(e, m.s)}
           >
-            {m.s.call}{#if m.s.dxpedition}<i>DXP</i>{/if}
+            {m.s.call}{#if m.s.dxpedition}<i>DXP</i>{/if}{#if tagOf(m.s)}<b class="why">{tagOf(m.s)}</b>{/if}
           </button>
         {/if}
         {#if fresh.has(m.s.call)}
           <!-- Just arrived: a ripple spreads from it (bigger for a needed one). -->
           <span class="ripple {m.kind}" style:left="{m.dotX}px" style:top="{m.dotY}px"></span>
         {/if}
-        {#if m.kind !== "worked"}
+        {#if isNeeded(m.kind)}
           <!-- A beam of light down to the baseline and a halo, so needed spots stand out. -->
           <span class="beam {m.kind}" style:left="{m.dotX}px" style:top="{m.dotY}px"></span>
           <span class="halo {m.kind}" style:left="{m.dotX}px" style:top="{m.dotY}px"></span>
@@ -866,7 +952,7 @@
           class:picked={m.s.call === picked}
           style:left="{m.dotX}px"
           style:top="{m.dotY}px"
-          title="{describe(m.s, m.kind)}. Click to tune and fill the call, right-click for more."
+          title={`${describe(m.s)}\nClick to tune and fill the call, right-click for more.`}
           aria-label="{m.s.call} on {m.s.freq_khz.toFixed(1)}"
           onclick={() => onspot(m.s)}
           oncontextmenu={(e) => openMenu(e, m.s)}
@@ -898,8 +984,10 @@
         </button>
       {/if}
       <div class="right">
+      {#if nextNote}<span class="summary note" role="status">{nextNote}</span>{/if}
       <span
         class="summary"
+        class:hidden={!!nextNote}
         title={(onBand.length
           ? `${onBand.length} spots · ${needed} needed${hiddenLabels ? ` · ${hiddenLabels} unlabelled (hover the dots, or zoom)` : ""}`
           : `No spots ${range ? "here" : `on ${band}`} in the last 30 minutes`) +
@@ -911,6 +999,20 @@
         {range ? ` · ${(view.hi - view.lo).toFixed(view.hi - view.lo < 20 ? 1 : 0)} kHz in view · double-click to reset` : ""}
       </span>
       <span class="themes">
+      <button
+        class="act"
+        onclick={() => stepNeeded(-1)}
+        disabled={!bandNeeded.length}
+        title="The next needed station down the band: tune to it and fill its call in (Ctrl+↓)"
+        aria-label="Next needed station down the band">◀ Needed</button
+      >
+      <button
+        class="act"
+        onclick={() => stepNeeded(1)}
+        disabled={!bandNeeded.length}
+        title="The next needed station up the band: tune to it and fill its call in (Ctrl+↑)"
+        aria-label="Next needed station up the band">Needed ▶</button
+      >
       <button class="act zoom" onclick={() => zoomBy(1 / 0.6)} disabled={!range} title="Zoom out (or the - key)" aria-label="Zoom out">−</button>
       <button class="act zoom" onclick={() => zoomBy(0.6)} title="Zoom in (or the + key). You can also drag across the spectrum to zoom into a stretch of it" aria-label="Zoom in">+</button>
       <button class="act" class:lit={waterfall} onclick={toggleWaterfall} aria-pressed={waterfall} title="The waterfall under the trace: each spot's streak over the last 30 minutes">Waterfall</button>
@@ -1110,6 +1212,43 @@
     text-shadow: 0 0 6px rgb(var(--band-rgb) / calc(0.8 * var(--glow-strength)));
     box-shadow: 0 0 8px rgb(var(--band-rgb) / calc(0.35 * var(--glow-strength)));
   }
+  /* On the chase list: the app's colour, as the DX cluster tags it. */
+  .chip.chase {
+    z-index: 1;
+    color: rgb(var(--chase-rgb));
+    border-color: rgb(var(--chase-rgb));
+    text-shadow: 0 0 6px rgb(var(--chase-rgb) / calc(0.9 * var(--glow-strength)));
+    box-shadow: 0 0 8px rgb(var(--chase-rgb) / calc(0.45 * var(--glow-strength)));
+  }
+  /* Worth a look, not a new one (an award's new unit, a confirmation to get): said in the tooltip. */
+  .summary.hidden {
+    display: none;
+  }
+  .summary.note {
+    color: var(--warn, inherit);
+  }
+  .chip.minor {
+    border-style: dashed;
+  }
+  /* Why it's needed, as the DX cluster's tag: CHASE, ATNO, the band or the mode. */
+  .chip .why {
+    margin-left: 4px;
+    padding: 0 3px;
+    border-radius: 2px;
+    font-size: 0.58rem;
+    font-weight: 700;
+    color: var(--chip-bg);
+    text-shadow: none;
+  }
+  .chip.new .why {
+    background: var(--new);
+  }
+  .chip.band .why {
+    background: var(--band);
+  }
+  .chip.chase .why {
+    background: rgb(var(--chase-rgb));
+  }
   .chip i {
     margin-left: 3px;
     padding: 0 2px;
@@ -1161,6 +1300,10 @@
     border-color: var(--new);
     animation-duration: 1.5s;
   }
+  .ripple.chase {
+    border-color: rgb(var(--chase-rgb));
+    animation-duration: 1.5s;
+  }
   .ripple.band {
     border-color: var(--band);
     animation-duration: 1.5s;
@@ -1181,6 +1324,9 @@
   }
   .lead.new {
     border-color: rgb(var(--new-rgb) / 0.5);
+  }
+  .lead.chase {
+    border-color: rgb(var(--chase-rgb) / 0.5);
   }
   .lead.band {
     border-color: rgb(var(--band-rgb) / 0.45);
@@ -1212,6 +1358,12 @@
     background: radial-gradient(circle, var(--core) 0 25%, var(--new) 60%);
     box-shadow: 0 0 4px var(--new), 0 0 10px var(--new), 0 0 22px rgb(var(--new-rgb) / calc(0.9 * var(--glow-strength)));
   }
+  .dot.chase {
+    width: 10px;
+    height: 10px;
+    background: radial-gradient(circle, var(--core) 0 25%, rgb(var(--chase-rgb)) 60%);
+    box-shadow: 0 0 4px rgb(var(--chase-rgb)), 0 0 10px rgb(var(--chase-rgb)), 0 0 22px rgb(var(--chase-rgb) / calc(0.9 * var(--glow-strength)));
+  }
   .dot.band {
     width: 10px;
     height: 10px;
@@ -1230,6 +1382,9 @@
   .halo.new {
     background: radial-gradient(circle, rgb(var(--new-rgb) / calc(0.55 * var(--glow-strength))), rgb(var(--new-rgb) / 0) 65%);
   }
+  .halo.chase {
+    background: radial-gradient(circle, rgb(var(--chase-rgb) / calc(0.55 * var(--glow-strength))), rgb(var(--chase-rgb) / 0) 65%);
+  }
   .halo.band {
     background: radial-gradient(circle, rgb(var(--band-rgb) / calc(0.45 * var(--glow-strength))), rgb(var(--band-rgb) / 0) 65%);
   }
@@ -1247,6 +1402,9 @@
   }
   .beam.new {
     background: linear-gradient(to bottom, rgb(var(--new-rgb) / calc(0.5 * var(--glow-strength))), rgb(var(--new-rgb) / 0));
+  }
+  .beam.chase {
+    background: linear-gradient(to bottom, rgb(var(--chase-rgb) / calc(0.5 * var(--glow-strength))), rgb(var(--chase-rgb) / 0));
   }
   .beam.band {
     background: linear-gradient(to bottom, rgb(var(--band-rgb) / calc(0.4 * var(--glow-strength))), rgb(var(--band-rgb) / 0));
