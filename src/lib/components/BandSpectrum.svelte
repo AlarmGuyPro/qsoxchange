@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, errorText, hhmm, type QsoRow, type Spot, type SpotStatus } from "$lib/api";
+  import { api, errorText, hhmm, type QsoRow, type RbnHeard, type Spot, type SpotStatus } from "$lib/api";
   import { PLANS, spotMode, type Segment } from "$lib/bandplan";
   import { loadVerdictData, stationVerdict } from "$lib/verdict.svelte";
   import { verdictText, type Reason } from "$lib/verdict";
@@ -409,6 +409,47 @@
     return j && isNeeded(j.kind) ? (j.top?.short ?? "") : "";
   };
 
+  // ── Who's on the air now: the RBN's skimmers, asked for this band's spots every half minute ──────────
+  /** Each call's skimmer reports on this band in the last ten minutes; `on` is false while RBN is off. */
+  let rbn = $state.raw<{ on: boolean; heard: Map<string, RbnHeard> }>({ on: false, heard: new Map() });
+  let rbnCalls = $derived.by(() => {
+    const calls = new Set<string>();
+    for (const s of spots) if (s.band === band && now - new Date(s.time).getTime() <= SHOW_MS) calls.add(s.call);
+    return [...calls].sort().join(",");
+  });
+  $effect(() => {
+    const calls = rbnCalls ? rbnCalls.split(",") : [];
+    const on = band;
+    const ask = () => {
+      if (!calls.length) return;
+      api
+        .rbnHeard(calls.map((c) => [c, on] as [string, string | null]))
+        .then((a) => (rbn = { on: a.on, heard: new Map(calls.flatMap((c, i) => (a.heard[i] ? [[c, a.heard[i]!] as const] : []))) }))
+        .catch(() => {});
+    };
+    const first = setTimeout(ask, 400);
+    const timer = setInterval(ask, 30_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  });
+  /** A CW or RTTY spot: the only ones skimmers can hear. */
+  const skimmable = (s: Spot) => /^(CW|RTTY)$/.test(spotMode(band, s.freq_khz, s.comment) ?? "");
+  /** The skimmers hearing a spot now, if any. */
+  const skimOf = (s: Spot) => (rbn.on ? rbn.heard.get(s.call) : undefined);
+  /** A CW or RTTY spot no skimmer has heard in ten minutes: likely gone. */
+  const unheard = (s: Spot) => rbn.on && skimmable(s) && !rbn.heard.has(s.call);
+  /** What the skimmers say of a spot, for its tooltip: "" where they couldn't hear it (phone, data) or RBN is off. */
+  function rbnText(s: Spot): string {
+    if (!rbn.on || !skimmable(s)) return "";
+    const h = rbn.heard.get(s.call);
+    if (!h) return "RBN: not heard by a skimmer in the last 10 minutes";
+    const best = h.best_snr != null ? `, best ${h.best_snr} dB by ${h.best_by}${h.best_cont ? ` (${h.best_cont})` : ""}` : "";
+    const near = h.near ? `, ${h.near} on your continent` : ", none on your continent";
+    return `RBN: heard by ${h.skimmers} skimmer${h.skimmers === 1 ? "" : "s"} in the last 10 minutes${best}${near}${h.wpm ? ` · ${h.wpm} WPM` : ""}`;
+  }
+
   /** This band's spots in the last half hour, the latest of each call, low to high. */
   let onBand = $derived.by(() => {
     if (!plan) return [];
@@ -489,7 +530,8 @@
     const placed = onBand.map(({ s, kind }) => {
       const x = frac(s.freq_khz) * width;
       const tag = tagOf(s);
-      const w = s.call.length * 6.8 + 10 + (s.dxpedition ? 22 : 0) + (tag ? tag.length * 5.6 + 9 : 0);
+      const skim = skimOf(s);
+      const w = s.call.length * 6.8 + 10 + (s.dxpedition ? 22 : 0) + (tag ? tag.length * 5.6 + 9 : 0) + (skim ? String(skim.skimmers).length * 5 + 3 : 0);
       const dotY = ((trace.ys[Math.round(frac(s.freq_khz) * N)] ?? 60) / 60) * scopeH;
       return { s, kind, x, w, dotY, ly: -1 };
     });
@@ -887,7 +929,7 @@
             : [st.new_mult ? `New multiplier: ${st.mult}` : st.mult ? `Multiplier ${st.mult}, worked` : "", `${st.points} ${st.points === 1 ? "point" : "points"}`]
                 .filter(Boolean)
                 .join(" · ");
-    return `${parts.filter(Boolean).join(" · ")}\n${why}`;
+    return [parts.filter(Boolean).join(" · "), why, rbnText(s)].filter(Boolean).join("\n");
   }
 
   /**
@@ -982,6 +1024,7 @@
             class:picked={m.s.call === picked}
             class:dxp={!!m.s.dxpedition}
             class:typing={fresh.has(m.s.call)}
+            class:unheard={unheard(m.s)}
             style:--letters={m.s.call.length}
             style:left="{m.x}px"
             style:top="{m.ly}px"
@@ -989,7 +1032,7 @@
             onclick={() => onspot(m.s)}
             oncontextmenu={(e) => openMenu(e, m.s)}
           >
-            {m.s.call}{#if m.s.dxpedition}<i>DXP</i>{/if}{#if tagOf(m.s)}<b class="why">{tagOf(m.s)}</b>{/if}
+            {m.s.call}{#if skimOf(m.s)}<sup class="rbn" class:near={skimOf(m.s)!.near > 0}>{skimOf(m.s)!.skimmers}</sup>{/if}{#if m.s.dxpedition}<i>DXP</i>{/if}{#if tagOf(m.s)}<b class="why">{tagOf(m.s)}</b>{/if}
           </button>
         {/if}
         {#if fresh.has(m.s.call)}
@@ -1004,6 +1047,8 @@
         <button
           class="dot {cls(m.kind)}"
           class:picked={m.s.call === picked}
+          class:unheard={unheard(m.s)}
+          class:near={(skimOf(m.s)?.near ?? 0) > 0}
           style:left="{m.dotX}px"
           style:top="{m.dotY}px"
           title={`${describe(m.s)}\nClick to tune and fill the call, right-click for more.`}
@@ -1292,6 +1337,29 @@
   }
   .dot.dupe {
     opacity: 0.4;
+  }
+  /* A CW or RTTY spot no skimmer has heard in ten minutes: probably gone. */
+  .chip.unheard {
+    opacity: 0.5;
+  }
+  .dot.unheard {
+    opacity: 0.35;
+  }
+  /* How many RBN skimmers hear it now; brighter when one is on your continent. */
+  .chip .rbn {
+    margin-left: 2px;
+    font-size: 0.58rem;
+    font-weight: 400;
+    opacity: 0.7;
+  }
+  .chip .rbn.near {
+    color: var(--ok);
+    font-weight: 700;
+    opacity: 1;
+  }
+  /* Heard by a skimmer on your continent: a ring of the same green. */
+  .dot.near {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 70%, transparent);
   }
   .chip.minor {
     border-style: dashed;

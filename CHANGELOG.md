@@ -21,6 +21,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **The band spectrum in a contest log** works as N1MM+'s band map does, by the contest's own rules: a dupe is greyed
   and struck through, a new multiplier glows orange and is tagged MULT, and the rest are contacts that count. **◀ Next**
   and **Next ▶** (Ctrl+↑/↓) skip the dupes. Point at a spot for its multiplier and points.
+- **Who's on the air now, on the band spectrum**: with the Reverse Beacon Network on, a CW or RTTY spot's label shows
+  how many skimmers have heard the station in the last 10 minutes, in green with a green ring on its dot when one is on
+  your continent. One no skimmer has heard fades: it has probably gone. Point at it for the best signal and its speed.
 
 ### Changed
 
