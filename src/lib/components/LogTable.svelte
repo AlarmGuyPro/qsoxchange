@@ -82,6 +82,17 @@
   const seriesText = (r: QsoRow) => (r.qtc ? `${r.qtc.direction}QTC ${r.qtc.series}`.trim() : "QSO");
   /** A QTC row has the time of the contact reported in place of the sent exchange, and its call and serial in place of the received one. */
   const sentOf = (r: QsoRow) => (r.qtc ? r.qtc.time : null);
+  /** Each year's first contact (UTC), marked in the log. */
+  let firstOfYear = $derived.by(() => {
+    const first = new Map<number, QsoRow>();
+    for (const r of rows) {
+      if (r.qtc) continue;
+      const y = new Date(r.time).getUTCFullYear();
+      const was = first.get(y);
+      if (!was || r.time < was.time) first.set(y, r);
+    }
+    return new Set([...first.values()].map((r) => r.id));
+  });
   const rcvdOf = (r: QsoRow) => (r.qtc ? `${r.qtc.call} ${r.qtc.serial}`.trim() : null);
   let general = $derived(contest.general);
   /** Who made each contact: shown once the log is shared or any contact was made by another operator. */
@@ -850,7 +861,7 @@
           >
             {#if general}
               <td class="mono">{dateText(r.time)} {hhmm(r.time)}</td>
-              <td class="mono call" title={r.call}>{r.call}</td>
+              <td class="mono call" title={r.call}>{r.call}{#if firstOfYear.has(r.id)}<span class="firstyear" title="Your first contact of {new Date(r.time).getUTCFullYear()}">🎆</span>{/if}</td>
               <td class="mono" title={r.band}>{freqText(r)}</td>
               <td title={r.mode}>{r.mode}</td>
               <td class="mono">{r.sent_rst}</td>
@@ -972,6 +983,10 @@
 {/if}
 
 <style>
+  .firstyear {
+    margin-left: 0.35em;
+    font-size: 0.85em;
+  }
   .log {
     position: relative;
     display: flex;

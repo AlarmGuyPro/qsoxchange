@@ -19,6 +19,8 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   year, so `TU {SEASON}` can stay on F3.
 - **Santa on the world map on Christmas Eve,** following midnight westward round the world from 1200Z on the 24th,
   with the time he has left.
+- **New Year:** a countdown to 0000Z beside the clock on 31 December, and fireworks on the waterfall for a minute
+  after 0000Z and after midnight where you are. Each year's first contact has 🎆 beside the call in the log.
 - **Fairy lights along the top of the band spectrum** in the festive season, with the snow: ❄ turns them all off.
 
 ## [26.12.37] - 2026-12-18
