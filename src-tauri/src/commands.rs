@@ -1760,6 +1760,14 @@ pub fn spot_status_inner(state: &AppState, spots: Vec<QsoInput>) -> CmdResult<Ve
         Ok(spots
             .iter()
             .map(|input| {
+                // Spots come with an everyday mode (SSB, FT8), contests count in Cabrillo's (PH, DG); a spot whose
+                // mode can't be told is taken to be in the contest's own.
+                let mode = if input.mode.is_empty() {
+                    log.def.modes.first().cloned().unwrap_or_default()
+                } else {
+                    crate::modes::contest(&input.mode).to_string()
+                };
+                let input = &QsoInput { mode, ..input.clone() };
                 let mut draft = draft_qso(log, input);
                 // As the entry line does: the exchange and grid last received from this station, where the spot has
                 // none, so a zone or state already known counts toward its multiplier.
@@ -4317,7 +4325,7 @@ mod tests {
         let input = |call: &str| QsoInput {
             call: call.into(),
             band: "20m".into(),
-            mode: "SSB".into(),
+            mode: "PH".into(),
             time: Some("2026-12-15T01:00:00Z".parse().unwrap()),
             sent_rst: "59".into(),
             rcvd_rst: "59".into(),
@@ -4325,8 +4333,14 @@ mod tests {
             ..Default::default()
         };
         log_qso_inner(&state, None, input("JA1ABC"), None, true).unwrap();
-        let later = |call: &str| QsoInput { time: Some("2026-12-15T02:00:00Z".parse().unwrap()), ..input(call) };
-        let got = spot_status_inner(&state, vec![later("JA1ABC"), later("JA1XYZ"), later("JA2XYZ")]).unwrap();
+        // Spots come in the cluster's everyday modes (SSB), or none at all.
+        let later = |call: &str, mode: &str| QsoInput {
+            time: Some("2026-12-15T02:00:00Z".parse().unwrap()),
+            mode: mode.into(),
+            ..input(call)
+        };
+        let got = spot_status_inner(&state, vec![later("JA1ABC", "SSB"), later("JA1XYZ", "SSB"), later("JA2XYZ", "")]).unwrap();
+        assert!(got.iter().all(|s| !s.invalid), "phone spots count in a phone contest: {got:?}");
         // Worked already on 20m: a dupe.
         assert!(got[0].dupe, "{:?}", got[0]);
         // A new station with a prefix already worked (JA1): it counts, but isn't a new multiplier.
