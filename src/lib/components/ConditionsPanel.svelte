@@ -19,9 +19,12 @@
     onpopout?: () => void;
   } = $props();
 
-  /** The bands shown, with the group of the feed's forecast each belongs to. */
+  /** The bands that can be shown, with the group of the feed's forecast each belongs to. HamQSL forecasts 80m to
+   *  10m in pairs; 60m sits inside its 80m–40m pair, and 160m and 6m have no forecast but are there to click to. */
   const BANDS: { band: string; group: string }[] = [
+    { band: "160m", group: "" },
     { band: "80m", group: "80m-40m" },
+    { band: "60m", group: "80m-40m" },
     { band: "40m", group: "80m-40m" },
     { band: "30m", group: "30m-20m" },
     { band: "20m", group: "30m-20m" },
@@ -29,7 +32,35 @@
     { band: "15m", group: "17m-15m" },
     { band: "12m", group: "12m-10m" },
     { band: "10m", group: "12m-10m" },
+    { band: "6m", group: "" },
   ];
+  const DEFAULT_SHOWN = ["80m", "40m", "30m", "20m", "17m", "15m", "12m", "10m"];
+
+  /** The bands chosen to be shown, kept on this computer (the pop-out window shares them). */
+  const SHOWN_KEY = "qsoxchange.conditions.bands";
+  function savedShown(): string[] {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SHOWN_KEY) ?? "null");
+      if (Array.isArray(saved) && saved.length) return saved.filter((b) => BANDS.some((x) => x.band === b));
+    } catch {
+      // No storage, or nothing usable in it: the usual bands.
+    }
+    return DEFAULT_SHOWN;
+  }
+  let shown = $state<string[]>(savedShown());
+  let picking = $state(false);
+  let visible = $derived(BANDS.filter((b) => shown.includes(b.band)));
+
+  function toggleShown(b: string) {
+    const next = shown.includes(b) ? shown.filter((x) => x !== b) : [...shown, b];
+    if (!next.length) return;
+    shown = next;
+    try {
+      localStorage.setItem(SHOWN_KEY, JSON.stringify(next));
+    } catch {
+      // Kept for this session only.
+    }
+  }
 
   let conditions = $state<Conditions | null>(null);
   let fetched = $state<string | null>(null);
@@ -111,6 +142,7 @@
   function chipTitle(b: { band: string; group: string }): string {
     const day = rating(b.group, "day");
     const night = rating(b.group, "night");
+    if (!b.group) return `${b.band}: HamQSL has no forecast for it. Click to go to ${b.band}.`;
     return `${b.band}: ${day ?? "no forecast"} by day, ${night ?? "no forecast"} by night (forecast for ${b.group}). Click to go to ${b.band}.`;
   }
 
@@ -123,6 +155,11 @@
     <button class="link" onclick={() => load(api.conditionsDownload)} disabled={busy} title="Download the latest from HamQSL (N0NBH)">
       {busy ? "…" : "↻"}
     </button>
+    {#if conditions}
+      <button class="link" class:on={picking} onclick={() => (picking = !picking)} aria-expanded={picking} title="Choose the bands shown">
+        Bands
+      </button>
+    {/if}
     {#if onpopout}<PopOutButton onclick={onpopout} />{/if}
   </div>
 
@@ -161,8 +198,19 @@
       {/each}
     </div>
 
-    <div class="bands">
-      {#each BANDS as b (b.band)}
+    {#if picking}
+      <div class="pick" role="group" aria-label="Bands shown">
+        {#each BANDS as b (b.band)}
+          <label class:off={!shown.includes(b.band)}>
+            <input type="checkbox" checked={shown.includes(b.band)} disabled={shown.length === 1 && shown.includes(b.band)} onchange={() => toggleShown(b.band)} />
+            {b.band}
+          </label>
+        {/each}
+      </div>
+    {/if}
+
+    <div class="bands" style="grid-template-columns: repeat({visible.length}, 1fr)">
+      {#each visible as b (b.band)}
         {@const r = rating(b.group, period)}
         <button
           class="band {r?.toLowerCase() ?? 'none'}"
@@ -321,8 +369,26 @@
   }
   .bands {
     display: grid;
-    grid-template-columns: repeat(8, 1fr);
     gap: 3px;
+  }
+  .pick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    margin-bottom: 4px;
+    font-size: 0.75rem;
+  }
+  .pick label {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    cursor: pointer;
+  }
+  .pick label.off {
+    color: var(--muted);
+  }
+  .link.on {
+    color: var(--accent);
   }
   .band {
     all: unset;

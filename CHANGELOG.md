@@ -7,6 +7,13 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [Unreleased]
+
+### Added
+
+- **Conditions: choose the bands shown.** Bands, in the Conditions tile, picks them from 160m to 6m: 60m takes the
+  80m–40m forecast, and 160m and 6m, which HamQSL doesn't forecast, are there to click to. The choice is kept.
+
 ## [26.12.37] - 2026-12-18
 
 ### Added
