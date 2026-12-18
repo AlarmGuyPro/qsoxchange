@@ -39,6 +39,9 @@
   let choices = $derived(
     [...contests].sort((a, b) => Number(b.general) - Number(a.general) || Number(b.generic) - Number(a.generic)),
   );
+  /** The Log type list: in a new log, the named contests only (the general log types come from the Type of log
+   * chosen, and the generic contest isn't offered); an existing log shows its own. */
+  let logTypes = $derived(isNew ? choices.filter((c) => !c.general && !c.generic) : choices);
   let bandBonuses = $derived(contest?.scoring.bonus.filter((b) => b.per_band) ?? []);
   /** What the code you send stands for, in contests with a code list (e.g. your VK shire). */
   let sentSuggest = $state<CodeSuggest>();
@@ -122,10 +125,10 @@
 
   /** What you're doing, asked first in a new log: each picks its log type, and a contest shows the list of them. */
   const ACTIVITIES = [
+    { key: "contest", label: "Contest", tip: "Choose the contest from the list" },
+    { key: "everyday", label: "General Logging (DX)", tip: "Everyday logging: working parks and summits from home or anywhere, and DX. The park or summit goes with each contact for the hunter and chaser awards" },
     { key: "pota", label: "At a park (activating)", tip: "You're in a park (POTA, WWFF): your park goes with every contact, and their park too for park-to-park" },
     { key: "sota", label: "On a summit (activating)", tip: "You're on a summit (SOTA): your summit goes with every contact, and their summit too for summit-to-summit" },
-    { key: "everyday", label: "At home (hunting, chasing, DX)", tip: "Everyday logging: working parks and summits from home or anywhere, and DX. The park or summit goes with each contact for the hunter and chaser awards" },
-    { key: "contest", label: "A contest", tip: "Choose the contest from the list" },
   ] as const;
   type Activity = (typeof ACTIVITIES)[number]["key"];
   let activity = $state<Activity>(
@@ -140,12 +143,17 @@
 
   function pickActivity(a: Activity) {
     activity = a;
-    const id = a === "everyday" ? "general" : a === "contest" ? (choices.find((c) => !c.general)?.id ?? "") : a;
-    if (a === "contest" && !contests.find((c) => c.id === setup.contest_id)?.general) return;
+    const id = a === "everyday" ? "general" : a === "contest" ? (logTypes[0]?.id ?? "") : a;
+    // A contest already chosen in the list is kept.
+    if (a === "contest" && logTypes.some((c) => c.id === setup.contest_id)) return;
     if (!contests.some((c) => c.id === id)) return;
     setup.contest_id = id;
     contestChanged();
   }
+  // A new log opened from a generic contest log starts on the first named contest, as the generic one isn't offered.
+  untrack(() => {
+    if (isNew && activity === "contest" && !logTypes.some((c) => c.id === setup.contest_id)) pickActivity("contest");
+  });
 
   /** Where the grid locator came from, when QSOXchange filled it in; "" once it's typed. */
   let gridFrom = $state("");
@@ -417,19 +425,18 @@
     <section>
       <h3>{general ? "Log" : "Contest"}</h3>
       {#if isNew}
-        <div class="activity" role="radiogroup" aria-label="Where are you operating from?">
-          <span>Where are you operating from?</span>
-          {#each ACTIVITIES as a (a.key)}
-            <button
-              type="button"
-              role="radio"
-              aria-checked={activity === a.key}
-              class:on={activity === a.key}
-              title={a.tip}
-              onclick={() => pickActivity(a.key)}>{a.label}</button
-            >
-          {/each}
-        </div>
+        <label>
+          Type of log
+          <select
+            value={activity}
+            title={ACTIVITIES.find((a) => a.key === activity)?.tip}
+            onchange={(e) => pickActivity(e.currentTarget.value as Activity)}
+          >
+            {#each ACTIVITIES as a (a.key)}
+              <option value={a.key} title={a.tip}>{a.label}</option>
+            {/each}
+          </select>
+        </label>
       {/if}
       {#if activity === "everyday" && isNew}
         <p class="hint words">
@@ -440,15 +447,16 @@
         </p>
       {/if}
       <label class:hidden={isNew && activity !== "contest"}>
-        Log type
+        {isNew ? "Contest" : "Log type"}
         <select bind:value={setup.contest_id} onchange={contestChanged} disabled={!isNew}>
-          <!-- General logging and the generic contest first, then the contests by where they're from. -->
-          {#each choices.filter((c) => !c.region) as c (c.id)}
+          <!-- The generic contest first, then the contests by where they're from. A new log's general log types are
+               picked from "Type of log", so its list is contests only; an existing log shows its own. -->
+          {#each logTypes.filter((c) => !c.region) as c (c.id)}
             <option value={c.id}>{c.name}</option>
           {/each}
           {#each regions as r (r)}
             <optgroup label={r}>
-              {#each choices.filter((c) => c.region === r) as c (c.id)}
+              {#each logTypes.filter((c) => c.region === r) as c (c.id)}
                 <option value={c.id}>{c.name}</option>
               {/each}
             </optgroup>
@@ -882,21 +890,6 @@
     font-size: 0.9rem;
     font-weight: 600;
     text-transform: capitalize;
-  }
-  .activity {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: center;
-  }
-  .activity span {
-    width: 100%;
-    font-size: 0.9rem;
-    font-weight: 600;
-  }
-  .activity button.on {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
   }
   .hidden {
     display: none;

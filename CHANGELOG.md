@@ -11,9 +11,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ### Added
 
-- **New log asks where you're operating from** (thanks Morgan, KQ4WLR): at a park (activating), on a summit
-  (activating), at home (hunting, chasing, DX), or a contest. The first three pick their log type; a contest shows
-  the list of contests.
+- **New log starts with the type of log** (thanks Morgan, KQ4WLR): at a park (activating), on a summit
+  (activating), General Logging (DX), or Contest, in a dropdown. The first three pick their log type; Contest shows
+  the list of contests, without the general log types.
 - **Activating, at a glance.** A park or summit log has a strip over the logging screen: **Activating** your park or
   summit, with today's count toward it (10 for POTA, 4 for SOTA). A **Role** column tags each contact: Activation,
   P2P or S2S, or Dupe, or Check for a park or summit that isn't one (hover for why). An everyday log has the column
