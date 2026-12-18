@@ -273,6 +273,14 @@
     if (typeof path === "string") lotw.tqsl_path = path;
   }
 
+  /** Each provider's mark, beside its name. */
+  const CLOUD_LOGOS: Record<string, string> = {
+    onedrive:
+      '<svg viewBox="0 0 24 16" aria-hidden="true"><path fill="#0364B8" d="M9.6 2.6a6.2 6.2 0 0 1 10.3 3.3 4.6 4.6 0 0 1 .4 9.1H5.2a4.6 4.6 0 0 1-1-9.1 5.7 5.7 0 0 1 5.4-3.3z"/><path fill="#28A8EA" d="M9.6 2.6a6.2 6.2 0 0 1 10.3 3.3A4.6 4.6 0 0 1 24 10.4 4.6 4.6 0 0 1 20.3 15H11z" opacity=".85"/></svg>',
+    dropbox:
+      '<svg viewBox="0 0 43 40" aria-hidden="true"><path fill="#0061FF" d="M12.5 0 0 8.1l8.6 6.9 12.6-7.8zM0 21.9l12.5 8.2 8.7-7.3-12.6-7.8zm21.2.9 8.8 7.3 12.4-8.1-8.6-6.9zm21.2-14.7L30 0l-8.8 7.3 12.6 7.8zM21.3 24.4l-8.8 7.3-3.7-2.5V32l12.5 7.5L33.8 32v-2.8l-3.8 2.5z"/></svg>',
+  };
+
   // Cloud backups: the account, kept fresh while the section is open (an upload may be under way).
   let cloud = $state<CloudStatus | null>(null);
   let cloudBusy = $state(false);
@@ -1255,7 +1263,7 @@
     </p>
     <h3>Backups in the cloud</h3>
     {#if cloud?.provider}
-      <p class="status ok">Connected to {cloud.provider_name}{cloud.account ? `: ${cloud.account}` : ""}</p>
+      <p class="status ok"><span class="cloudlogo">{@html CLOUD_LOGOS[cloud.provider] ?? ""}</span>Connected to {cloud.provider_name}{cloud.account ? `: ${cloud.account}` : ""}</p>
       <p class="status" class:bad={!!cloud.error}>
         {cloud.busy
           ? "Uploading…"
@@ -1277,7 +1285,7 @@
       <div class="row">
         {#each cloud.available as [id, name, ready] (id)}
           <button onclick={() => cloudDo(() => api.cloudConnect(id), "")} disabled={cloudBusy || !ready} title={ready ? `Sign in to ${name} in your browser` : `${name} isn't available in this version yet`}>
-            {cloudBusy ? "Waiting for the browser…" : `Connect ${name}…`}
+            <span class="cloudlogo">{@html CLOUD_LOGOS[id] ?? ""}</span>{cloudBusy ? "Waiting for the browser…" : `Connect ${name}…`}
           </button>
         {/each}
       </div>
@@ -1337,6 +1345,17 @@
 
 
 <style>
+  .cloudlogo {
+    display: inline-flex;
+    width: 1.3em;
+    height: 1.1em;
+    margin-right: 0.45em;
+    vertical-align: -0.2em;
+  }
+  .cloudlogo :global(svg) {
+    width: 100%;
+    height: 100%;
+  }
   .form {
     display: flex;
     flex-direction: column;

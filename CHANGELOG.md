@@ -30,6 +30,7 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   computer. Google Drive is to follow.
 - **Backups in the cloud: Dropbox,** as with OneDrive: Connect Dropbox signs in once, and each backup goes to
   QSOXchange's folder under Apps in your Dropbox.
+- **The cloud backup buttons have the Microsoft OneDrive and Dropbox logos.**
 - **Your settings in one file.** Settings › Backups › Save settings to a file keeps all of QSOXchange's settings, your
   own contests, voice recordings and the window's layout and preferences in one .zip; Restore settings puts them
   back, on this computer or another, and restarts. Logs aren't in it: they're in the database and its backups.
