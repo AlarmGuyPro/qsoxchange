@@ -204,6 +204,7 @@ pub fn run() {
             commands::get_log,
             commands::update_setup,
             commands::check_qso,
+            commands::spot_status,
             commands::log_qso,
             commands::update_qso,
             commands::delete_qso,

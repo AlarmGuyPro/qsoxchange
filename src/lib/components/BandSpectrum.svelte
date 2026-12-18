@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, errorText, hhmm, type QsoRow, type Spot } from "$lib/api";
+  import { api, errorText, hhmm, type QsoRow, type Spot, type SpotStatus } from "$lib/api";
   import { PLANS, spotMode, type Segment } from "$lib/bandplan";
   import { loadVerdictData, stationVerdict } from "$lib/verdict.svelte";
   import { verdictText, type Reason } from "$lib/verdict";
@@ -341,7 +341,7 @@
    * country, or new on this band or mode. "minor" is worth a look but not a new one (an award's new unit, a
    * confirmation still to get); "worked" is nothing new.
    */
-  type Kind = "chase" | "new" | "band" | "minor" | "worked";
+  type Kind = "chase" | "new" | "band" | "minor" | "worked" | "mult" | "dupe";
   const KIND_OF: Record<Reason["kind"], Kind> = {
     chase: "chase",
     country: "new",
@@ -351,14 +351,46 @@
     confirm: "minor",
     lotw: "minor",
   };
-  /** A kind worth breaking off for: it glows, and the next-needed keys stop on it. */
-  const isNeeded = (k: Kind) => k === "chase" || k === "new" || k === "band";
+  /** A kind worth breaking off for: it glows, and in an everyday log the next-needed keys stop on it. */
+  const isNeeded = (k: Kind) => k === "chase" || k === "new" || k === "band" || k === "mult";
+  /** Where the next-needed keys stop: a needed station, or in a contest any station that isn't a dupe. */
+  const stopsAt = (k: Kind) => (general ? isNeeded(k) : k !== "dupe");
+  /** The look a kind takes: a new multiplier glows as a new country does. */
+  const cls = (k: Kind) => (k === "mult" ? "new" : k);
+
+  // ── A contest log: each spot judged by the contest's own rules, as N1MM+'s band map does ────────────
+  /** Each call's status in the contest, from the backend; empty in an everyday log. */
+  let contestStatus = $state.raw(new Map<string, SpotStatus>());
+  let statusAsk = 0;
+  $effect(() => {
+    if (general) {
+      contestStatus = new Map();
+      return;
+    }
+    // Asked again when the band's spots change, and when a contact is logged (a new dupe, a mult taken).
+    void qsos;
+    const latest = new Map<string, Spot>();
+    for (const s of spots) if (s.band === band && now - new Date(s.time).getTime() <= SHOW_MS) latest.set(s.call, s);
+    const list = [...latest.values()];
+    const ask = ++statusAsk;
+    const timer = setTimeout(() => {
+      api
+        .spotStatus(list.map((s) => ({ call: s.call, band, mode: spotMode(band, s.freq_khz, s.comment) ?? "", freq_khz: s.freq_khz })))
+        .then((got) => {
+          if (ask === statusAsk) contestStatus = new Map(list.map((s, i) => [s.call, got[i]]));
+        })
+        .catch(() => {});
+    }, 250);
+    return () => clearTimeout(timer);
+  });
+  const contestKind = (st: SpotStatus | undefined): Kind =>
+    !st ? "worked" : st.dupe || st.invalid ? "dupe" : st.new_mult ? "mult" : "worked";
 
   /** Each call's verdict on this band, as the DX cluster has it: every reason, best first. */
   let judged = $derived.by(() => {
     const out = new Map<string, { kind: Kind; top: Reason | null; why: string }>();
     for (const s of spots) {
-      if (s.band !== band || out.has(s.call)) continue;
+      if (!general || s.band !== band || out.has(s.call)) continue;
       const v = stationVerdict(
         { call: s.call, dxcc: s.dxcc, band: s.band, mode: spotMode(s.band, s.freq_khz, s.comment) ?? null, cont: s.cont, cqz: s.cqz, country: s.country },
         qsos,
@@ -369,9 +401,10 @@
     }
     return out;
   });
-  const kindOf = (s: Spot): Kind => judged.get(s.call)?.kind ?? "worked";
+  const kindOf = (s: Spot): Kind => (general ? (judged.get(s.call)?.kind ?? "worked") : contestKind(contestStatus.get(s.call)));
   /** The tag on a needed spot's label: CHASE, ATNO, the band, or the mode. */
   const tagOf = (s: Spot) => {
+    if (!general) return kindOf(s) === "mult" ? "MULT" : "";
     const j = judged.get(s.call);
     return j && isNeeded(j.kind) ? (j.top?.short ?? "") : "";
   };
@@ -461,7 +494,8 @@
       return { s, kind, x, w, dotY, ly: -1 };
     });
     const taken: { l: number; r: number; t: number }[] = [];
-    const order = [...placed].sort((a, b) => Number(!isNeeded(a.kind)) - Number(!isNeeded(b.kind)));
+    const rank = (k: Kind) => (isNeeded(k) ? 0 : k === "dupe" ? 2 : 1);
+    const order = [...placed].sort((a, b) => rank(a.kind) - rank(b.kind));
     for (const m of order) {
       const l = Math.max(0, Math.min(width - m.w, m.x - m.w / 2));
       const r = l + m.w;
@@ -550,7 +584,15 @@
   );
   /** A kind's colour on the canvases, as "r, g, b": the chase list in the app's colour, as the DX cluster has it. */
   const rgbOf = (k: Kind) =>
-    k === "chase" ? accentRgb.split(" ").join(", ") : k === "new" ? need.new : k === "band" ? need.band : ink.rgb;
+    k === "chase"
+      ? accentRgb.split(" ").join(", ")
+      : k === "new" || k === "mult"
+        ? need.new
+        : k === "band"
+          ? need.band
+          : k === "dupe"
+            ? "128, 128, 128"
+            : ink.rgb;
 
   /** The radio's passband: CW round its frequency, data and phone on their sideband (lower below 10 MHz for phone). */
   let passband = $derived.by(() => {
@@ -736,7 +778,7 @@
       const x = st.at * W - w / 2;
       const rgb = rgbOf(st.kind);
       const grd = g.createLinearGradient(0, 0, 0, Math.max(1, y1));
-      grd.addColorStop(0, `rgba(${rgb}, ${isNeeded(st.kind) ? 0.95 : 0.75})`);
+      grd.addColorStop(0, `rgba(${rgb}, ${isNeeded(st.kind) ? 0.95 : st.kind === "dupe" ? 0.35 : 0.75})`);
       grd.addColorStop(1, `rgba(${rgb}, 0.18)`);
       g.fillStyle = grd;
       g.shadowColor = `rgba(${rgb}, 0.7)`;
@@ -825,6 +867,7 @@
   }
 
   let needed = $derived(onBand.filter((m) => isNeeded(m.kind)).length);
+  let dupes = $derived(onBand.filter((m) => m.kind === "dupe").length);
 
   /** A spot's tooltip: who and where, then every reason to work it and the beam heading, as the DX cluster has them. */
   function describe(s: Spot): string {
@@ -832,7 +875,18 @@
     if (s.dxpedition) parts.push(`DXpedition to ${s.dxpedition.entity}`);
     if (s.comment) parts.push(s.comment);
     parts.push(`spotted by ${s.spotter} at ${hhmm(s.time)}`);
-    const why = judged.get(s.call)?.why || `Worked on ${band}`;
+    const st = contestStatus.get(s.call);
+    const why = general
+      ? judged.get(s.call)?.why || `Worked on ${band}`
+      : !st
+        ? ""
+        : st.invalid
+          ? "Doesn't count in this contest"
+          : st.dupe
+            ? `Dupe: worked already on ${band}`
+            : [st.new_mult ? `New multiplier: ${st.mult}` : st.mult ? `Multiplier ${st.mult}, worked` : "", `${st.points} ${st.points === 1 ? "point" : "points"}`]
+                .filter(Boolean)
+                .join(" · ");
     return `${parts.filter(Boolean).join(" · ")}\n${why}`;
   }
 
@@ -847,7 +901,7 @@
   export function stepNeeded(dir: 1 | -1): Spot | null {
     const s = nextNeeded(dir);
     clearTimeout(nextTimer);
-    nextNote = s ? "" : `No needed station further ${dir > 0 ? "up" : "down"} ${band}`;
+    nextNote = s ? "" : `No ${general ? "needed station" : "station to work"} further ${dir > 0 ? "up" : "down"} ${band}`;
     if (!s) nextTimer = setTimeout(() => (nextNote = ""), 3000);
     return s;
   }
@@ -857,7 +911,7 @@
     if (!plan) return [];
     const latest = new Map<string, Spot>();
     for (const s of spots) if (s.band === band && now - new Date(s.time).getTime() <= SHOW_MS) latest.set(s.call, s);
-    return [...latest.values()].filter((s) => isNeeded(kindOf(s))).sort((a, b) => a.freq_khz - b.freq_khz);
+    return [...latest.values()].filter((s) => stopsAt(kindOf(s))).sort((a, b) => a.freq_khz - b.freq_khz);
   });
 
   export function nextNeeded(dir: 1 | -1): Spot | null {
@@ -921,10 +975,10 @@
       {#each marks as m (m.s.call)}
         {#if m.ly >= 0}
           {#if m.dotY - (m.ly + LABEL_H) > 3}
-            <span class="lead {m.kind}" style:left="{m.dotX}px" style:top="{m.ly + LABEL_H}px" style:height="{m.dotY - (m.ly + LABEL_H)}px"></span>
+            <span class="lead {cls(m.kind)}" style:left="{m.dotX}px" style:top="{m.ly + LABEL_H}px" style:height="{m.dotY - (m.ly + LABEL_H)}px"></span>
           {/if}
           <button
-            class="chip {m.kind}"
+            class="chip {cls(m.kind)}"
             class:picked={m.s.call === picked}
             class:dxp={!!m.s.dxpedition}
             class:typing={fresh.has(m.s.call)}
@@ -940,15 +994,15 @@
         {/if}
         {#if fresh.has(m.s.call)}
           <!-- Just arrived: a ripple spreads from it (bigger for a needed one). -->
-          <span class="ripple {m.kind}" style:left="{m.dotX}px" style:top="{m.dotY}px"></span>
+          <span class="ripple {cls(m.kind)}" style:left="{m.dotX}px" style:top="{m.dotY}px"></span>
         {/if}
         {#if isNeeded(m.kind)}
           <!-- A beam of light down to the baseline and a halo, so needed spots stand out. -->
-          <span class="beam {m.kind}" style:left="{m.dotX}px" style:top="{m.dotY}px"></span>
-          <span class="halo {m.kind}" style:left="{m.dotX}px" style:top="{m.dotY}px"></span>
+          <span class="beam {cls(m.kind)}" style:left="{m.dotX}px" style:top="{m.dotY}px"></span>
+          <span class="halo {cls(m.kind)}" style:left="{m.dotX}px" style:top="{m.dotY}px"></span>
         {/if}
         <button
-          class="dot {m.kind}"
+          class="dot {cls(m.kind)}"
           class:picked={m.s.call === picked}
           style:left="{m.dotX}px"
           style:top="{m.dotY}px"
@@ -989,12 +1043,12 @@
         class="summary"
         class:hidden={!!nextNote}
         title={(onBand.length
-          ? `${onBand.length} spots · ${needed} needed${hiddenLabels ? ` · ${hiddenLabels} unlabelled (hover the dots, or zoom)` : ""}`
+          ? `${onBand.length} spots · ${general ? `${needed} needed` : `${needed} new mults · ${dupes} dupes`}${hiddenLabels ? ` · ${hiddenLabels} unlabelled (hover the dots, or zoom)` : ""}`
           : `No spots ${range ? "here" : `on ${band}`} in the last 30 minutes`) +
           (range ? ` · ${(view.hi - view.lo).toFixed(view.hi - view.lo < 20 ? 1 : 0)} kHz in view · double-click to reset` : "")}
       >
         {onBand.length
-          ? `${onBand.length} spots · ${needed} needed${hiddenLabels ? ` · ${hiddenLabels} unlabelled (hover the dots, or zoom)` : ""}`
+          ? `${onBand.length} spots · ${general ? `${needed} needed` : `${needed} new mults · ${dupes} dupes`}${hiddenLabels ? ` · ${hiddenLabels} unlabelled (hover the dots, or zoom)` : ""}`
           : `No spots ${range ? "here" : `on ${band}`} in the last 30 minutes`}
         {range ? ` · ${(view.hi - view.lo).toFixed(view.hi - view.lo < 20 ? 1 : 0)} kHz in view · double-click to reset` : ""}
       </span>
@@ -1003,15 +1057,19 @@
         class="act"
         onclick={() => stepNeeded(-1)}
         disabled={!bandNeeded.length}
-        title="The next needed station down the band: tune to it and fill its call in (Ctrl+↓)"
-        aria-label="Next needed station down the band">◀ Needed</button
+        title={general
+          ? "The next needed station down the band: tune to it and fill its call in (Ctrl+↓)"
+          : "The next station down the band that isn't a dupe: tune to it and fill its call in (Ctrl+↓)"}
+        aria-label="Next needed station down the band">◀ {general ? "Needed" : "Next"}</button
       >
       <button
         class="act"
         onclick={() => stepNeeded(1)}
         disabled={!bandNeeded.length}
-        title="The next needed station up the band: tune to it and fill its call in (Ctrl+↑)"
-        aria-label="Next needed station up the band">Needed ▶</button
+        title={general
+          ? "The next needed station up the band: tune to it and fill its call in (Ctrl+↑)"
+          : "The next station up the band that isn't a dupe: tune to it and fill its call in (Ctrl+↑)"}
+        aria-label="Next needed station up the band">{general ? "Needed" : "Next"} ▶</button
       >
       <button class="act zoom" onclick={() => zoomBy(1 / 0.6)} disabled={!range} title="Zoom out (or the - key)" aria-label="Zoom out">−</button>
       <button class="act zoom" onclick={() => zoomBy(0.6)} title="Zoom in (or the + key). You can also drag across the spectrum to zoom into a stretch of it" aria-label="Zoom in">+</button>
@@ -1226,6 +1284,14 @@
   }
   .summary.note {
     color: var(--warn, inherit);
+  }
+  /* A contest's dupe: greyed, as in N1MM+'s band map. */
+  .chip.dupe {
+    opacity: 0.45;
+    text-decoration: line-through;
+  }
+  .dot.dupe {
+    opacity: 0.4;
   }
   .chip.minor {
     border-style: dashed;

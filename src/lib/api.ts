@@ -483,6 +483,17 @@ export interface Place {
   lon: number;
 }
 
+/** What a spotted station would be worth in the open contest, by its rules (the band spectrum's contest view). */
+export interface SpotStatus {
+  dupe: boolean;
+  /** The contest wouldn't count it at all. */
+  invalid: boolean;
+  new_mult: boolean;
+  /** The multiplier it counts toward, when a spot is enough to tell. */
+  mult: string;
+  points: number;
+}
+
 export interface CheckResult {
   result: QsoResult;
   sent_nr: string;
@@ -1255,6 +1266,9 @@ export const api = {
   closeLog: () => invoke<void>("close_log"),
   getLog: () => routed<LogView | null>("get_log").then((v) => v && fillView(v)),
   updateSetup: (setup: LogSetup) => invoke<LogView>("update_setup", { setup }).then(fillView),
+  /** Each spotted station judged as the entry line judges a call: a dupe, a new multiplier, or a contact that counts. */
+  spotStatus: (spots: { call: string; band: string; mode: string; freq_khz: number | null }[]) =>
+    routed<SpotStatus[]>("spot_status", { spots }),
   checkQso: (input: QsoInput) =>
     routed<CheckResult>("check_qso", { input }).then((c) => ({
       ...c,

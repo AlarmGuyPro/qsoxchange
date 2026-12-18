@@ -517,6 +517,13 @@ fn dispatch(host: &dyn Host, session: u64, operator: &str, cmd: &str, a: Value) 
             }
             out(commands::check_qso_inner(state, args::<A>(a)?.input)?)
         }
+        "spot_status" => {
+            #[derive(Deserialize)]
+            struct A {
+                spots: Vec<QsoInput>,
+            }
+            out(commands::spot_status_inner(state, args::<A>(a)?.spots)?)
+        }
         "log_qso" => {
             #[derive(Deserialize)]
             struct A {

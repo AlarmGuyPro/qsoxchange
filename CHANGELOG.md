@@ -18,6 +18,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **Next needed station**: Ctrl+↑ and Ctrl+↓ (⌘ on a Mac), or **◀ Needed** and **Needed ▶** under the band spectrum,
   go to the next needed station up or down the band, tune there and fill its call in. Zoomed in, the spectrum moves
   to show it.
+- **The band spectrum in a contest log** works as N1MM+'s band map does, by the contest's own rules: a dupe is greyed
+  and struck through, a new multiplier glows orange and is tagged MULT, and the rest are contacts that count. **◀ Next**
+  and **Next ▶** (Ctrl+↑/↓) skip the dupes. Point at a spot for its multiplier and points.
 
 ### Changed
 

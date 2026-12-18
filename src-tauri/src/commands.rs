@@ -1732,6 +1732,60 @@ pub fn check_qso(state: State<AppState>, input: QsoInput) -> CmdResult<CheckResu
     check_qso_inner(&state, input)
 }
 
+/// What a spotted station would be worth in this contest, by its rules: a dupe, a new multiplier, or a contact that
+/// counts. For the band spectrum's contest view, like N1MM+'s band map.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct SpotStatus {
+    dupe: bool,
+    /// The contest wouldn't count it at all (a band it doesn't use, a station that can't be worked).
+    invalid: bool,
+    new_mult: bool,
+    /// The multiplier it counts toward, when a spot is enough to tell (a country, a prefix, a zone already received).
+    mult: String,
+    points: f64,
+}
+
+/// Each spotted station judged as the entry line judges a call typed in, in one go. In a general log, nothing.
+#[tauri::command(async)]
+pub fn spot_status(state: State<AppState>, spots: Vec<QsoInput>) -> CmdResult<Vec<SpotStatus>> {
+    spot_status_inner(&state, spots)
+}
+
+pub fn spot_status_inner(state: &AppState, spots: Vec<QsoInput>) -> CmdResult<Vec<SpotStatus>> {
+    with_log(state, |log| {
+        if log.def.general {
+            return Ok(vec![SpotStatus::default(); spots.len()]);
+        }
+        let cty = state.cty.guard();
+        Ok(spots
+            .iter()
+            .map(|input| {
+                let mut draft = draft_qso(log, input);
+                // As the entry line does: the exchange and grid last received from this station, where the spot has
+                // none, so a zone or state already known counts toward its multiplier.
+                if draft.rcvd_exch.is_empty()
+                    && let Some(q) = log.qsos.iter().rev().find(|q| q.call == draft.call && !q.rcvd_exch.is_empty())
+                {
+                    draft.rcvd_exch = q.rcvd_exch.clone();
+                }
+                if draft.rcvd_locator.is_empty()
+                    && let Some(q) = log.qsos.iter().rev().find(|q| q.call == draft.call && !q.rcvd_locator.is_empty())
+                {
+                    draft.rcvd_locator = q.rcvd_locator.clone();
+                }
+                let r = engine::check(&log.def, &log.setup, &log.qsos, &draft, &cty);
+                SpotStatus {
+                    dupe: r.dupe,
+                    invalid: r.invalid.is_some(),
+                    new_mult: r.new_mult && !r.mult.is_empty(),
+                    mult: r.mult,
+                    points: r.points,
+                }
+            })
+            .collect())
+    })
+}
+
 pub fn check_qso_inner(state: &AppState, input: QsoInput) -> CmdResult<CheckResult> {
     let mut checked = with_log(state, |log| {
         let mut draft = draft_qso(log, &input);
@@ -4247,6 +4301,38 @@ mod tests {
                 assert!(odd["warning"].as_str().unwrap_or_default().contains(warning), "{contest}: {odd}");
             }
         }
+    }
+
+    #[test]
+    fn spots_in_a_contest_are_judged_as_dupes_new_mults_or_contacts_that_count() {
+        let dir = std::env::temp_dir().join(format!("qsox-spot-status-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("cty.csv"), CTY).unwrap();
+        let state = AppState::new(&dir, &dir);
+        let setup: LogSetup =
+            serde_json::from_str(r#"{"contest_id":"cqwpx-ssb","start":"2026-12-15T00:00:00Z","station":{"callsign":"W1AW"}}"#).unwrap();
+        let db = Database::create(&dir.join("t.qsodb")).unwrap();
+        let id = db.create_log("WPX", &setup).unwrap();
+        start_log(&state, &db, id).unwrap();
+        let input = |call: &str| QsoInput {
+            call: call.into(),
+            band: "20m".into(),
+            mode: "SSB".into(),
+            time: Some("2026-12-15T01:00:00Z".parse().unwrap()),
+            sent_rst: "59".into(),
+            rcvd_rst: "59".into(),
+            rcvd_nr: "1".into(),
+            ..Default::default()
+        };
+        log_qso_inner(&state, None, input("JA1ABC"), None, true).unwrap();
+        let later = |call: &str| QsoInput { time: Some("2026-12-15T02:00:00Z".parse().unwrap()), ..input(call) };
+        let got = spot_status_inner(&state, vec![later("JA1ABC"), later("JA1XYZ"), later("JA2XYZ")]).unwrap();
+        // Worked already on 20m: a dupe.
+        assert!(got[0].dupe, "{:?}", got[0]);
+        // A new station with a prefix already worked (JA1): it counts, but isn't a new multiplier.
+        assert!(!got[1].dupe && !got[1].new_mult && got[1].points > 0.0, "{:?}", got[1]);
+        // JA2 is a prefix not worked yet: a new multiplier.
+        assert!(!got[2].dupe && got[2].new_mult && got[2].mult == "JA2", "{:?}", got[2]);
     }
 
     #[test]
