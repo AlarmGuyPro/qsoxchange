@@ -22,6 +22,8 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **New Year:** a countdown to 0000Z beside the clock on 31 December, and fireworks on the waterfall for a minute
   after 0000Z and after midnight where you are. Each year's first contact has 🎆 beside the call in the log.
 - **Fairy lights along the top of the band spectrum** in the festive season, with the snow: ❄ turns them all off.
+- **The year in review's holidays card:** your first contact of the year, and how many contacts and countries on
+  Christmas Day and New Year's Day.
 
 ## [26.12.37] - 2026-12-18
 

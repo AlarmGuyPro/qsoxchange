@@ -100,6 +100,15 @@
     // The rarest catch: worked this year, fewest contacts with it in the whole log.
     const rare = [...worked].sort((a, b) => (everCount.get(a) ?? 0) - (everCount.get(b) ?? 0))[0];
     const calls = new Set(mine.map((q) => q.call)).size;
+    // The holidays: the year's first contact, and Christmas Day and New Year's Day (UTC).
+    const first = mine.reduce<QsoRow | null>((a, q) => (!a || q.time < a.time ? q : a), null);
+    const onDay = (month: number, day: number) => {
+      const qs = mine.filter((q) => {
+        const t = new Date(q.time);
+        return t.getUTCMonth() === month && t.getUTCDate() === day;
+      });
+      return { count: qs.length, countries: new Set(qs.map((q) => q.dxcc).filter((d) => d != null)).size };
+    };
     return {
       total: mine.length,
       calls,
@@ -113,10 +122,13 @@
       modeList,
       rare: rare != null ? { name: countryName.get(rare) ?? `DXCC ${rare}`, times: everCount.get(rare) ?? 0 } : null,
       daysOn: days.size,
+      first,
+      christmas: onDay(11, 25),
+      newYearsDay: onDay(0, 1),
     };
   });
 
-  const CARDS = 7;
+  const CARDS = 8;
   function go(n: number) {
     card = Math.max(0, Math.min(CARDS - 1, n));
     cardAt = performance.now();
@@ -268,6 +280,21 @@
         text(st.rare.name, 80, 560, size, "#ffffff", 900);
         text(st.rare.times === 1 ? "worked just once" : `worked only ${st.rare.times} times`, 90, 660, 52, accent, 700);
       }
+    } else if (card === 6) {
+      label("The holidays");
+      if (st.first) {
+        const t = new Date(st.first.time);
+        text(`Your first contact of ${year}`, 80, 290, 44, "#c9d1da", 500);
+        text(st.first.call, 80, 420, st.first.call.length > 9 ? 110 : 140, "#ffffff", 900);
+        text(`${t.toLocaleDateString("en-AU", { day: "numeric", month: "long", timeZone: "UTC" })}, ${t.toISOString().slice(11, 16)}Z · ${st.first.band} ${st.first.mode}`, 90, 490, 38, accent, 700);
+      }
+      const day = (title: string, d: { count: number; countries: number }, y: number) => {
+        text(title, 80, y, 44, "#c9d1da", 500);
+        text(d.count ? fmt(d.count * k) : "–", 80, y + 130, 120, "#ffffff", 900);
+        text(d.count ? `contacts, ${d.countries} ${d.countries === 1 ? "country" : "countries"}` : "off the air", 330, y + 110, 40, accent, 700);
+      };
+      day("🎄 Christmas Day", st.christmas, 620);
+      day("🎆 New Year's Day", st.newYearsDay, 830);
     } else {
       label(`${year} in numbers`);
       const tiles: [string, string][] = [
