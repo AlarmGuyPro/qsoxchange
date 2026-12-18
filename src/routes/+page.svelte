@@ -411,8 +411,10 @@
     if (!view || assistedNote(view) || isMyCall(s.call, myCall())) return;
     const general = view.contest.general;
     const v = stationVerdict(s, view.qsos, { general, myCall: myCall(), locator: view.setup.station.locator });
-    // The chase list always; the rest as ticked under Settings › DX cluster.
-    const wanted = v.reasons.filter((r) => r.kind === "chase" || levels.includes(r.kind));
+    // The chase list always; the rest as ticked under Settings › DX cluster, but not in a park or summit activation,
+    // where you're running stations, not hunting countries.
+    const activating = view.contest.number_rules === "pota" || view.contest.number_rules === "sota";
+    const wanted = v.reasons.filter((r) => r.kind === "chase" || (!activating && levels.includes(r.kind)));
     if (!wanted.length) return;
     const urgent = wanted[0].weight >= URGENT;
     // In a contest, only what's worth breaking off for.
@@ -1519,11 +1521,10 @@
   }
 
   // Fetching by itself (Settings › Confirmations): soon after a general log opens, unless that log was fetched into in
-  // the last half hour, then every six hours while it's open. Not into another computer's log, nor into a park
-  // activation's, which is usually out of reach of the internet (Fetch confirmations still works when asked).
-  let autoLog = $derived(
-    view && view.contest.general && view.contest.number_rules !== "pota" && !joined && autoFetch.on ? view.path : null,
-  );
+  // the last half hour, then every six hours while it's open. Not into another computer's log, nor into a park or
+  // summit activation's, which is usually out of reach of the internet (Fetch confirmations still works when asked).
+  let fieldLog = $derived(view?.contest.number_rules === "pota" || view?.contest.number_rules === "sota");
+  let autoLog = $derived(view && view.contest.general && !fieldLog && !joined && autoFetch.on ? view.path : null);
   $effect(() => {
     const log = autoLog;
     if (!log) return;

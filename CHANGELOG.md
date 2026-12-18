@@ -7,6 +7,15 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [Unreleased]
+
+### Changed
+
+- **Summit logs don't fetch confirmations by themselves**, as park logs already don't: on a summit there's usually
+  no internet. Fetch confirmations (LoTW, Club Log, QRZ and eQSL) still works when you ask for it.
+- **No NEEDED popups in park and summit logs**: while activating, a needed country (or band, mode or award) spotted
+  or decoded doesn't pop up. Stations on your chase list still do.
+
 ## [26.12.36] - 2026-12-18
 
 26.12.35 wasn't released on its own: its changes come out in this version.
