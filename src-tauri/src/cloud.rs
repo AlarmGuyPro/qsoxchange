@@ -1,9 +1,9 @@
-//! Backups sent to the operator's own cloud storage: OneDrive now, with Dropbox and Google Drive to follow.
+//! Backups sent to the operator's own cloud storage: Microsoft OneDrive and Dropbox, with Google Drive to follow.
 //!
 //! Connecting signs in once in the browser (OAuth with PKCE, answered on a port of this computer's own), and what
 //! comes back is kept in `cloud.json` beside the settings, readable only by you, and apart from the settings so that
 //! saving them can't put back a sign-in the provider has since replaced. After each backup, the newest is uploaded to
-//! QSOXchange's own folder in the account (OneDrive's Apps/QSOXchange), if it isn't there already, and the oldest
+//! QSOXchange's own folder in the account (under Apps, in each), if it isn't there already, and the oldest
 //! there past the number kept are removed. Nothing is sent anywhere but the operator's own account.
 
 use crate::backup::{self, BackupConfig};
@@ -24,11 +24,19 @@ const ONEDRIVE_CLIENT_ID: &str = "f5160a27-eb1f-4696-8660-6b8102b32489";
 const MS_AUTH: &str = "https://login.microsoftonline.com/common/oauth2/v2.0";
 const MS_SCOPE: &str = "Files.ReadWrite.AppFolder User.Read offline_access";
 const GRAPH: &str = "https://graph.microsoft.com/v1.0";
-/// Upload pieces: a multiple of 320 KiB, as OneDrive asks.
+/// QSOXchange's app with Dropbox (its app key; the sign-in uses PKCE, so no secret).
+const DROPBOX_CLIENT_ID: &str = "8cf4g31ejia21qy";
+/// Dropbox takes the browser back only to an address registered exactly, port and all.
+const DROPBOX_PORT: u16 = 58283;
+const DROPBOX_AUTH: &str = "https://www.dropbox.com/oauth2/authorize";
+const DROPBOX_TOKEN: &str = "https://api.dropboxapi.com/oauth2/token";
+const DROPBOX_API: &str = "https://api.dropboxapi.com/2";
+const DROPBOX_CONTENT: &str = "https://content.dropboxapi.com/2";
+/// Upload pieces: a multiple of 320 KiB, as OneDrive asks (Dropbox takes any size).
 const CHUNK: u64 = 320 * 1024 * 32;
 
 /// The providers that can be connected, as the settings list them.
-pub const PROVIDERS: [(&str, &str); 1] = [("onedrive", "Microsoft OneDrive")];
+pub const PROVIDERS: [(&str, &str); 2] = [("onedrive", "Microsoft OneDrive"), ("dropbox", "Dropbox")];
 
 /// The account connected, as kept in cloud.json.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -77,6 +85,7 @@ fn provider_name(id: &str) -> String {
 fn client_id(provider: &str) -> &'static str {
     match provider {
         "onedrive" => ONEDRIVE_CLIENT_ID,
+        "dropbox" => DROPBOX_CLIENT_ID,
         _ => "",
     }
 }
@@ -104,6 +113,7 @@ async fn json(resp: reqwest::Response) -> Result<Value, String> {
     }
     let said = body["error_description"]
         .as_str()
+        .or(body["error_summary"].as_str())
         .or(body["error"]["message"].as_str())
         .or(body["error"].as_str())
         .unwrap_or("")
@@ -112,6 +122,16 @@ async fn json(resp: reqwest::Response) -> Result<Value, String> {
         .unwrap_or("")
         .to_string();
     Err(if said.is_empty() { format!("the server said {code}") } else { said })
+}
+
+/// A token endpoint for each provider: OneDrive's asks for the scope again, Dropbox's doesn't.
+fn token_url(provider: &str) -> String {
+    if provider == "dropbox" { DROPBOX_TOKEN.to_string() } else { format!("{MS_AUTH}/token") }
+}
+
+/// Dropbox's request arguments go in a header, which must be plain ASCII.
+fn header_json(v: &Value) -> String {
+    v.to_string().chars().map(|c| if c.is_ascii() { c.to_string() } else { format!("\\u{:04x}", c as u32) }).collect()
 }
 
 impl Cloud {
@@ -161,21 +181,26 @@ impl Cloud {
         let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
         let state = random(16)?;
         // The browser comes back to this computer: to whichever of its own addresses "localhost" is there.
-        let v4 = TcpListener::bind("127.0.0.1:0").await.map_err(|e| e.to_string())?;
+        let dropbox = provider == "dropbox";
+        let v4 = TcpListener::bind(("127.0.0.1", if dropbox { DROPBOX_PORT } else { 0 }))
+            .await
+            .map_err(|e| format!("Couldn't wait for the browser on this computer: {e}"))?;
         let port = v4.local_addr().map_err(|e| e.to_string())?.port();
         let v6 = TcpListener::bind(("::1", port)).await.ok();
         let redirect = format!("http://localhost:{port}");
-        let mut url = reqwest::Url::parse(&format!("{MS_AUTH}/authorize")).map_err(|e| e.to_string())?;
+        let mut url = reqwest::Url::parse(&if dropbox { DROPBOX_AUTH.to_string() } else { format!("{MS_AUTH}/authorize") }).map_err(|e| e.to_string())?;
         url.query_pairs_mut()
             .append_pair("client_id", client)
             .append_pair("response_type", "code")
             .append_pair("redirect_uri", &redirect)
-            .append_pair("response_mode", "query")
-            .append_pair("scope", MS_SCOPE)
             .append_pair("code_challenge", &challenge)
             .append_pair("code_challenge_method", "S256")
-            .append_pair("state", &state)
-            .append_pair("prompt", "select_account");
+            .append_pair("state", &state);
+        if dropbox {
+            url.query_pairs_mut().append_pair("token_access_type", "offline");
+        } else {
+            url.query_pairs_mut().append_pair("response_mode", "query").append_pair("scope", MS_SCOPE).append_pair("prompt", "select_account");
+        }
         open(url.as_str())?;
 
         let code = tokio::time::timeout(Duration::from_secs(300), async {
@@ -217,27 +242,30 @@ impl Cloud {
         .map_err(|_| "Sign-in took too long (5 minutes). Try again.".to_string())??;
 
         let http = http()?;
-        let tokens = json(
-            http.post(format!("{MS_AUTH}/token"))
-                .form(&[
-                    ("client_id", client),
-                    ("grant_type", "authorization_code"),
-                    ("code", &code),
-                    ("redirect_uri", &redirect),
-                    ("code_verifier", &verifier),
-                    ("scope", MS_SCOPE),
-                ])
-                .send()
-                .await
-                .map_err(|e| e.to_string())?,
-        )
-        .await?;
+        let mut form = vec![
+            ("client_id", client),
+            ("grant_type", "authorization_code"),
+            ("code", code.as_str()),
+            ("redirect_uri", redirect.as_str()),
+            ("code_verifier", verifier.as_str()),
+        ];
+        if !dropbox {
+            form.push(("scope", MS_SCOPE));
+        }
+        let tokens = json(http.post(token_url(provider)).form(&form).send().await.map_err(|e| e.to_string())?).await?;
         let access = tokens["access_token"].as_str().ok_or("No access was given")?;
         let refresh = tokens["refresh_token"].as_str().ok_or("No lasting sign-in was given")?.to_string();
-        let me = json(http.get(format!("{GRAPH}/me?$select=displayName,userPrincipalName")).bearer_auth(access).send().await.map_err(|e| e.to_string())?)
-            .await
-            .unwrap_or(Value::Null);
-        let who = [me["displayName"].as_str(), me["userPrincipalName"].as_str()].into_iter().flatten().collect::<Vec<_>>();
+        let who = if dropbox {
+            let me = json(http.post(format!("{DROPBOX_API}/users/get_current_account")).bearer_auth(access).send().await.map_err(|e| e.to_string())?)
+                .await
+                .unwrap_or(Value::Null);
+            [me["name"]["display_name"].as_str(), me["email"].as_str()].into_iter().flatten().map(str::to_string).collect::<Vec<_>>()
+        } else {
+            let me = json(http.get(format!("{GRAPH}/me?$select=displayName,userPrincipalName")).bearer_auth(access).send().await.map_err(|e| e.to_string())?)
+                .await
+                .unwrap_or(Value::Null);
+            [me["displayName"].as_str(), me["userPrincipalName"].as_str()].into_iter().flatten().map(str::to_string).collect::<Vec<_>>()
+        };
         let account = Account { provider: provider.to_string(), account: who.join(" · "), refresh_token: refresh };
         self.save(&account)?;
         *lock(&self.account) = account;
@@ -248,18 +276,15 @@ impl Cloud {
     /// A fresh access token, keeping the lasting sign-in the provider gives back with it.
     async fn access(&self, http: &reqwest::Client) -> Result<String, String> {
         let mut account = lock(&self.account).clone();
-        let tokens = json(
-            http.post(format!("{MS_AUTH}/token"))
-                .form(&[
-                    ("client_id", client_id(&account.provider)),
-                    ("grant_type", "refresh_token"),
-                    ("refresh_token", &account.refresh_token),
-                    ("scope", MS_SCOPE),
-                ])
-                .send()
-                .await
-                .map_err(|e| e.to_string())?,
-        )
+        let mut form = vec![
+            ("client_id", client_id(&account.provider)),
+            ("grant_type", "refresh_token"),
+            ("refresh_token", account.refresh_token.as_str()),
+        ];
+        if account.provider != "dropbox" {
+            form.push(("scope", MS_SCOPE));
+        }
+        let tokens = json(http.post(token_url(&account.provider)).form(&form).send().await.map_err(|e| e.to_string())?)
         .await
         .map_err(|e| format!("Couldn't sign in to {}: {e}. Connect it again in Settings › Backups.", provider_name(&account.provider)))?;
         if let Some(r) = tokens["refresh_token"].as_str().filter(|r| *r != account.refresh_token) {
@@ -273,6 +298,33 @@ impl Cloud {
     /// The backups in QSOXchange's cloud folder: (name, id).
     async fn list(&self, http: &reqwest::Client, token: &str) -> Result<Vec<(String, String)>, String> {
         let mut found = Vec::new();
+        if self.provider() == "dropbox" {
+            // The app folder is the root: (name, path).
+            let mut page = json(
+                http.post(format!("{DROPBOX_API}/files/list_folder")).bearer_auth(token).json(&serde_json::json!({ "path": "" })).send().await.map_err(|e| e.to_string())?,
+            )
+            .await?;
+            loop {
+                for item in page["entries"].as_array().into_iter().flatten() {
+                    if let (Some(name), Some(path)) = (item["name"].as_str(), item["path_lower"].as_str()) {
+                        found.push((name.to_string(), path.to_string()));
+                    }
+                }
+                if !page["has_more"].as_bool().unwrap_or(false) {
+                    return Ok(found);
+                }
+                let cursor = page["cursor"].clone();
+                page = json(
+                    http.post(format!("{DROPBOX_API}/files/list_folder/continue"))
+                        .bearer_auth(token)
+                        .json(&serde_json::json!({ "cursor": cursor }))
+                        .send()
+                        .await
+                        .map_err(|e| e.to_string())?,
+                )
+                .await?;
+            }
+        }
         let mut next = Some(format!("{GRAPH}/me/drive/special/approot/children?$select=id,name&$top=200"));
         while let Some(url) = next {
             let page = json(http.get(&url).bearer_auth(token).send().await.map_err(|e| e.to_string())?).await?;
@@ -286,7 +338,48 @@ impl Cloud {
         Ok(found)
     }
 
+    fn provider(&self) -> String {
+        lock(&self.account).provider.clone()
+    }
+
+    /// Dropbox: an upload session, in pieces, then committed under its name.
+    async fn upload_dropbox(&self, http: &reqwest::Client, token: &str, file: &Path, name: &str) -> Result<(), String> {
+        let call = |what: &str, arg: Value, body: Vec<u8>| {
+            http.post(format!("{DROPBOX_CONTENT}/files/{what}"))
+                .bearer_auth(token)
+                .header("Dropbox-API-Arg", header_json(&arg))
+                .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+                .body(body)
+                .send()
+        };
+        let start = json(call("upload_session/start", serde_json::json!({ "close": false }), Vec::new()).await.map_err(|e| e.to_string())?).await?;
+        let session = start["session_id"].as_str().ok_or("Dropbox didn't start the upload")?.to_string();
+        let mut f = std::fs::File::open(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let total = f.metadata().map_err(|e| e.to_string())?.len();
+        let mut at = 0;
+        while at < total {
+            let len = CHUNK.min(total - at);
+            let mut piece = vec![0u8; len as usize];
+            f.seek(SeekFrom::Start(at)).and_then(|_| f.read_exact(&mut piece)).map_err(|e| format!("{}: {e}", file.display()))?;
+            let arg = serde_json::json!({ "cursor": { "session_id": session, "offset": at }, "close": false });
+            let resp = call("upload_session/append_v2", arg, piece).await.map_err(|e| e.to_string())?;
+            if !resp.status().is_success() {
+                json(resp).await?;
+            }
+            at += len;
+        }
+        let arg = serde_json::json!({
+            "cursor": { "session_id": session, "offset": total },
+            "commit": { "path": format!("/{name}"), "mode": "overwrite", "mute": true }
+        });
+        json(call("upload_session/finish", arg, Vec::new()).await.map_err(|e| e.to_string())?).await?;
+        Ok(())
+    }
+
     async fn upload(&self, http: &reqwest::Client, token: &str, file: &Path, name: &str) -> Result<(), String> {
+        if self.provider() == "dropbox" {
+            return self.upload_dropbox(http, token, file, name).await;
+        }
         let session = json(
             http.post(format!("{GRAPH}/me/drive/special/approot:/{name}:/createUploadSession"))
                 .bearer_auth(token)
@@ -356,7 +449,12 @@ impl Cloud {
         let keep = cfg.keep.max(1) as usize;
         if ours.len() > keep {
             for (_, id) in ours.drain(..ours.len() - keep) {
-                if !id.is_empty() {
+                if id.is_empty() {
+                    continue;
+                }
+                if self.provider() == "dropbox" {
+                    let _ = http.post(format!("{DROPBOX_API}/files/delete_v2")).bearer_auth(&token).json(&serde_json::json!({ "path": id })).send().await;
+                } else {
                     let _ = http.delete(format!("{GRAPH}/me/drive/items/{id}")).bearer_auth(&token).send().await;
                 }
             }

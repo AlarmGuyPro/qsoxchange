@@ -1284,7 +1284,7 @@
     {/if}
     {#if cloudMessage}<p class="status" class:bad={cloudMessage.bad} class:ok={!cloudMessage.bad}>{cloudMessage.text}</p>{/if}
     <p class="hint">
-      Each backup is also uploaded to QSOXchange's own folder in your account (in Microsoft OneDrive, under Apps), the
+      Each backup is also uploaded to QSOXchange's own folder in your account (under Apps, in Microsoft OneDrive or Dropbox), the
       same number kept there as here. QSOXchange can see only that folder, and your backups go nowhere but your own
       account. Disconnecting stops the uploads and leaves what's there.
     </p>
