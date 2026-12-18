@@ -170,6 +170,17 @@
     waterfall = !waterfall;
     store(FALL_KEY, waterfall ? "1" : "0");
   }
+  /** Snow drifting down the waterfall, for the festive season (1 December to 6 January): on unless turned off. */
+  const SNOW_KEY = "qsoxchange.spectrum.snow";
+  const festive = (() => {
+    const d = new Date();
+    return d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6);
+  })();
+  let snow = $state(festive && load(SNOW_KEY) !== "0");
+  function toggleSnow() {
+    snow = !snow;
+    store(SNOW_KEY, snow ? "1" : "0");
+  }
   function toggleSweep() {
     sweep = !sweep;
     store(SWEEP_KEY, sweep ? "1" : "0");
@@ -829,6 +840,8 @@
     }
     g.shadowBlur = 0;
 
+    if (snow && !still) drawSnow(g, t, W, H);
+
     // Ten-minute marks down the side.
     g.font = "9px ui-monospace, Menlo, monospace";
     for (const m of [10, 20]) {
@@ -842,6 +855,33 @@
       g.setLineDash([]);
       g.fillStyle = `rgba(${ink.rgb}, 0.5)`;
       g.fillText(`${m} min`, 4, y - 2);
+    }
+  }
+
+  /** Snowflakes falling and swaying: each one's place worked out from the time, so nothing is kept between frames. */
+  function drawSnow(g: CanvasRenderingContext2D, t: number, W: number, H: number) {
+    const count = Math.round(W / 22);
+    const s = t / 1000;
+    g.lineCap = "round";
+    for (let i = 0; i < count; i++) {
+      // Fixed per flake: where it falls, how fast, how big, how it sways.
+      const r1 = ((i * 73) % 97) / 97;
+      const r2 = ((i * 41) % 89) / 89;
+      const r3 = ((i * 29) % 83) / 83;
+      const size = 1.5 + r2 * 3;
+      const speed = 8 + r3 * 14;
+      const y = ((r2 * (H + 20) + s * speed) % (H + 20)) - 10;
+      const x = r1 * W + Math.sin(s * (0.4 + r3 * 0.6) + i) * 10;
+      const spin = s * (r1 - 0.5);
+      g.strokeStyle = `rgba(235, 245, 255, ${0.45 + r3 * 0.45})`;
+      g.lineWidth = size > 3 ? 1.2 : 0.9;
+      g.beginPath();
+      for (let k = 0; k < 3; k++) {
+        const a = spin + (k * Math.PI) / 3;
+        g.moveTo(x - Math.cos(a) * size, y - Math.sin(a) * size);
+        g.lineTo(x + Math.cos(a) * size, y + Math.sin(a) * size);
+      }
+      g.stroke();
     }
   }
 
@@ -1119,6 +1159,9 @@
       <button class="act zoom" onclick={() => zoomBy(1 / 0.6)} disabled={!range} title="Zoom out (or the - key)" aria-label="Zoom out">−</button>
       <button class="act zoom" onclick={() => zoomBy(0.6)} title="Zoom in (or the + key). You can also drag across the spectrum to zoom into a stretch of it" aria-label="Zoom in">+</button>
       <button class="act" class:lit={waterfall} onclick={toggleWaterfall} aria-pressed={waterfall} title="The waterfall under the trace: each spot's streak over the last 30 minutes">Waterfall</button>
+      {#if festive && !still}
+        <button class="act" class:lit={snow} onclick={toggleSnow} aria-pressed={snow} title="Snow falling down the waterfall, for the festive season" aria-label="Snow">❄</button>
+      {/if}
       <button class="act" class:lit={sweep} onclick={toggleSweep} aria-pressed={sweep} title="Sweep: a band of light that crosses the spectrum every seven seconds, like a radar scan, lighting up the peaks as it passes. For the look only: it shows nothing more{still ? '. Off while Windows is set to reduce animations' : ''}">Sweep</button>
       <button class="act" onclick={refreshSpots} title={refreshNote || "Ask the DX cluster for its recent spots again (sh/dx)"} aria-label="Refresh spots from the cluster">↻</button>
       <button class="act" onclick={resetView} title="Reset the spectrum to its factory view: the app's colour, default height, whole band, waterfall on, no sweep" aria-label="Reset the spectrum view">Reset</button>

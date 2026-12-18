@@ -13,6 +13,8 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 - **Conditions: choose the bands shown.** Bands, in the Conditions tile, picks them from 160m to 6m: 60m takes the
   80m–40m forecast, and 160m and 6m, which HamQSL doesn't forecast, are there to click to. The choice is kept.
+- **Snow on the waterfall** for the festive season, 1 December to 6 January: ❄ beside Waterfall turns it off and on.
+  Not shown when the computer is set to reduce motion.
 
 ## [26.12.37] - 2026-12-18
 
