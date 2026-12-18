@@ -11,6 +11,7 @@
   import { gridStatus, squareAt, squareCorner, squareOf } from "$lib/grids";
   import { rotator, turnTo } from "$lib/rotator.svelte";
   import { subsolarPoint } from "$lib/sun";
+  import { santaAt } from "$lib/festive";
 
   let {
     spots,
@@ -1612,6 +1613,26 @@
         g.stroke();
         g.globalAlpha = 1;
         dot(g, p[0], p[1], colors.fg, 3, 12);
+      }
+    }
+
+    // Christmas Eve: Santa's sleigh, following midnight westward round the world.
+    const santa = santaAt(scrubAt !== null ? new Date(scrubAt) : new Date());
+    if (santa) {
+      const p = project(santa.lon, santa.lat);
+      if (p) {
+        const bob = reduced ? 0 : Math.sin(now / 400) * 3;
+        g.font = "18px system-ui, sans-serif";
+        g.textAlign = "center";
+        g.shadowColor = "rgb(255 220 120 / 0.9)";
+        g.shadowBlur = 10;
+        g.fillText("🦌🦌🛷", p[0], p[1] + bob);
+        g.shadowBlur = 0;
+        g.font = "600 10px system-ui, sans-serif";
+        g.fillStyle = colors.fg;
+        const h = Math.floor(santa.left);
+        g.fillText(`Santa · ${h ? `${h} h ` : ""}${Math.round((santa.left - h) * 60)} min to go`, p[0], p[1] + bob + 14);
+        g.textAlign = "left";
       }
     }
   }

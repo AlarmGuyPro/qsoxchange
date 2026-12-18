@@ -17,6 +17,8 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   Not shown when the computer is set to reduce motion.
 - **`{SEASON}` in CW messages:** MERRY XMAS up to Boxing Day, then HNY to 6 January, and nothing the rest of the
   year, so `TU {SEASON}` can stay on F3.
+- **Santa on the world map on Christmas Eve,** following midnight westward round the world from 1200Z on the 24th,
+  with the time he has left.
 
 ## [26.12.37] - 2026-12-18
 
