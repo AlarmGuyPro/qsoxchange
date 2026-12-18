@@ -24,6 +24,10 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **Fairy lights along the top of the band spectrum** in the festive season, with the snow: ❄ turns them all off.
 - **The year in review's holidays card:** your first contact of the year, and how many contacts and countries on
   Christmas Day and New Year's Day.
+- **Backups in the cloud: Microsoft OneDrive.** Settings › Backups › Connect Microsoft OneDrive signs in once in the
+  browser; after that each backup is uploaded to QSOXchange's own folder in your OneDrive (under Apps), with the same
+  number kept there as here. QSOXchange can see only that folder. Optionally, only the newest backup is kept on this
+  computer. Dropbox and Google Drive are to follow.
 
 ## [26.12.37] - 2026-12-18
 

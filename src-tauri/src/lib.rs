@@ -2,6 +2,7 @@ mod aurora;
 mod backup;
 mod bands;
 mod callsign;
+mod cloud;
 mod cluster;
 mod clublog;
 mod commands;
@@ -243,6 +244,10 @@ pub fn run() {
             commands::keyer_send_cw,
             commands::wsjtx_status,
             commands::backup_now,
+            commands::cloud_status,
+            commands::cloud_connect,
+            commands::cloud_disconnect,
+            commands::cloud_sync_now,
             commands::backup_status,
             commands::adif_backup_status,
             commands::worked_all,

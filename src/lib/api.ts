@@ -1071,8 +1071,26 @@ export interface BackupConfig {
   folder: string;
   /** How many to keep; the oldest beyond that are removed. */
   keep: number;
+  /** With cloud backups connected: once a backup is in the cloud, keep only the newest on this computer. */
+  cloud_only: boolean;
   /** Folders each log is also kept in as ADIF, rewritten as it changes. */
   adif_folders: string[];
+}
+
+/** The cloud backups: the account connected, and how the uploads are doing. */
+export interface CloudStatus {
+  /** The provider connected ("onedrive"), or empty. */
+  provider: string;
+  provider_name: string;
+  account: string;
+  /** The providers that can be connected: id, name, and whether this version has them. */
+  available: [string, string, boolean][];
+  last_upload: string | null;
+  last_time: string | null;
+  /** This database's backups in the cloud, after the last upload. */
+  count: number;
+  error: string | null;
+  busy: boolean;
 }
 
 /** How one ADIF backup folder is doing. */
@@ -1379,6 +1397,13 @@ export const api = {
     invoke<{ message: string; view: LogView }>("eqsl_upload", { config, ids: ids ?? null }).then((r) => ({ ...r, view: fillView(r.view) })),
   /** Back up the open database now; returns the backup's path. */
   backupNow: () => invoke<string>("backup_now"),
+  /** The cloud backups' account and how the uploads are doing. */
+  cloudStatus: () => invoke<CloudStatus>("cloud_status"),
+  /** Connect a cloud account for backups, signing in in the browser. */
+  cloudConnect: (provider: string) => invoke<CloudStatus>("cloud_connect", { provider }),
+  cloudDisconnect: () => invoke<void>("cloud_disconnect"),
+  /** Upload the newest backup now, if the cloud hasn't got it. */
+  cloudSyncNow: () => invoke<CloudStatus>("cloud_sync_now"),
   gridsWorked: () => invoke<[string, string, boolean][]>("grids_worked"),
   chaseGet: () => invoke<unknown[]>("chase_get"),
   chaseSet: (list: unknown[]) => invoke<void>("chase_set", { list }),

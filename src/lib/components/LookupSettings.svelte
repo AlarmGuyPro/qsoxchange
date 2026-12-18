@@ -58,7 +58,7 @@
   import { FILTER_BANDS, FILTER_MODES, HF_BANDS, MICROWAVE_ID } from "$lib/spotfilter";
   import { open } from "@tauri-apps/plugin-dialog";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { api, dateTimeText, errorText, zoneLabel, type BackupConfig, type BackupStatus, type AdifFolderStatus, type ChatConfig, type ClubLogConfig, type ClusterConfig, type CodeListStatus, type ConnectionEntry, type LogView, type LotwConfig, type MergeSummary, type CtyStatus, type EqslConfig, type QrzConfig, type ScpStatus, type WsjtxConfig, type WsjtxStatus, WSJTX_STATUS_EVENT } from "$lib/api";
+  import { api, dateTimeText, errorText, zoneLabel, type BackupConfig, type BackupStatus, type CloudStatus, type AdifFolderStatus, type ChatConfig, type ClubLogConfig, type ClusterConfig, type CodeListStatus, type ConnectionEntry, type LogView, type LotwConfig, type MergeSummary, type CtyStatus, type EqslConfig, type QrzConfig, type ScpStatus, type WsjtxConfig, type WsjtxStatus, WSJTX_STATUS_EVENT } from "$lib/api";
   import { listen } from "@tauri-apps/api/event";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
@@ -270,6 +270,32 @@
   async function chooseTqsl() {
     const path = await open({ multiple: false, directory: false, title: "Where is TQSL?" });
     if (typeof path === "string") lotw.tqsl_path = path;
+  }
+
+  // Cloud backups: the account, kept fresh while the section is open (an upload may be under way).
+  let cloud = $state<CloudStatus | null>(null);
+  let cloudBusy = $state(false);
+  let cloudMessage = $state<{ text: string; bad: boolean } | null>(null);
+  $effect(() => {
+    if (section !== "backup") return;
+    const look = () => api.cloudStatus().then((s) => (cloud = s)).catch(() => {});
+    look();
+    const timer = setInterval(look, 3000);
+    return () => clearInterval(timer);
+  });
+  async function cloudDo(what: () => Promise<CloudStatus | void>, done: string) {
+    cloudBusy = true;
+    cloudMessage = null;
+    try {
+      const s = await what();
+      if (s) cloud = s;
+      else cloud = await api.cloudStatus();
+      if (done) cloudMessage = { text: done, bad: false };
+    } catch (e) {
+      cloudMessage = { text: errorText(e), bad: true };
+    } finally {
+      cloudBusy = false;
+    }
   }
 
   async function chooseBackupFolder() {
@@ -1171,6 +1197,41 @@
       past the number to keep. To go back to one, choose Open log, then open the backup as your database (or close
       QSOXchange and copy it over your database). A folder on another drive or a synced folder (OneDrive, Dropbox) keeps
       them safe if this computer's disk fails. Back up now uses the folder and number saved, so save first after changing them.
+    </p>
+    <h3>Backups in the cloud</h3>
+    {#if cloud?.provider}
+      <p class="status ok">Connected to {cloud.provider_name}{cloud.account ? `: ${cloud.account}` : ""}</p>
+      <p class="status" class:bad={!!cloud.error}>
+        {cloud.busy
+          ? "Uploading…"
+          : cloud.error
+            ? cloud.error
+            : cloud.last_upload
+              ? `${cloud.count} backup${cloud.count === 1 ? "" : "s"} in ${cloud.provider_name}; checked ${cloud.last_time ? dateTimeText(cloud.last_time) : "?"} (${zoneLabel()}), the newest ${cloud.last_upload}`
+              : "Nothing uploaded yet: the newest backup goes up after the next one, or Upload now."}
+      </p>
+      <label class="check">
+        <input type="checkbox" bind:checked={backup.cloud_only} />
+        Once a backup is in {cloud.provider_name}, keep only the newest on this computer
+      </label>
+      <div class="row">
+        <button onclick={() => cloudDo(api.cloudSyncNow, "")} disabled={cloudBusy || cloud.busy || !backupStatus}>Upload now</button>
+        <button onclick={() => cloudDo(api.cloudDisconnect, "Disconnected. The backups already there are left as they are.")} disabled={cloudBusy}>Disconnect</button>
+      </div>
+    {:else if cloud}
+      <div class="row">
+        {#each cloud.available as [id, name, ready] (id)}
+          <button onclick={() => cloudDo(() => api.cloudConnect(id), "")} disabled={cloudBusy || !ready} title={ready ? `Sign in to ${name} in your browser` : `${name} isn't available in this version yet`}>
+            {cloudBusy ? "Waiting for the browser…" : `Connect ${name}…`}
+          </button>
+        {/each}
+      </div>
+    {/if}
+    {#if cloudMessage}<p class="status" class:bad={cloudMessage.bad} class:ok={!cloudMessage.bad}>{cloudMessage.text}</p>{/if}
+    <p class="hint">
+      Each backup is also uploaded to QSOXchange's own folder in your account (in Microsoft OneDrive, under Apps), the
+      same number kept there as here. QSOXchange can see only that folder, and your backups go nowhere but your own
+      account. Disconnecting stops the uploads and leaves what's there.
     </p>
     <h3>ADIF backups as you log</h3>
     {#each backup.adif_folders as folder, i (folder)}

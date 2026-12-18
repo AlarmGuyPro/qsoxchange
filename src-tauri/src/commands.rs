@@ -167,6 +167,8 @@ pub struct AppState {
     pub wsjtx: crate::wsjtx::Wsjtx,
     /// The ADIF copies of the logs.
     pub mirror: crate::mirror::Mirror,
+    /// Backups sent to the operator's own cloud storage.
+    pub cloud: Arc<crate::cloud::Cloud>,
 }
 
 impl AppState {
@@ -213,6 +215,7 @@ impl AppState {
             hub: shared::Hub::default(),
             wsjtx: Default::default(),
             mirror: Default::default(),
+            cloud: Arc::new(crate::cloud::Cloud::new(&config_dir)),
         }
     }
 
@@ -223,10 +226,13 @@ impl AppState {
             return;
         };
         let cfg = self.settings.guard().backup.clone();
+        let cloud = self.cloud.clone();
         std::thread::spawn(move || {
             if let Err(e) = crate::backup::back_up(&cfg, &path, force) {
                 eprintln!("{e}");
             }
+            // The newest backup to the cloud, if it isn't there yet (one made as QSOXchange closed goes now).
+            tauri::async_runtime::block_on(cloud.sync(&cfg, &path));
         });
     }
 
@@ -1093,7 +1099,45 @@ pub fn backup_now(state: State<AppState>) -> CmdResult<String> {
     let path = state.database.guard().as_ref().map(|d| d.path().to_path_buf()).ok_or("Open your database first")?;
     let cfg = state.settings.guard().backup.clone();
     let made = crate::backup::back_up(&cfg, &path, true)?.ok_or("No backup was made")?;
+    let cloud = state.cloud.clone();
+    tauri::async_runtime::spawn(async move { cloud.sync(&cfg, &path).await });
     Ok(made.display().to_string())
+}
+
+/// The cloud backups: the account connected, and how the uploads are doing.
+#[tauri::command]
+pub fn cloud_status(state: State<AppState>) -> crate::cloud::CloudStatus {
+    state.cloud.status()
+}
+
+/// Connect a cloud account for backups (`provider`: "onedrive"), signing in in the browser.
+#[tauri::command]
+pub async fn cloud_connect(app: AppHandle, state: State<'_, AppState>, provider: String) -> CmdResult<crate::cloud::CloudStatus> {
+    use tauri_plugin_opener::OpenerExt;
+    let cloud = state.cloud.clone();
+    let status = cloud.connect(&provider, |url| app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())).await?;
+    // Send the newest backup straight away.
+    let db = state.database.guard().as_ref().map(|d| d.path().to_path_buf());
+    if let Some(path) = db {
+        let cfg = state.settings.guard().backup.clone();
+        tauri::async_runtime::spawn(async move { cloud.sync(&cfg, &path).await });
+    }
+    Ok(status)
+}
+
+/// Disconnect the cloud account: backups stay on this computer only. What's in the cloud is left there.
+#[tauri::command]
+pub fn cloud_disconnect(state: State<AppState>) -> CmdResult<()> {
+    Ok(state.cloud.disconnect()?)
+}
+
+/// Upload the newest backup now, if the cloud hasn't got it, and tidy the cloud folder.
+#[tauri::command]
+pub async fn cloud_sync_now(state: State<'_, AppState>) -> CmdResult<crate::cloud::CloudStatus> {
+    let path = state.database.guard().as_ref().map(|d| d.path().to_path_buf()).ok_or("Open your database first")?;
+    let cfg = state.settings.guard().backup.clone();
+    state.cloud.sync(&cfg, &path).await;
+    Ok(state.cloud.status())
 }
 
 /// Where the open database's backups go, how many there are and the newest. Uses

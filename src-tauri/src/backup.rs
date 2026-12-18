@@ -21,6 +21,8 @@ pub struct BackupConfig {
     pub folder: String,
     /// How many backups of a database to keep; the oldest beyond that are removed.
     pub keep: u32,
+    /// With cloud backups connected: once a backup is in the cloud, keep only the newest on this computer.
+    pub cloud_only: bool,
     /// Folders each log is also kept in as ADIF, rewritten as it changes (see `mirror`).
     pub adif_folders: Vec<String>,
 }
@@ -31,6 +33,7 @@ impl Default for BackupConfig {
             enabled: true,
             folder: String::new(),
             keep: 20,
+            cloud_only: false,
             adif_folders: Vec::new(),
         }
     }
@@ -54,12 +57,12 @@ pub fn folder(cfg: &BackupConfig, db: &Path) -> PathBuf {
     }
 }
 
-fn stem(db: &Path) -> String {
+pub(crate) fn stem(db: &Path) -> String {
     db.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "QSOXchange".into())
 }
 
 /// Whether `name` is one of the backups of a database called `stem`: `<stem>-YYYYMMDD-HHMMSS.qsodb`.
-fn is_backup_of(name: &str, stem: &str) -> bool {
+pub(crate) fn is_backup_of(name: &str, stem: &str) -> bool {
     let Some(stamp) = name.strip_prefix(stem).and_then(|r| r.strip_prefix('-')).and_then(|r| r.strip_suffix(".qsodb"))
     else {
         return false;
@@ -129,8 +132,13 @@ pub fn back_up(cfg: &BackupConfig, db: &Path, force: bool) -> Result<Option<Path
 
 /// Remove the oldest backups past the number to keep (at least one is always kept).
 fn prune(cfg: &BackupConfig, db: &Path) {
+    prune_to(cfg, db, cfg.keep);
+}
+
+/// Remove the oldest backups past `keep` (at least one is always kept).
+pub(crate) fn prune_to(cfg: &BackupConfig, db: &Path, keep: u32) {
     let all = list(cfg, db);
-    let keep = cfg.keep.max(1) as usize;
+    let keep = keep.max(1) as usize;
     if all.len() > keep {
         for old in &all[..all.len() - keep] {
             let _ = std::fs::remove_file(old);

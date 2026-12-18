@@ -139,7 +139,7 @@ impl Settings {
 }
 
 /// Write a file only its owner can read (on Windows, the user's own folder already is).
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
