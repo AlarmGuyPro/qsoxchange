@@ -286,6 +286,8 @@
         In messages, <code>*</code> is my call, <code>!</code> the call on the entry line, <code>#</code> the serial
         number and <code>{"{EXCH}"}</code> the exchange sent, as the entry line's Sent box shows it (599 goes out as 5NN).
         In a park log, <code>{"{PARK}"}</code> is your park (AU-1961 goes out as AU 1961).
+        <code>{"{SEASON}"}</code> is the season's greeting: MERRY XMAS to Boxing Day, then HNY to 6 January, and
+        nothing the rest of the year, so <code>TU {"{SEASON}"}</code> can stay on F3.
         F1 is CQ, as with voice; PgUp and PgDn change the speed in the log window. ▶ Send fills in DX1CALL and 001 for
         trying a message out.
       </p>

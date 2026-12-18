@@ -15,6 +15,8 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   80m–40m forecast, and 160m and 6m, which HamQSL doesn't forecast, are there to click to. The choice is kept.
 - **Snow on the waterfall** for the festive season, 1 December to 6 January: ❄ beside Waterfall turns it off and on.
   Not shown when the computer is set to reduce motion.
+- **`{SEASON}` in CW messages:** MERRY XMAS up to Boxing Day, then HNY to 6 January, and nothing the rest of the
+  year, so `TU {SEASON}` can stay on F3.
 
 ## [26.12.37] - 2026-12-18
 

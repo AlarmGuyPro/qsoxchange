@@ -1,3 +1,4 @@
+import { seasonGreeting } from "./festive.ts";
 // CW messages as they go out: the macros filled in, and the serial number with its leading zeros and cut
 // numbers. Pure, so it can be tested on its own (`npm test`).
 
@@ -38,7 +39,8 @@ export function cwNumber(nr: string, numbers: { leading_zeros?: LeadingZeros; cu
 /**
  * A CW message with its macros filled in, as N1MM has them: `*` my call, `!` the call on the
  * entry line, `#` the serial number, `{EXCH}` the exchange sent. `{MYCALL}`, `{CALL}` and
- * `{NR}` are the same as `*`, `!` and `#`. A report of 599 is sent as 5NN, as is usual, and the serial number
+ * `{NR}` are the same as `*`, `!` and `#`, and `{SEASON}` is the season's greeting (MERRY XMAS, then HNY; nothing
+ * outside the festive season). A report of 599 is sent as 5NN, as is usual, and the serial number
  * (in `{EXCH}` too) with its leading zeros and cut numbers as `numbers` says (leading zeros as T if it says nothing).
  */
 export function expandCw(text: string, m: CwMacros, numbers: { leading_zeros?: LeadingZeros; cut_numbers?: CutNumbers } = {}): string {
@@ -52,6 +54,7 @@ export function expandCw(text: string, m: CwMacros, numbers: { leading_zeros?: L
     .replace(/\{CALL\}/gi, () => m.call)
     .replace(/\{NR\}/gi, () => nr)
     .replace(/\{PARK\}/gi, () => m.park ?? "")
+    .replace(/\{SEASON\}/gi, () => seasonGreeting())
     .replace(/[*!#]/g, (c) => (c === "*" ? m.mycall : c === "!" ? m.call : nr))
     .replace(/\s+/g, " ")
     .trim()
