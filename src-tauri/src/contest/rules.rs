@@ -187,12 +187,6 @@ pub fn is_wwff(reference: &str) -> bool {
     reference.split_once('-').is_some_and(|(prefix, _)| prefix.len() >= 3 && prefix.ends_with("FF"))
 }
 
-/// The WWFF activation total a reference needs: 10 for VKFF (Australia), 44 under WWFF's global rules.
-/// National programs can set their own; these are the two the rules spell out.
-pub fn wwff_needed(reference: &str) -> usize {
-    if reference.starts_with("VKFF-") { 10 } else { 44 }
-}
-
 /// One or more park references (several for an n-fer), separated by commas, slashes or spaces; empty for
 /// none, and None if any of them isn't one.
 pub fn park_refs(s: &str) -> Option<Vec<String>> {

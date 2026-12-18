@@ -687,7 +687,7 @@ fn cq160_scores_by_country_and_counts_states_and_countries() {
 fn arrl_10_counts_states_countries_and_modes() {
     let d = def("arrl-10");
     let s = setup("arrl-10", "VK3AAA", "");
-    let mut with_serial = |id: i64, minute: i64, call: &str, mode: &str, exch: &str, nr: &str| {
+    let with_serial = |id: i64, minute: i64, call: &str, mode: &str, exch: &str, nr: &str| {
         let mut x = qso(id, minute, call, "10m", mode, "", exch);
         x.rcvd_nr = nr.into();
         x
@@ -1190,10 +1190,9 @@ fn pota_upload_files_one_per_park_and_utc_day_without_dupes() {
 
 #[test]
 fn wwff_references_and_upload_files_beside_pota() {
-    use super::rules::{is_wwff, wwff_needed};
+    use super::rules::is_wwff;
     assert!(is_wwff("VKFF-0123") && is_wwff("KFF-1234") && is_wwff("ONFF-0001"));
     assert!(!is_wwff("VK-0123") && !is_wwff("US-1234") && !is_wwff("K-1234"));
-    assert_eq!((wwff_needed("VKFF-0123"), wwff_needed("ONFF-0001")), (10, 44));
 
     let d = def("pota");
     let s = setup("pota", "VK2YI/P", "VK-0123,VKFF-0123");

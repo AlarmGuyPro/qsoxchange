@@ -4144,7 +4144,7 @@ mod tests {
 
     #[test]
     fn several_contacts_are_deleted_at_once_and_stay_in_the_file() {
-        let mut log = general_log(&["JA1AA", "JA2BB", "W1AW", "K1ZZ"]);
+        let log = general_log(&["JA1AA", "JA2BB", "W1AW", "K1ZZ"]);
         let ids: Vec<i64> = log.qsos.iter().map(|q| q.id).collect();
         log.store.delete_many(&ids[1..3]).unwrap();
         let left: Vec<String> = log.store.qsos().unwrap().into_iter().map(|q| q.call).collect();

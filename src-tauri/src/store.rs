@@ -411,6 +411,7 @@ impl Store {
         self.set_meta("setup", &serde_json::to_string(setup).map_err(err)?)
     }
 
+    #[cfg(test)]
     pub fn qsos(&self) -> Result<Vec<Qso>, String> {
         let mut stmt = self
             .conn
@@ -442,27 +443,6 @@ impl Store {
     #[cfg(test)]
     pub fn update(&self, q: &Qso) -> Result<(), String> {
         update_with(&self.conn, q)
-    }
-
-    /// Save changes to many contacts in one transaction.
-    #[cfg(test)]
-    pub fn update_all(&mut self, qsos: &[Qso]) -> Result<(), String> {
-        let tx = self.conn.transaction().map_err(err)?;
-        for q in qsos {
-            update_with(&tx, q)?;
-        }
-        tx.commit().map_err(err)
-    }
-
-    /// Store DXCC numbers worked out for existing contacts, in one transaction.
-    #[cfg(test)]
-    pub fn set_dxcc(&mut self, numbers: &[(i64, u32)]) -> Result<(), String> {
-        let tx = self.conn.transaction().map_err(err)?;
-        for (id, dxcc) in numbers {
-            tx.execute("UPDATE qso SET dxcc = ?2 WHERE id = ?1", params![id, dxcc])
-                .map_err(err)?;
-        }
-        tx.commit().map_err(err)
     }
 
     /// Deleted contacts stay in the file so a mistaken delete can be recovered.

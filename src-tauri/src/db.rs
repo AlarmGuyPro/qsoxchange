@@ -6,7 +6,7 @@
 //! creating and renaming logs never has to wait on the open one.
 
 use crate::model::{LogSetup, Qso};
-use crate::store::{self, COLUMNS, adif_json, err, row_to_qso, time_str};
+use crate::store::{self, COLUMNS, adif_json, err, time_str};
 use chrono::{SecondsFormat, Utc};
 use rusqlite::{Connection, OptionalExtension, ToSql, params, params_from_iter};
 use serde::Serialize;
