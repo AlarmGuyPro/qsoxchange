@@ -956,7 +956,7 @@
       max-width: 100%;
     }
     .areabox {
-      width: 170px;
+      width: 150px;
       flex: none;
     }
   }
