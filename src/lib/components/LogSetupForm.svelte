@@ -3,6 +3,7 @@
   import CodeSuggest from "./CodeSuggest.svelte";
   import TwinHint from "./TwinHint.svelte";
   import ParkCard from "./ParkCard.svelte";
+  import AreaMap from "./AreaMap.svelte";
   import { locate, fromParks, denied as locationDenied } from "$lib/location";
   import { parkRefs, sentHint, sentNumberProblem, summitRef } from "$lib/exchange";
   import { api, type ParkInfo } from "$lib/api";
@@ -161,7 +162,7 @@
   /** The grid was filled in by itself for a field log (not by Locate): leaving the field log puts the home grid back. */
   let gridAuto = false;
   /** Where you are, when it's known (not a park's listed position): for checking the park you type. */
-  let here = $state<{ latitude: number; longitude: number } | null>(null);
+  let here = $state<{ latitude: number; longitude: number; accuracyM?: number } | null>(null);
   /** A park's listed position further than this from you is worth a second look (big parks are tens of km across). */
   const PARK_FAR_KM = 50;
   /** Typed by hand: from then on it's left alone. */
@@ -264,7 +265,7 @@
       gridApprox = at.approximate;
       if (force) gridTyped = false;
       gridAuto = !force;
-      if (!at.approximate) here = { latitude: at.latitude, longitude: at.longitude };
+      if (!at.approximate) here = { latitude: at.latitude, longitude: at.longitude, accuracyM: at.accuracyM };
       if (!at.approximate && contest?.number_rules === "pota") await suggestParks(at.latitude, at.longitude);
       if (!at.approximate && contest?.number_rules === "pota") checkParks();
     } finally {
@@ -616,7 +617,11 @@
           </span>
         </label>
         {#if gridFrom}
-          <p class="hint words" class:approx={gridApprox}>Grid {gridFrom}.</p>
+          <p class="hint words" class:approx={gridApprox}>
+            Grid {gridFrom}{here?.accuracyM && here.accuracyM >= 1000 && !gridApprox
+              ? `, to within about ${Math.round(here.accuracyM / 1000)} km: a computer without GPS places itself by Wi-Fi or its internet address`
+              : ""}.
+          </p>
         {:else if locating}
           <p class="hint words">Looking for where you are…</p>
         {:else if fieldLog && !gridTyped && isNew}
@@ -718,14 +723,23 @@
     {#if showParkSide}
     <section class="parkside">
       <h3>Your park</h3>
-      {#if nearParks.length}
-        <div class="near">
-          <span>Parks near you:</span>
-          {#each nearParks as p (p.reference)}
-            <button type="button" onclick={() => addPark(p.reference)} title="{p.name}, {p.location}: its listed position is {p.km.toFixed(1)} km away">
-              {p.reference} · {p.km < 1 ? "<1" : p.km.toFixed(0)} km · {p.name}
-            </button>
-          {/each}
+      {#if nearParks.length || here}
+        <div class="nearrow">
+          {#if nearParks.length}
+            <div class="near">
+              <span>Parks near you:</span>
+              {#each nearParks as p (p.reference)}
+                <button type="button" onclick={() => addPark(p.reference)} title="{p.name}, {p.location}: its listed position is {p.km.toFixed(1)} km away">
+                  {p.reference} · {p.km < 1 ? "<1" : p.km.toFixed(0)} km · {p.name}
+                </button>
+              {/each}
+            </div>
+          {/if}
+          {#if here}
+            <div class="areabox">
+              <AreaMap latitude={here.latitude} longitude={here.longitude} accuracyM={here.accuracyM} parks={nearParks} onpick={addPark} />
+            </div>
+          {/if}
         </div>
       {/if}
       {#if parkRefs(setup.sent_number).length}<ParkCard side references={parkRefs(setup.sent_number)} />{/if}
@@ -920,6 +934,32 @@
     width: 100%;
   }
   /* Two to a row, so the park column fits beside the form without scrolling; hover for the whole name. */
+  /* The parks near you beside the map of where you are; one under the other in a narrow column. */
+  .parkside {
+    container-type: inline-size;
+  }
+  .nearrow {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  @container (min-width: 400px) {
+    .nearrow {
+      flex-direction: row;
+      align-items: flex-start;
+    }
+    .nearrow .near {
+      flex: 1;
+      min-width: 0;
+    }
+    .nearrow .near button {
+      max-width: 100%;
+    }
+    .areabox {
+      width: 170px;
+      flex: none;
+    }
+  }
   .parkside .near button {
     max-width: calc(50% - 2px);
     overflow: hidden;
