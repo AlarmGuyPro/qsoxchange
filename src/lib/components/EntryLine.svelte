@@ -1152,6 +1152,7 @@
         <button
           class="spotoffer"
           tabindex="-1"
+          onmousedown={(e) => e.preventDefault()}
           onclick={takeOffer}
           title="Spotted on {spotOffer.band || 'another band'}, not {band}: they may have moved on. Click to log it with this contact."
         >
