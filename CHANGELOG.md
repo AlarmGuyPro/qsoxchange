@@ -9,7 +9,13 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ## [Unreleased]
 
+### Added
+
+- **Where you are, on a map.** A new park log shows a small map beside "Parks near you": an orange dot and ring where this computer thinks it is, and the nearby parks as green pins (click one to make it your park). The grid note says how far off the position may be: a computer without GPS places itself by Wi-Fi or its internet address. The map is fetched when there's internet and kept, so the same place works offline later.
+
 ### Fixed
+
+- **Grid from where you are, on Linux.** A new park or summit log now asks GeoClue, the desktop's location service (Settings › Privacy › Location Services), for where you are: WebKitGTK refused the page's request without asking.
 
 - **Grid from where you are, on Windows.** A new park or summit log now asks Windows' own location service (Settings › Privacy & security › Location) for where you are, as a Mac asks Location Services: WebView2 never passed the page's request on, so Windows wasn't asked and the grid stayed the home one. With location off for desktop apps, the note says where to turn it on.
 

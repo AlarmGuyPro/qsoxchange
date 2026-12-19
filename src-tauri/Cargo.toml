@@ -48,6 +48,9 @@ zip = { version = "9", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+# GeoClue, Linux's location service, over D-Bus (already in the tree through tray and notifications): WebKitGTK
+# refuses the page's location request without asking.
+zbus = "5"
 
 # A job object, so rigctld and rotctld end with QSOXchange even if it crashes.
 [target.'cfg(windows)'.dependencies]

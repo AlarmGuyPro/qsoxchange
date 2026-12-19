@@ -1,13 +1,12 @@
 //! Where this computer is, from its own location service. On a Mac that's Location Services (Core Location), and
 //! on Windows its location service (Windows.Devices.Geolocation): neither web view passes the page's location
-//! request on, so it's asked for here. On Linux the page asks through the web view, and a plugged-in GPS is read
-//! by `gps`.
+//! request on, so it's asked for here. On Linux it's GeoClue, the desktop's location service: WebKitGTK refuses the
+//! page's request without asking. A plugged-in GPS is read by `gps`.
 
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub enum Here {
     /// A position, in degrees north and east, and how close it is, in metres.
     Fix { latitude: f64, longitude: f64, accuracy_m: f64 },
@@ -161,13 +160,71 @@ mod win {
     }
 }
 
-/// This computer's position from its location service, within about `wait`. A Mac and Windows answer here; on
-/// Linux the page asks through the web view.
+/// GeoClue, the location service of most Linux desktops (Settings › Privacy › Location), over the system D-Bus.
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::Here;
+    use std::time::{Duration, Instant};
+    use zbus::blocking::Proxy;
+    use zbus::zvariant::OwnedObjectPath;
+
+    const SERVICE: &str = "org.freedesktop.GeoClue2";
+    /// GeoClue's "exact" accuracy level: it gives the best it has (GPS, Wi-Fi, or the internet address).
+    const EXACT: u32 = 8;
+
+    /// Blocks for up to `wait`: run it off the async runtime.
+    pub fn look(wait: Duration) -> Here {
+        match ask(wait) {
+            Ok(here) => here,
+            Err(e) => {
+                let denied = matches!(&e, zbus::Error::MethodError(name, _, _) if name.as_str().ends_with("AccessDenied"));
+                eprintln!("Location: no position from GeoClue: {e}");
+                if denied { Here::Denied } else { Here::None }
+            }
+        }
+    }
+
+    fn ask(wait: Duration) -> zbus::Result<Here> {
+        // Without a location agent (GNOME's and some others' desktops have one) GeoClue holds GetClient waiting for
+        // one: no call may take longer than we'd wait anyway.
+        let bus = zbus::blocking::connection::Builder::system()?.method_timeout(wait).build()?;
+        let manager = Proxy::new(&bus, SERVICE, "/org/freedesktop/GeoClue2/Manager", "org.freedesktop.GeoClue2.Manager")?;
+        let path: OwnedObjectPath = manager.call("GetClient", &())?;
+        let client = Proxy::new(&bus, SERVICE, path, "org.freedesktop.GeoClue2.Client")?;
+        // GeoClue names the app to the person, and checks it against what they've allowed, by its desktop id.
+        client.set_property("DesktopId", "com.qsoxchange.app").map_err(zbus::Error::from)?;
+        client.set_property("RequestedAccuracyLevel", EXACT).map_err(zbus::Error::from)?;
+        client.call_method("Start", &())?;
+        let until = Instant::now() + wait;
+        let found = loop {
+            let at: OwnedObjectPath = client.get_property("Location")?;
+            if at.as_str() != "/" {
+                let fix = Proxy::new(&bus, SERVICE, at, "org.freedesktop.GeoClue2.Location")?;
+                break Here::Fix {
+                    latitude: fix.get_property("Latitude")?,
+                    longitude: fix.get_property("Longitude")?,
+                    accuracy_m: fix.get_property("Accuracy")?,
+                };
+            }
+            if Instant::now() >= until {
+                break Here::None;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        };
+        let _ = client.call_method("Stop", &());
+        Ok(found)
+    }
+}
+
+/// This computer's position from its location service, within about `wait`: Core Location on a Mac, Windows'
+/// location service, or GeoClue on Linux.
 pub async fn here<R: tauri::Runtime>(_app: &tauri::AppHandle<R>, _wait: std::time::Duration) -> Here {
     #[cfg(target_os = "macos")]
     return mac::here(_app, _wait).await;
     #[cfg(windows)]
     return tauri::async_runtime::spawn_blocking(move || win::look(_wait)).await.unwrap_or(Here::None);
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(target_os = "linux")]
+    return tauri::async_runtime::spawn_blocking(move || linux::look(_wait)).await.unwrap_or(Here::None);
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
     Here::None
 }

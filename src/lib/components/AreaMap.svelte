@@ -89,8 +89,9 @@
       ></button>
     {/each}
     <span class="you" style:left="{map.x * 100}%" style:top="{map.y * 100}%" title="You, as far as this computer knows"></span>
+    <span class="credit">© OpenStreetMap contributors</span>
   </div>
-  <p class="credit">© OpenStreetMap contributors · <span class="key you-key"></span> you · <span class="key park-key"></span> parks (click one)</p>
+  <p class="legend"><span class="key you-key"></span> you · <span class="key park-key"></span> parks (click one)</p>
 {/if}
 
 <style>
@@ -141,6 +142,16 @@
     cursor: pointer;
   }
   .credit {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    padding: 0 3px;
+    font-size: 0.55rem;
+    color: #333;
+    background: rgb(255 255 255 / 70%);
+    pointer-events: none;
+  }
+  .legend {
     margin: 2px 0 0;
     font-size: 0.65rem;
     color: var(--muted);

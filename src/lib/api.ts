@@ -1322,7 +1322,7 @@ export const api = {
   parkLookup: (references: string[]) => invoke<(ParkInfo | null)[]>("park_lookup", { references }),
   /** A position from a USB or Bluetooth GPS, if one is plugged in and has a fix. */
   gpsFix: () => invoke<{ latitude: number; longitude: number; locator: string; port: string } | null>("gps_fix"),
-  /** This computer's own position, from its location service (a Mac's Location Services); elsewhere "none". */
+  /** This computer's own position, from its location service (Core Location on a Mac, Windows' location service, GeoClue on Linux); elsewhere "none". */
   deviceLocation: () =>
     invoke<
       | { kind: "fix"; latitude: number; longitude: number; accuracy_m: number }
