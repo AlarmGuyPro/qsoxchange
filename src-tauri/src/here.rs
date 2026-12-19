@@ -109,6 +109,15 @@ mod mac {
 
 /// This computer's position from its location service, within about `wait`. Only a Mac answers here.
 pub async fn here<R: tauri::Runtime>(_app: &tauri::AppHandle<R>, _wait: std::time::Duration) -> Here {
+    // The automated tests give a fixed position ("35.5952,-84.2241"), or "denied", so every run is the same.
+    #[cfg(debug_assertions)] // Only in debug (test) builds, never in a release.
+    if let Ok(v) = std::env::var("QSOXCHANGE_TEST_POSITION") {
+        return match v.split_once(',').and_then(|(a, b)| Some((a.trim().parse().ok()?, b.trim().parse().ok()?))) {
+            Some((latitude, longitude)) => Here::Fix { latitude, longitude, accuracy_m: 10.0 },
+            None if v == "denied" => Here::Denied,
+            None => Here::None,
+        };
+    }
     #[cfg(target_os = "macos")]
     return mac::here(_app, _wait).await;
     #[cfg(not(target_os = "macos"))]

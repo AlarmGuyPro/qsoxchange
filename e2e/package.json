@@ -1,0 +1,12 @@
+{
+  "name": "qsoxchange-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Drives the real QSOXchange app (a debug build) through tauri-driver: see README.md.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "webdriverio": "^9"
+  }
+}
