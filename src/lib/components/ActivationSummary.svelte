@@ -3,7 +3,7 @@
   import { save } from "@tauri-apps/plugin-dialog";
   import Modal from "./Modal.svelte";
   import { api, errorText, type LogView, type ParkInfo } from "$lib/api";
-  import { isWwff, parkRefs } from "$lib/exchange";
+  import { isAusParks, isWwff, parkRefs } from "$lib/exchange";
 
   /** An activation's summary as a picture: the park's map, the parks, the day and the numbers, to save and share.
    * Drawn from what's kept on this computer, so it works offline. */
@@ -99,9 +99,9 @@
       line(tally((q) => q.band), "22px ui-monospace, monospace", fg, 34);
       line(tally((q) => q.mode), "22px ui-monospace, monospace", fg, 52);
     }
-    // Each reference's result: POTA's ten in the day, WWFF's toward its total in this log.
+    // Each reference's result: POTA's ten in the day, WWFF's and AUSParks' toward their totals in this log.
     for (const r of refs) {
-      const n = (isWwff(r) ? view.qsos.filter((q) => !q.dupe) : counted).filter((q) => parkRefs(q.sent_exch).includes(r)).length;
+      const n = (isWwff(r) || isAusParks(r) ? view.qsos.filter((q) => !q.dupe) : counted).filter((q) => parkRefs(q.sent_exch).includes(r)).length;
       const needed = isWwff(r) ? (r.startsWith("VKFF-") ? 10 : 44) : 10;
       line(n >= needed ? `✓ ${r} activated` : `${r}: ${n} of ${needed}`, "bold 24px system-ui, sans-serif", n >= needed ? ok : muted, 34);
     }

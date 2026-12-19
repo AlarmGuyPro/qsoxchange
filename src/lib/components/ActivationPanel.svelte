@@ -5,7 +5,7 @@
   import ActivationSummary from "./ActivationSummary.svelte";
   import ActivationPlan from "./ActivationPlan.svelte";
   import { api, errorText, type LogView } from "$lib/api";
-  import { isWwff, parkRefs, PARK_REF } from "$lib/exchange";
+  import { isAusParks, isWwff, parkRefs, PARK_REF } from "$lib/exchange";
   import { locatorToLatLon } from "$lib/contestinfo";
   import { nextSunTimes } from "$lib/sun";
   import { parkData } from "$lib/parks.svelte";
@@ -45,12 +45,25 @@
   let onDay = $derived(counted.filter((q) => q.time.startsWith(day)));
   let mine = $derived(parkRefs(view.setup.sent_number));
 
+  /** AUSParks' ten can build up over visits: each AUSParks park's contacts across every log, looked up again as
+   *  contacts are logged. */
+  let ausTotals = $state<Record<string, number>>({});
+  $effect(() => {
+    void counted.length;
+    for (const p of mine.filter(isAusParks)) {
+      api
+        .parkContactsTotal(p)
+        .then((n) => (ausTotals = { ...ausTotals, [p]: n }))
+        .catch(() => {});
+    }
+  });
+
   /** Each reference: its count toward what it needs, and when a POTA park got there. */
   let parks = $derived.by(() => {
     const refs = new Map<string, { n: number; at: string | null }>(mine.map((p) => [p, { n: 0, at: null }]));
     for (const q of counted) {
       for (const p of parkRefs(q.sent_exch)) {
-        const wwff = isWwff(p);
+        const wwff = isWwff(p) || isAusParks(p);
         if (!wwff && !q.time.startsWith(day)) continue;
         const r = refs.get(p) ?? { n: 0, at: null };
         r.n++;
@@ -59,11 +72,15 @@
       }
     }
     return [...refs].map(([park, r]) => {
+      const aus = isAusParks(park);
       const wwff = isWwff(park);
-      return { park, ...r, wwff, needed: wwff ? (park.startsWith("VKFF-") ? 10 : 44) : 10 };
+      const n = aus ? Math.max(r.n, ausTotals[park] ?? 0) : r.n;
+      return { park, ...r, n, wwff: wwff || aus, aus, needed: wwff ? (park.startsWith("VKFF-") ? 10 : 44) : 10 };
     });
   });
   let hasPota = $derived(parks.some((p) => !p.wwff));
+  /** The references that can be spotted from here: AUSParks takes spots only on its own website. */
+  let spottable = $derived(mine.filter((p) => !isAusParks(p)));
 
   /** The pace: the last hour in twelve five-minute bars, oldest first. */
   let rate = $derived.by(() => {
@@ -147,13 +164,13 @@
     const khz = radioKhz ?? last?.freq_khz ?? null;
     spotFreq = khz ? khz.toFixed(1) : "";
     spotMode = last?.mode ?? "SSB";
-    spotPick = Object.fromEntries(mine.map((p) => [p, true]));
+    spotPick = Object.fromEntries(spottable.map((p) => [p, true]));
     spotSaid = [];
     spotting = true;
   }
   async function sendSpot() {
     const freq = Number(spotFreq);
-    const refs = mine.filter((p) => spotPick[p]);
+    const refs = spottable.filter((p) => spotPick[p]);
     if (!freq || !refs.length) return;
     spotBusy = true;
     try {
@@ -201,14 +218,17 @@
         </label>
       </div>
       <input bind:value={spotComment} placeholder="Comment, e.g. QRT at 0400z" maxlength="60" />
-      {#each mine as p (p)}
+      {#each spottable as p (p)}
         <label class="check"
           ><input type="checkbox" bind:checked={spotPick[p]} />
           {p} to {isWwff(p) ? "ParksnPeaks" : "POTA"}</label
         >
       {/each}
+      {#each mine.filter(isAusParks) as p (p)}
+        <p class="muted small">{p}: AUSParks takes spots only on its website, ausparks.com/spots.php, once you're logged in.</p>
+      {/each}
       <div class="row">
-        <button class="primary" onclick={sendSpot} disabled={spotBusy || !Number(spotFreq) || !mine.some((p) => spotPick[p])}
+        <button class="primary" onclick={sendSpot} disabled={spotBusy || !Number(spotFreq) || !spottable.some((p) => spotPick[p])}
           >{spotBusy ? "Spotting…" : "Spot"}</button
         >
         <button onclick={() => (spotting = false)}>Close</button>
@@ -244,7 +264,9 @@
   {#each parks as p (p.park)}
     <div
       class="park"
-      title={p.wwff
+      title={p.aus
+        ? `${p.n} of the ${p.needed} contacts ${p.park} needs, from every visit in your logs (AUSParks counts them over any number of visits)`
+        : p.wwff
         ? `${p.n} of the ${p.needed} contacts ${p.park} needs, in this log (WWFF counts them over any number of activations)`
         : `${p.n} of the ${p.needed} contacts a UTC day needs for a valid POTA activation of ${p.park}`}
     >
@@ -253,9 +275,11 @@
       <b class:ok={p.n >= p.needed}>{p.n}</b>
     </div>
     <p class="muted small">
-      {#if p.n >= p.needed}✓ Activated{p.at ? ` at ${hhmm(p.at)} UTC` : ""}{:else}{p.needed - p.n} more for {p.wwff ? `the ${p.needed}` : "a valid activation"}{/if}{p.wwff
-        ? " · WWFF, this log"
-        : ""}
+      {#if p.n >= p.needed}✓ Activated{p.at ? ` at ${hhmm(p.at)} UTC` : ""}{:else}{p.needed - p.n} more for {p.wwff ? `the ${p.needed}` : "a valid activation"}{/if}{p.aus
+        ? " · AUSParks, every visit"
+        : p.wwff
+          ? " · WWFF, this log"
+          : ""}
     </p>
   {:else}
     <p class="muted">Set your park in the log setup.</p>

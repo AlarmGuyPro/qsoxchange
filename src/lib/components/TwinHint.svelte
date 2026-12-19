@@ -1,22 +1,28 @@
 <script lang="ts">
   import { api, type ParkInfo } from "$lib/api";
-  import { isWwff, parkRefs, PARK_REF } from "$lib/exchange";
+  import { parkProgram, parkRefs, programName, PARK_REF } from "$lib/exchange";
 
-  /** Two-fers: for park references typed, the same park in the other program that isn't there yet (a POTA park's
-   * VKFF reference, or the other way), from the downloaded lists, offline. Add puts it in. */
+  /** Two-fers and three-fers: for park references typed, the same park in the other programs that aren't there yet (a
+   * POTA park's VKFF and AUSParks references, and so on), from the lists kept here, offline. Add puts it in. */
   let { value, onadd }: { value: string; onadd: (reference: string) => void } = $props();
 
   let twins = $state<ParkInfo[]>([]);
   $effect(() => {
     const refs = parkRefs(value).filter((r) => PARK_REF.test(r));
-    // Only for a program not already there: a POTA park and a WWFF reference typed are a two-fer already.
-    const wanted = refs.filter((r) => !refs.some((o) => isWwff(o) !== isWwff(r)));
+    // Only for a program not already there.
+    const have = new Set(refs.map(parkProgram));
     let current = true;
-    Promise.all(wanted.map((r) => api.parkTwins(r).catch(() => [])))
+    Promise.all(refs.map((r) => api.parkTwins(r).catch(() => [])))
       .then((all) => {
         if (!current) return;
         const seen = new Set(refs);
-        twins = all.flat().filter((t) => !seen.has(t.reference) && (seen.add(t.reference), true));
+        const programs = new Set<string>();
+        twins = all.flat().filter((t) => {
+          if (seen.has(t.reference) || have.has(t.program) || programs.has(t.program)) return false;
+          seen.add(t.reference);
+          programs.add(t.program);
+          return true;
+        });
       })
       .catch(() => {});
     return () => (current = false);
@@ -25,9 +31,9 @@
 
 {#if twins.length}
   <span class="twin">
-    Two-fer?
+    {twins.length + new Set(parkRefs(value)).size > 2 ? "Three-fer?" : "Two-fer?"}
     {#each twins as t (t.reference)}
-      <button type="button" onclick={() => onadd(t.reference)} title="Add {t.reference}: {t.name}, the same park in {t.program === 'WWFF' ? 'WWFF (VKFF)' : 'POTA'}"
+      <button type="button" onclick={() => onadd(t.reference)} title="Add {t.reference}: {t.name}, the same park in {programName(t.program)}"
         >+ {t.reference}{t.name ? ` ${t.name}` : ""}</button
       >
     {/each}

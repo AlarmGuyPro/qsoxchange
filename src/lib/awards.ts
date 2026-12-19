@@ -436,7 +436,7 @@ function ownAwards(dxccUnits: Unit[]): AwardDef[] {
       rulesUrl: "https://docs.pota.app/docs/awards.html",
       unitName: "park",
       unitsName: "parks",
-      unitOf: (c) => (c.parks ?? []).filter((p) => !isWwffRef(p)),
+      unitOf: (c) => (c.parks ?? []).filter((p) => !isWwffRef(p) && !isAusParksRef(p)),
       nameOf: (id) => id,
       bands: [...HF_6, "2m"],
       byMode: false,
@@ -457,6 +457,22 @@ function ownAwards(dxccUnits: Unit[]): AwardDef[] {
       byMode: false,
       // VKFF's first hunter award is at 10; WWFF's at 44.
       levels: () => [10, 44, 100, 200, 300, 400, 500, 1000],
+      sources: [],
+      workedOnly: true,
+    },
+    {
+      id: "ausparkshunter",
+      name: "AUSParks parks hunted",
+      sponsor: "AUSParks",
+      rulesUrl: "https://ausparks.com/rules.php",
+      unitName: "park",
+      unitsName: "parks",
+      unitOf: (c) => (c.parks ?? []).filter(isAusParksRef),
+      nameOf: (id) => id,
+      bands: [...HF_6, "2m"],
+      byMode: false,
+      // AUSParks counts each park once; its levels aren't published yet, so these are milestones.
+      levels: () => [10, 25, 50, 100, 200, 300, 500, 1000],
       sources: [],
       workedOnly: true,
     },
@@ -709,6 +725,7 @@ function wiaAwards(entities: readonly { dxcc: number; cont?: string }[], dxccUni
 
 /** A WWFF reference (VKFF-0195, KFF-1234): its prefix ends in FF. The rest are POTA parks. */
 const isWwffRef = (ref: string) => /^[A-Z0-9]{1,2}FF-/.test(ref);
+const isAusParksRef = (ref: string) => /^AUS-/.test(ref);
 
 /** The units to list: the award's own, or for an open-ended one, those in the tally, in order. */
 export function unitsOf(def: AwardDef, tallies: Map<string, UnitTally>): Unit[] {

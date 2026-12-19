@@ -763,7 +763,7 @@ export type NumberRules = "plain" | "cq_zone" | "arrl_dx" | "sweepstakes" | "jid
 /** A POTA park or WWFF reference: what and where it is. */
 export interface ParkInfo {
   reference: string;
-  program: "POTA" | "WWFF";
+  program: "POTA" | "WWFF" | "AUSPARKS";
   name: string;
   /** "National Park", where the program says. */
   kind: string;
@@ -1344,6 +1344,12 @@ export const api = {
   parkTwins: (reference: string) => invoke<ParkInfo[]>("park_twins", { reference }),
   /** The activators on the air now (POTA's and ParksnPeaks' spots), newest first. */
   parkSpots: () => invoke<ParkSpot[]>("park_spots"),
+  /** The AUSParks park list: how many parks, and when a newer one was loaded (null: the one built in). */
+  ausparksStatus: () => invoke<{ count: number; updated: string | null }>("ausparks_status"),
+  /** Load a newer AUSParks list from its directory's Download CSV. */
+  ausparksLoad: (path: string) => invoke<{ count: number; updated: string | null }>("ausparks_load", { path }),
+  /** The contacts made from a park across every log (each station once per band, mode and UTC day). */
+  parkContactsTotal: (reference: string) => invoke<number>("park_contacts_total", { reference }),
   /** Spot yourself for each reference (POTA's to POTA, WWFF's to ParksnPeaks): a sentence for each, ✗ for a failure. */
   parkSpot: (spots: { activator: string; reference: string; freq_khz: number; mode: string; comment: string }[]) =>
     invoke<string[]>("park_spot", { spots }),

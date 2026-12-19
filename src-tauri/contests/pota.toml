@@ -4,7 +4,7 @@
 # per band and mode (CW, phone or data) on each UTC day. POTA: ten contacts at a park in a UTC day. VKFF: ten, and
 # WWFF elsewhere 44, over any number of activations. Log › Park upload files writes the files the programs take.
 id = "pota"
-name = "Park activation (POTA, WWFF / VKFF)"
+name = "Park activation (POTA, WWFF / VKFF, AUSParks)"
 general = true
 cabrillo_name = ""
 rules_url = "https://docs.pota.app/docs/rules.html"

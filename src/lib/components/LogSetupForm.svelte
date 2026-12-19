@@ -127,7 +127,7 @@
   const ACTIVITIES = [
     { key: "contest", label: "Contest", tip: "Choose the contest from the list" },
     { key: "everyday", label: "General Logging (DX)", tip: "Everyday logging: working parks and summits from home or anywhere, and DX. The park or summit goes with each contact for the hunter and chaser awards" },
-    { key: "pota", label: "At a park (activating)", tip: "You're in a park (POTA, WWFF): your park goes with every contact, and their park too for park-to-park" },
+    { key: "pota", label: "At a park (activating)", tip: "You're in a park (POTA, WWFF, AUSParks): your park goes with every contact, and their park too for park-to-park" },
     { key: "sota", label: "On a summit (activating)", tip: "You're on a summit (SOTA): your summit goes with every contact, and their summit too for summit-to-summit" },
   ] as const;
   type Activity = (typeof ACTIVITIES)[number]["key"];
@@ -465,17 +465,19 @@
       </label>
       {#if contest?.number_rules === "pota"}
         <p class="hint words">
-          For activating a park: put its POTA park (AU-1961; several, for an n-fer) and its WWFF reference (VKFF-0195)
-          below, with commas.
+          For activating a park: put its POTA park (AU-1961; several, for an n-fer), its WWFF reference (VKFF-0195) and
+          its AUSParks park (AUS-0133) below, with commas.
         </p>
         <details class="more hint words">
           <summary>More about park activations</summary>
           Each station counts once per band and mode on each UTC day. POTA needs ten contacts at a
           park in one UTC day (sessions that day add up); VKFF needs ten, and WWFF elsewhere 44, which can be built up over
-          several activations. Any mode counts, VHF and UHF simplex too, but not through a repeater, IRLP or EchoLink. You
+          several activations; AUSParks needs ten, which can be built up over any number of visits to the park (from
+          1 January 2027). Any mode counts, VHF and UHF simplex too, but not through a repeater, IRLP or EchoLink. You
           and your gear must be inside the park. Type the other station's park in Park for a park-to-park contact.
           Afterwards, Log › Park upload files makes the files for pota.app and for the WWFF (VKFF) log manager: send them
-          even with fewer contacts than an activation needs, so the hunters get credit.
+          even with fewer contacts than an activation needs, so the hunters get credit. AUSParks' upload file is to come,
+          once AUSParks publishes its format.
         </details>
       {:else if contest?.number_rules === "sota"}
         <p class="hint words">

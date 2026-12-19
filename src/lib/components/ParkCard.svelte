@@ -2,6 +2,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { api, errorText, type ParkInfo, type ParkMap } from "$lib/api";
   import { parkData } from "$lib/parks.svelte";
+  import { parkProgram } from "$lib/exchange";
 
   /** The park log's references (AU-1961, VKFF-0195): what and where each is, and a map, from what's kept on this
    * computer, so it's all there offline. Refresh details looks them up again online. */
@@ -65,7 +66,7 @@
   {#each references as ref, i (ref)}
     {@const info = infos[i]}
     <div class="ref">
-      <span class="prog">{info?.program ?? (/^[A-Z0-9]{1,2}FF-/.test(ref) ? "WWFF" : "POTA")}</span>
+      <span class="prog">{(info?.program ?? parkProgram(ref)) === "AUSPARKS" ? "AUSParks" : (info?.program ?? parkProgram(ref))}</span>
       <span class="mono">{ref}</span>
     </div>
     {#if info}

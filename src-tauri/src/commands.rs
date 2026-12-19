@@ -470,7 +470,7 @@ fn hunted_parks(adif: &std::collections::BTreeMap<String, String>) -> Vec<String
     let mut out = refs("POTA_REF");
     out.extend(refs("WWFF_REF"));
     let sig = adif.get("SIG").map(|s| s.trim().to_ascii_uppercase()).unwrap_or_default();
-    if sig == "POTA" || sig == "WWFF" {
+    if sig == "POTA" || sig == "WWFF" || sig == "AUSPARKS" {
         out.extend(refs("SIG_INFO"));
     }
     out.sort();
@@ -481,14 +481,15 @@ fn hunted_parks(adif: &std::collections::BTreeMap<String, String>) -> Vec<String
 /// Put the other station's parks in a contact's ADIF fields: POTA's in POTA_REF (and SIG POTA, SIG_INFO the
 /// first), WWFF's in WWFF_REF (and SIG WWFF when there's no POTA park). None clears them.
 fn set_hunted_parks(adif: &mut std::collections::BTreeMap<String, String>, refs: &[String]) {
-    let sig_is_park = adif.get("SIG").is_some_and(|s| matches!(s.trim().to_ascii_uppercase().as_str(), "POTA" | "WWFF"));
+    let sig_is_park = adif.get("SIG").is_some_and(|s| matches!(s.trim().to_ascii_uppercase().as_str(), "POTA" | "WWFF" | "AUSPARKS"));
     for k in PARK_FIELDS {
         adif.remove(k);
     }
     if sig_is_park {
         adif.remove("SIG");
     }
-    let (wwff, pota): (Vec<&String>, Vec<&String>) = refs.iter().partition(|r| contest::rules::is_wwff(r));
+    let (aus, refs): (Vec<&String>, Vec<&String>) = refs.iter().partition(|r| contest::rules::is_ausparks(r));
+    let (wwff, pota): (Vec<&String>, Vec<&String>) = refs.into_iter().partition(|r| contest::rules::is_wwff(r));
     if !pota.is_empty() {
         adif.insert("POTA_REF".into(), pota.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(","));
         adif.insert("SIG".into(), "POTA".into());
@@ -499,6 +500,12 @@ fn set_hunted_parks(adif: &mut std::collections::BTreeMap<String, String>, refs:
         if pota.is_empty() {
             adif.insert("SIG".into(), "WWFF".into());
             adif.insert("SIG_INFO".into(), (*w).clone());
+        }
+    }
+    if let Some(a) = aus.first() {
+        if pota.is_empty() && wwff.is_empty() {
+            adif.insert("SIG".into(), "AUSPARKS".into());
+            adif.insert("SIG_INFO".into(), (*a).clone());
         }
     }
 }
@@ -2542,11 +2549,35 @@ pub struct NearPark {
     km: f64,
 }
 
-/// The parks nearest a position (within 25 km, closest first, at most 6), from the park lists kept on this
-/// computer: nothing goes online.
+/// The parks nearest a position (within 25 km, closest first, at most 4 from each program), from the park lists
+/// kept on this computer: nothing goes online.
 #[tauri::command(async)]
 pub fn parks_near(state: State<AppState>, latitude: f64, longitude: f64) -> Vec<NearPark> {
-    state.parks.near(latitude, longitude, 25.0, 6).into_iter().map(|(info, km)| NearPark { info, km }).collect()
+    state.parks.near(latitude, longitude, 25.0, 4).into_iter().map(|(info, km)| NearPark { info, km }).collect()
+}
+
+/// The AUSParks list: how many parks, and when a newer one was loaded (none: the one built in).
+#[tauri::command(async)]
+pub fn ausparks_status(state: State<AppState>) -> crate::parks::ListStatus {
+    state.parks.ausparks_status()
+}
+
+/// Load a newer AUSParks list from a file: the CSV from Download CSV at ausparks.com/parks.php.
+#[tauri::command(async)]
+pub fn ausparks_load(state: State<AppState>, path: String) -> CmdResult<crate::parks::ListStatus> {
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+    state.parks.install_ausparks(&text)
+}
+
+/// The contacts made from a park across every log here: AUSParks' 10 for an activation can build up over visits.
+/// Each station once per band, mode and UTC day.
+#[tauri::command(async)]
+pub fn park_contacts_total(state: State<AppState>, reference: String) -> CmdResult<usize> {
+    let Some(r) = contest::rules::park_ref(&reference) else { return Ok(0) };
+    match state.database.guard().as_ref() {
+        Some(db) => db.park_contacts(&r),
+        None => Ok(0),
+    }
 }
 
 /// For each reference, whether the park list that would hold it is kept on this computer.

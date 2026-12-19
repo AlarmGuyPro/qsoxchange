@@ -1227,6 +1227,42 @@ fn wwff_references_and_upload_files_beside_pota() {
 }
 
 #[test]
+fn ausparks_references_beside_pota_and_wwff() {
+    use super::rules::{is_ausparks, is_wwff, park_program, park_ref};
+    assert!(is_ausparks("AUS-0133") && !is_ausparks("AU-0133") && !is_ausparks("VKFF-0133"));
+    assert_eq!(park_ref("aus 0133").as_deref(), Some("AUS-0133"));
+    assert_eq!([park_program("AUS-0133"), park_program("VKFF-0123"), park_program("VK-0123")], ["AUSPARKS", "WWFF", "POTA"]);
+    assert!(!is_wwff("AUS-0133"));
+
+    // A three-fer: POTA and WWFF files as before, none for AUSParks yet; its reference never in POTA's fields.
+    let d = def("pota");
+    let mine = "VK-0123,VKFF-0123,AUS-0133";
+    let s = setup("pota", "VK2YI/P", mine);
+    let qsos = [qso(1, 10, "VK3AAA", "20m", "SSB", mine, "AUS-0456")];
+    let e = evaluate(&d, &s, &qsos, &Cty::default());
+    let files = crate::export::pota::files(&d, &s, &qsos, &e.results, &Cty::default(), "test");
+    assert_eq!(files.iter().map(|f| f.program).collect::<Vec<_>>(), ["POTA", "WWFF"]);
+    assert!(files.iter().all(|f| !f.text.contains("AUS-")), "{}", files[0].text);
+    // AUSParks alone: MY_SIG and SIG say AUSPARKS.
+    let s = setup("pota", "VK2YI/P", "AUS-0133");
+    let qsos = [qso(1, 10, "VK3AAA", "20m", "SSB", "AUS-0133", "AUS-0456")];
+    let all = crate::export::adif::render(&d, &s, &qsos, &Cty::default(), "test");
+    for field in ["<MY_SIG:8>AUSPARKS", "<MY_SIG_INFO:8>AUS-0133", "<SIG:8>AUSPARKS", "<SIG_INFO:8>AUS-0456"] {
+        assert!(all.contains(field), "{field} in {all}");
+    }
+    assert!(!all.contains("<MY_SIG:4>POTA") && !all.contains("POTA_REF"), "{all}");
+}
+
+#[test]
+fn the_built_in_ausparks_list() {
+    let list = crate::parks::parse_ausparks_list(include_str!("../../data/ausparks.csv"));
+    assert!(list.len() > 9000, "{}", list.len());
+    let p = &list["AUS-0133"];
+    assert_eq!((p.name.as_str(), p.location.as_str(), p.kind.as_str(), p.program.as_str()), ("Aranda Bushland Nature Reserve", "ACT", "Nature Reserve", "AUSPARKS"));
+    assert_eq!(p.grid, "QF44mr");
+}
+
+#[test]
 fn alara_scores_by_what_the_other_station_is() {
     let d = def("alara");
     let with_nr = |id: i64, minute: i64, call: &str, band: &str, mode: &str, exch: &str| {

@@ -49,8 +49,17 @@ export function summitRef(text: string): string | null {
   return m ? `${m[1]}-${m[2]}` : null;
 }
 
-/** A WWFF reference (VKFF-0195, KFF-1234): one whose prefix ends in FF. The rest are POTA parks. */
+/** A WWFF reference (VKFF-0195, KFF-1234): one whose prefix ends in FF. The rest are POTA parks, but for AUSParks'. */
 export const isWwff = (ref: string) => /^[A-Z0-9]{1,2}FF-?\d/.test(ref.toUpperCase());
+
+/** An AUSParks reference (AUS-0133): Australia's own park program, from 1 January 2027. POTA's are AU-. */
+export const isAusParks = (ref: string) => /^AUS-?\d/.test(ref.toUpperCase());
+
+/** A park reference's program. */
+export const parkProgram = (ref: string): "POTA" | "WWFF" | "AUSPARKS" => (isAusParks(ref) ? "AUSPARKS" : isWwff(ref) ? "WWFF" : "POTA");
+
+/** A program's name as shown. */
+export const programName = (p: string) => (p === "AUSPARKS" ? "AUSParks" : p === "WWFF" ? "WWFF (VKFF)" : "POTA");
 
 /** A park reference, POTA's (US-1234) or WWFF's (VKFF-0195): a prefix of up to four letters and digits, and four or five digits. */
 export const PARK_REF = /^(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,4}-?\d{4,5}$/;
@@ -94,7 +103,7 @@ export function sentNumberProblem(contest: ContestDef, value: string): string | 
       // POTA parks (several, for an n-fer) and a WWFF reference (one at a time), with commas between.
       const parks = v.split(/[,;/ ]+/).filter(Boolean);
       if (!parks.length || !parks.every((p) => PARK_REF.test(p)))
-        return "Enter the park you're activating: a POTA park like AU-1961, a WWFF reference like VKFF-0195, or both, with commas between.";
+        return "Enter the park you're activating: a POTA park like AU-1961, a WWFF reference like VKFF-0195, an AUSParks park like AUS-0133, or more than one, with commas between.";
       if (parks.filter(isWwff).length > 1) return "WWFF activates one reference at a time: keep one VKFF (or other WWFF) reference.";
       return null;
     }

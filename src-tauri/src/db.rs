@@ -265,6 +265,29 @@ impl Database {
         Ok(all.into_iter().filter(|(g, _, _)| crate::geo::is_square(g)).collect())
     }
 
+    /// The contacts made from park `reference`, in any log here: each station once per band, mode and UTC day.
+    pub fn park_contacts(&self, reference: &str) -> Result<usize, String> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT q.call, q.band, q.mode, substr(q.time, 1, 10), q.sent_exch FROM qso q JOIN log l ON l.id = q.log_id
+                 WHERE q.deleted = 0 AND l.deleted = 0 AND q.sent_exch LIKE ?1",
+            )
+            .map_err(err)?;
+        let like = format!("%{reference}%");
+        let rows = stmt
+            .query_map([like], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?)))
+            .map_err(err)?;
+        let mut seen = std::collections::HashSet::new();
+        for row in rows {
+            let (call, band, mode, day, parks) = row.map_err(err)?;
+            if crate::contest::rules::park_refs(&parks).unwrap_or_default().iter().any(|p| p == reference) {
+                seen.insert((call.to_ascii_uppercase(), band, mode.to_ascii_uppercase(), day));
+            }
+        }
+        Ok(seen.len())
+    }
+
     /// The bands each of `calls` has been worked on, in any log here.
     pub fn bands_worked(&self, calls: &[String]) -> Result<Vec<Vec<String>>, String> {
         let mut stmt = self

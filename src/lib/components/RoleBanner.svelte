@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, type LogView } from "$lib/api";
-  import { parkRefs } from "$lib/exchange";
+  import { isAusParks, parkRefs } from "$lib/exchange";
   import { SOTA_NEEDED, summitProgress } from "$lib/summit";
 
   /** A strip over the logging screen that says what you're doing in this log: activating a park or summit (with
@@ -34,10 +34,13 @@
         .catch(() => {});
   });
 
-  /** Today's contacts toward the first POTA park's ten (WWFF counts over all days, in its panel). */
+  /** Today's contacts toward the first POTA park's ten (WWFF and AUSParks count over all days, in the panel; here,
+   *  over this log). */
   let parkCount = $derived(
     parks.length
-      ? view.qsos.filter((q) => !q.dupe && q.time.startsWith(today) && parkRefs(q.sent_exch).includes(parks[0])).length
+      ? view.qsos.filter(
+          (q) => !q.dupe && (isAusParks(parks[0]) || q.time.startsWith(today)) && parkRefs(q.sent_exch).includes(parks[0]),
+        ).length
       : 0,
   );
   let summitCount = $derived(summit ? (summitProgress(view.qsos, today).find((p) => p.summit === summit)?.stations ?? 0) : 0);

@@ -3,7 +3,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import Modal from "./Modal.svelte";
   import { api, errorText, type LogView, type ParkInfo } from "$lib/api";
-  import { isWwff, parkRefs } from "$lib/exchange";
+  import { isAusParks, isWwff, parkRefs } from "$lib/exchange";
   import { nextSunTimes } from "$lib/sun";
   import { parkData } from "$lib/parks.svelte";
 
@@ -97,8 +97,8 @@
 
   <h4>Alert</h4>
   <p class="muted small">
-    Let hunters know you're coming. POTA and ParksnPeaks take alerts only on their own pages: this copies the alert and
-    opens the page, to paste it in.
+    Let hunters know you're coming. POTA, ParksnPeaks and AUSParks take alerts only on their own pages: this copies the
+    alert and opens the page, to paste it in.
   </p>
   <div class="grid">
     <label>Date (UTC) <input type="date" bind:value={date} /></label>
@@ -115,7 +115,8 @@
     </p>
   {/if}
   <div class="row">
-    {#if refs.some((r) => !isWwff(r))}<button onclick={() => copyAlert("https://pota.app/")}>Copy, and open POTA</button>{/if}
+    {#if refs.some((r) => !isWwff(r) && !isAusParks(r))}<button onclick={() => copyAlert("https://pota.app/")}>Copy, and open POTA</button>{/if}
+    {#if refs.some(isAusParks)}<button onclick={() => copyAlert("https://ausparks.com/upcoming-activations.php")}>Copy, and open AUSParks</button>{/if}
     {#if refs.some(isWwff)}<button onclick={() => copyAlert("https://parksnpeaks.org/")}>Copy, and open ParksnPeaks</button>{/if}
     {#if copied}<span class="muted small">{copied}</span>{/if}
   </div>

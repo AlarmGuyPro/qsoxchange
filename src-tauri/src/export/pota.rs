@@ -39,11 +39,15 @@ pub fn files(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], results: &[QsoRes
         }
         let theirs = rules::park_refs(&q.rcvd_exch).unwrap_or_default();
         for park in rules::park_refs(&q.sent_exch).unwrap_or_default() {
+            // AUSParks' upload file is to come, once its format is published.
+            if rules::is_ausparks(&park) {
+                continue;
+            }
             let wwff = rules::is_wwff(&park);
             let mut one = q.clone();
             // Just this reference, so the file's MY_SIG_INFO is it, and the other station's of the same program.
             one.sent_exch = park.clone();
-            one.rcvd_exch = theirs.iter().filter(|p| rules::is_wwff(p) == wwff).cloned().collect::<Vec<_>>().join(",");
+            one.rcvd_exch = theirs.iter().filter(|p| !rules::is_ausparks(p) && rules::is_wwff(p) == wwff).cloned().collect::<Vec<_>>().join(",");
             let (program, day) = if wwff { ("WWFF", String::new()) } else { ("POTA", q.time.format("%Y%m%d").to_string()) };
             groups.entry((program, park, day)).or_default().push(one);
         }

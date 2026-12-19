@@ -46,7 +46,7 @@
     ["backup", "Backups"],
     ["country", "Country file"],
     ["scp", "Check partial"],
-    ["lists", "Code lists"],
+    ["lists", "Code and park lists"],
     ["connections", "Connections"],
   ];
 </script>
@@ -349,6 +349,24 @@
     }
   }
 
+  // The AUSParks list: built in, or a newer one loaded from its directory's CSV.
+  let aus = $state<{ count: number; updated: string | null } | null>(null);
+  let ausMessage = $state<{ text: string; bad: boolean } | null>(null);
+  $effect(() => {
+    if (section === "lists") api.ausparksStatus().then((s) => (aus = s)).catch(() => {});
+  });
+  async function loadAusParks() {
+    ausMessage = null;
+    const path = await open({ title: "AUSParks park list", multiple: false, filters: [{ name: "AUSParks CSV", extensions: ["csv"] }] });
+    if (typeof path !== "string") return;
+    try {
+      aus = await api.ausparksLoad(path);
+      ausMessage = { text: `Loaded: ${aus.count.toLocaleString()} parks`, bad: false };
+    } catch (e) {
+      ausMessage = { text: errorText(e), bad: true };
+    }
+  }
+
   async function chooseBackupFolder() {
     const dir = await open({ directory: true, multiple: false, title: "Folder for backups" });
     if (typeof dir === "string") backup.folder = dir;
@@ -614,6 +632,21 @@
     </p>
     {/if}
     {#if section === "lists"}
+    <h3>AUSParks park list</h3>
+    <p class="status">
+      {#if aus}
+        <span class="ok">{aus.count.toLocaleString()} parks</span>
+        {aus.updated ? `— loaded ${dateTimeText(aus.updated)} ${zoneLabel()}` : "— the list built into this version"}
+      {:else}…{/if}
+    </p>
+    <div class="row"><button onclick={loadAusParks}>Load a newer list…</button></div>
+    {#if ausMessage}<p class="status" class:bad={ausMessage.bad} class:ok={!ausMessage.bad}>{ausMessage.text}</p>{/if}
+    <p class="hint">
+      Names and places for AUSParks references (AUS-0133), for park logs and park-to-park contacts, offline. AUSParks has
+      no download for apps: for a newer list, open
+      <a href="https://ausparks.com/parks.php" onclick={(e) => link(e, "https://ausparks.com/parks.php")}>ausparks.com/parks.php</a>,
+      click Download CSV with no filters, and load the file here.
+    </p>
     {#if !lists.length}<p class="hint">No contest uses a downloadable code list.</p>{/if}
     {#each lists as l (l.file)}
       <h3>{l.contests.join(", ")} list</h3>

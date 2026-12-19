@@ -985,7 +985,7 @@
         class:coded
         class:wide={["sweepstakes", "field_day", "cwt", "naqp", "alara", "pota", "sota", "cq_ww_rtty"].includes(contest.number_rules)}
         title={contest.number_rules === "pota"
-          ? "The other station's park, for a park-to-park contact: AU-1961 (POTA), VKFF-0195 (WWFF) or both, with a comma. Leave it empty for a hunter."
+          ? "The other station's park, for a park-to-park contact: AU-1961 (POTA), VKFF-0195 (WWFF), AUS-0133 (AUSParks), or more than one, with commas. Leave it empty for a hunter."
           : contest.number_rules === "sota"
             ? "The other station's summit, for a summit-to-summit contact: association/region-number, like W4C/CM-001. Leave it empty for a chaser."
             : undefined}
@@ -1065,7 +1065,7 @@
         <TwinHint value={rcvdExch} onadd={(r) => (rcvdExch = [...parkRefs(rcvdExch), r].join(","))} />
       {/if}
       {#if huntPark && huntFor === callKey}
-        <span class="huntpark" title="Logged with the contact, for the POTA and WWFF hunter awards">
+        <span class="huntpark" title="Logged with the contact, for the POTA, WWFF and AUSParks hunter awards">
           Park {huntPark.reference}{huntPark.name ? ` · ${huntPark.name}` : ""}
           <button tabindex="-1" onclick={() => (huntPark = null)} aria-label="Not from this park">✕</button>
         </span>

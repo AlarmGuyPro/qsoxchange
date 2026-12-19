@@ -17,6 +17,8 @@ vite.config.ts.timestamp-*
 *.adi
 *.cbr
 *.csv
+# AUSParks' park list, built into the app.
+!src-tauri/data/ausparks.csv
 
 # Hamlib binaries bundled into Windows builds by the release workflow
 src-tauri/hamlib/

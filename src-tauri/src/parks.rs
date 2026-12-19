@@ -7,6 +7,8 @@
 //!   `parks/tiles`. OpenStreetMap asks for a few tiles at a time and an app that says who it is, as here.
 //! - POTA's whole list of parks (pota.app/all_parks_ext.csv, about 10 MB), downloaded weekly like the country file,
 //!   so any park typed for a park-to-park contact is named offline. WWFF's (25 MB, slowly) isn't.
+//! - AUSParks' list (AUS-0133), built in from its directory's CSV export, and replaced by a newer one when loaded
+//!   from a file (`parks/ausparks.csv`). AUSParks has no lookup online, so its parks come from the list alone.
 
 use crate::contest::rules;
 use crate::lock::LockExt;
@@ -34,7 +36,7 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 #[serde(default)]
 pub struct ParkInfo {
     pub reference: String,
-    /// "POTA" or "WWFF".
+    /// "POTA", "WWFF" or "AUSPARKS".
     pub program: String,
     pub name: String,
     /// "National Park", where the program says.
@@ -78,13 +80,63 @@ pub struct Parks {
     list: Mutex<Option<Arc<HashMap<String, ParkInfo>>>>,
     /// VKFF's list, likewise.
     vkff: Mutex<Option<Arc<HashMap<String, ParkInfo>>>>,
+    /// AUSParks' list: the one loaded from a file, else the one built in.
+    aus: Mutex<Option<Arc<HashMap<String, ParkInfo>>>>,
 }
+
+/// AUSParks' directory as built in (its "Download CSV" of active parks).
+const AUSPARKS_BUILT_IN: &str = include_str!("../data/ausparks.csv");
 
 impl Parks {
     pub fn new(config_dir: &Path) -> Self {
         let dir = config_dir.join("parks");
         let known = std::fs::read_to_string(dir.join("parks.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        Parks { dir, known: Mutex::new(known), list: Mutex::new(None), vkff: Mutex::new(None) }
+        Parks { dir, known: Mutex::new(known), list: Mutex::new(None), vkff: Mutex::new(None), aus: Mutex::new(None) }
+    }
+
+    fn aus_path(&self) -> PathBuf {
+        self.dir.join("ausparks.csv")
+    }
+
+    fn aus_list(&self) -> Arc<HashMap<String, ParkInfo>> {
+        let mut guard = self.aus.guard();
+        if let Some(list) = guard.as_ref() {
+            return list.clone();
+        }
+        let loaded = std::fs::read_to_string(self.aus_path()).map(|t| parse_ausparks_list(&t)).unwrap_or_default();
+        let list = Arc::new(if loaded.len() >= 1000 { loaded } else { parse_ausparks_list(AUSPARKS_BUILT_IN) });
+        *guard = Some(list.clone());
+        list
+    }
+
+    /// How many AUSParks parks are known, and when the list was loaded from a file (None: the one built in).
+    pub fn ausparks_status(&self) -> ListStatus {
+        let updated = std::fs::metadata(self.aus_path())
+            .and_then(|m| m.modified())
+            .ok()
+            .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
+        ListStatus { count: self.aus_list().len(), updated }
+    }
+
+    /// Keep a newer AUSParks list, from its directory's Download CSV, if it reads as one.
+    pub fn install_ausparks(&self, text: &str) -> Result<ListStatus, String> {
+        let list = parse_ausparks_list(text);
+        if list.len() < 1000 {
+            return Err("That isn't AUSParks' park list: download it from ausparks.com/parks.php with Download CSV".into());
+        }
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        std::fs::write(self.aus_path(), text).map_err(|e| format!("Couldn't keep the AUSParks list: {e}"))?;
+        *self.aus.guard() = Some(Arc::new(list));
+        Ok(self.ausparks_status())
+    }
+
+    /// The list a reference's program keeps.
+    fn list_for(&self, program: &str) -> Arc<HashMap<String, ParkInfo>> {
+        match program {
+            "AUSPARKS" => self.aus_list(),
+            "WWFF" => self.vkff_list(),
+            _ => self.pota_list(),
+        }
     }
 
     fn list_path(&self) -> PathBuf {
@@ -138,15 +190,17 @@ impl Parks {
         Ok(())
     }
 
-    /// The same park in the other program: a POTA park's VKFF reference, or a VKFF reference's POTA park, matched
-    /// by name or by being within a kilometre. For a two-fer.
+    /// The same park in the other programs: a POTA park's VKFF and AUSParks references, and so on, matched by name
+    /// or by being within a kilometre. For a two-fer or three-fer.
     pub fn twins(&self, reference: &str) -> Vec<ParkInfo> {
         let Some(r) = rules::park_ref(reference) else { return Vec::new() };
         let Some(me) = self.lookup(std::slice::from_ref(&r)).pop().flatten() else { return Vec::new() };
-        let other = if rules::is_wwff(&r) { self.pota_list() } else { self.vkff_list() };
+        let mine = rules::park_program(&r);
+        let others: Vec<_> = ["POTA", "WWFF", "AUSPARKS"].into_iter().filter(|p| *p != mine).map(|p| self.list_for(p)).collect();
         let name = simple_name(&me.name);
-        let mut out: Vec<(f64, ParkInfo)> = other
-            .values()
+        let mut out: Vec<(f64, ParkInfo)> = others
+            .iter()
+            .flat_map(|l| l.values())
             .filter_map(|p| {
                 let km = match (me.latitude, me.longitude, p.latitude, p.longitude) {
                     (Some(a), Some(b), Some(c), Some(d)) => crate::geo::distance_between(a, b, c, d),
@@ -156,30 +210,34 @@ impl Parks {
             })
             .collect();
         out.sort_by(|a, b| a.0.total_cmp(&b.0));
-        out.into_iter().map(|(_, p)| p).take(3).collect()
+        out.into_iter().map(|(_, p)| p).take(4).collect()
     }
 
-    /// The parks nearest a position, closest first, from the POTA and VKFF lists kept on this computer: each with
-    /// how far its listed position is, in km. Only those within `within_km`.
+    /// The parks nearest a position, closest first, from the POTA, VKFF and AUSParks lists kept on this computer:
+    /// each with how far its listed position is, in km. Only those within `within_km`, and at most `limit` from each
+    /// program, so AUSParks' many small parks don't crowd out the others.
     pub fn near(&self, lat: f64, lon: f64, within_km: f64, limit: usize) -> Vec<(ParkInfo, f64)> {
-        let (pota, vkff) = (self.pota_list(), self.vkff_list());
-        let mut out: Vec<(ParkInfo, f64)> = pota
-            .values()
-            .chain(vkff.values())
-            .filter_map(|p| {
-                let km = crate::geo::distance_between(lat, lon, p.latitude?, p.longitude?);
-                (km <= within_km).then(|| (p.clone(), km))
-            })
-            .collect();
+        let mut out = Vec::new();
+        for list in [self.pota_list(), self.vkff_list(), self.aus_list()] {
+            let mut some: Vec<(ParkInfo, f64)> = list
+                .values()
+                .filter_map(|p| {
+                    let km = crate::geo::distance_between(lat, lon, p.latitude?, p.longitude?);
+                    (km <= within_km).then(|| (p.clone(), km))
+                })
+                .collect();
+            some.sort_by(|a, b| a.1.total_cmp(&b.1));
+            some.truncate(limit);
+            out.extend(some);
+        }
         out.sort_by(|a, b| a.1.total_cmp(&b.1));
-        out.truncate(limit);
         out
     }
 
     /// Whether a park list that could hold this reference is kept on this computer: POTA's for a POTA park, VKFF's
     /// for a VKFF reference. Without one, a reference can't be checked offline.
     pub fn can_check(&self, reference: &str) -> bool {
-        if rules::is_wwff(reference) { !self.vkff_list().is_empty() } else { !self.pota_list().is_empty() }
+        !self.list_for(rules::park_program(reference)).is_empty()
     }
 
     /// Keep a newly downloaded POTA list, if it reads as one.
@@ -202,7 +260,12 @@ impl Parks {
             .iter()
             .map(|r| {
                 let r = rules::park_ref(r)?;
-                known.get(&r).cloned().or_else(|| list.get(&r).cloned()).or_else(|| self.vkff_list().get(&r).cloned())
+                known
+                    .get(&r)
+                    .cloned()
+                    .or_else(|| list.get(&r).cloned())
+                    .or_else(|| self.vkff_list().get(&r).cloned())
+                    .or_else(|| self.aus_list().get(&r).cloned())
             })
             .collect()
     }
@@ -247,7 +310,12 @@ impl Parks {
                 out.push(Err(format!("{r} isn't a park reference")));
                 continue;
             };
-            let found = if rules::is_wwff(&r) { fetch_wwff(&client, &r).await } else { fetch_pota(&client, &r).await };
+            let found = match rules::park_program(&r) {
+                // No lookup online: the list is all there is.
+                "AUSPARKS" => self.aus_list().get(&r).cloned().ok_or_else(|| format!("{r} isn't in the AUSParks park list")),
+                "WWFF" => fetch_wwff(&client, &r).await,
+                _ => fetch_pota(&client, &r).await,
+            };
             match found {
                 Ok(info) => {
                     self.remember(&info);
@@ -618,6 +686,38 @@ pub fn parse_pota_list(text: &str) -> HashMap<String, ParkInfo> {
     out
 }
 
+/// AUSParks' directory export: reference_code,name,state_code,category,latitude,longitude,status. Active parks only.
+pub fn parse_ausparks_list(text: &str) -> HashMap<String, ParkInfo> {
+    let mut out = HashMap::new();
+    for line in text.trim_start_matches('\u{feff}').lines().skip(1) {
+        let f = csv_fields(line);
+        if f.len() < 6 || f.get(6).is_some_and(|s| !s.trim().is_empty() && !s.trim().eq_ignore_ascii_case("active")) {
+            continue;
+        }
+        let Some(reference) = rules::park_ref(&f[0]).filter(|r| rules::is_ausparks(r)) else { continue };
+        let (latitude, longitude) = (f[4].trim().parse().ok(), f[5].trim().parse().ok());
+        let grid = match (latitude, longitude) {
+            (Some(la), Some(lo)) => crate::geo::locator_from(la, lo, 6).unwrap_or_default(),
+            _ => String::new(),
+        };
+        out.insert(
+            reference.clone(),
+            ParkInfo {
+                reference: reference.clone(),
+                program: "AUSPARKS".into(),
+                name: f[1].clone(),
+                kind: f[3].clone(),
+                location: f[2].clone(),
+                latitude,
+                longitude,
+                grid,
+                website: format!("https://ausparks.com/park.php?ref={reference}"),
+            },
+        );
+    }
+    out
+}
+
 /// A park's name for matching: lower case, letters and digits, "national park" and the like as they are.
 fn simple_name(name: &str) -> String {
     name.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect()
@@ -740,9 +840,11 @@ mod tests {
         let pota = "\"reference\",\"name\",\"active\",\"entityId\",\"locationDesc\",\"latitude\",\"longitude\",\"grid\"\n\
                     \"AU-1961\",\"Georges River National Park\",\"1\",\"150\",\"AU-NSW\",\"-33.9852\",\"151.005\",\"QF56ma\"\n";
         *parks.list.guard() = Some(Arc::new(parse_pota_list(pota)));
-        assert_eq!(parks.twins("AU-1961").iter().map(|p| p.reference.as_str()).collect::<Vec<_>>(), ["VKFF-0195"]);
-        assert_eq!(parks.twins("vkff0195").iter().map(|p| p.reference.as_str()).collect::<Vec<_>>(), ["AU-1961"]);
-        assert!(parks.twins("VKFF-0232").is_empty());
+        // And AUSParks' Georges River, from the list built in: a three-fer.
+        assert_eq!(parks.twins("AU-1961").iter().map(|p| p.reference.as_str()).collect::<Vec<_>>(), ["VKFF-0195", "AUS-2733"]);
+        assert_eq!(parks.twins("vkff0195").iter().map(|p| p.reference.as_str()).collect::<Vec<_>>(), ["AU-1961", "AUS-2733"]);
+        // No POTA Heathcote in this list: only its AUSParks twin.
+        assert!(parks.twins("VKFF-0232").iter().all(|p| p.program == "AUSPARKS"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

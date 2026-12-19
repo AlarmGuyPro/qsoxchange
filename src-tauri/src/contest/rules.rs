@@ -182,9 +182,26 @@ pub fn park_ref(s: &str) -> Option<String> {
 }
 
 /// A WWFF reference (VKFF-0123, KFF-1234, ONFF-0001): a park reference whose prefix ends in FF. The rest
-/// (US-1234, VK-0123) are POTA's.
+/// (US-1234, VK-0123) are POTA's, but for AUSParks' (AUS-0133).
 pub fn is_wwff(reference: &str) -> bool {
     reference.split_once('-').is_some_and(|(prefix, _)| prefix.len() >= 3 && prefix.ends_with("FF"))
+}
+
+/// An AUSParks reference (AUS-0133): Australia's own park program, from 1 January 2027. POTA's Australian parks
+/// are AU-, so AUS- is never one of theirs.
+pub fn is_ausparks(reference: &str) -> bool {
+    reference.split_once('-').is_some_and(|(prefix, _)| prefix.eq_ignore_ascii_case("AUS"))
+}
+
+/// The program a park reference belongs to: "POTA", "WWFF" or "AUSPARKS".
+pub fn park_program(reference: &str) -> &'static str {
+    if is_ausparks(reference) {
+        "AUSPARKS"
+    } else if is_wwff(reference) {
+        "WWFF"
+    } else {
+        "POTA"
+    }
 }
 
 /// One or more park references (several for an n-fer), separated by commas, slashes or spaces; empty for

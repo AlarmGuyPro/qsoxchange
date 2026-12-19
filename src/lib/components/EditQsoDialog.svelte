@@ -249,7 +249,7 @@
           IOTA <input class="mono" bind:value={places.iota} maxlength="7" placeholder="OC-001" spellcheck="false" />
         </label>
         {#if !potaLog}
-          <label title="The park the station was in, for the POTA and WWFF hunter awards: AU-1961 (POTA), VKFF-0195 (WWFF), or both with a comma">
+          <label title="The park the station was in, for the POTA, WWFF and AUSParks hunter awards: AU-1961 (POTA), VKFF-0195 (WWFF), AUS-0133 (AUSParks), or more than one with commas">
             Park <input class="mono" bind:value={places.park} placeholder="AU-1961" spellcheck="false" />
           </label>
         {/if}
