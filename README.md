@@ -17,6 +17,32 @@ asking for a little help with three things:
 If QSOXchange is useful to you, the price of a takeaway dinner on **[Ko-fi](https://ko-fi.com/ezypezy)** makes a
 real difference. Every tip goes to these costs.
 
+### 🎯 Goals
+
+What your support is working towards, one at a time:
+
+| Goal | Progress |
+| --- | --- |
+| **Signing the Mac app:** no more "unidentified developer" warning | `█░░░░░░░░░` 13% |
+| **Signing the Windows installer:** no more SmartScreen warning | `░░░░░░░░░░` waiting its turn |
+| **Keeping the development tools running:** every month | `░░░░░░░░░░` waiting its turn |
+
+Each goal reached is announced in the release notes, with thanks to everyone who got it there.
+
+### 📻 Supporters
+
+Every supporter is on the air here, at their power level:
+
+| Level | Who |
+| --- | --- |
+| 🔴 **DXpedition**: a monthly Ko-fi membership, kept up for a year | *the first DXpedition is still to sail* |
+| 🟠 **Kilowatt**: a monthly Ko-fi membership | *be the first on the band* |
+| 🟡 **100 Watts**: more than one tip | *be the first on the band* |
+| 🟢 **QRP**: a tip | **VK3IK** Chris |
+
+**To appear here, put your callsign in your Ko-fi message.** Leave it out to stay anonymous: every tip counts just the
+same. Support is thanks, never a key: every feature of QSOXchange is for everyone.
+
 Not able to tip? Reporting bugs, suggesting features and telling other hams about QSOXchange help just as much.
 
 ## About
