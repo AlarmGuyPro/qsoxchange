@@ -1340,6 +1340,8 @@ export const api = {
   parkPrepare: (references: string[]) =>
     invoke<{ reference: string; info: ParkInfo | null; error: string | null }[]>("park_prepare", { references }),
   parkMap: (reference: string) => invoke<ParkMap | null>("park_map", { reference }),
+  /** The map around where you are, kept or fetched now; null without the internet the first time. */
+  areaMap: (latitude: number, longitude: number) => invoke<ParkMap | null>("area_map", { latitude, longitude }),
   /** The same park in the other program (a POTA park's VKFF reference, or the other way), for a two-fer. */
   parkTwins: (reference: string) => invoke<ParkInfo[]>("park_twins", { reference }),
   /** The activators on the air now (POTA's and ParksnPeaks' spots), newest first. */

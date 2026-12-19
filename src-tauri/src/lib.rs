@@ -227,6 +227,7 @@ pub fn run() {
             commands::locator_of,
             commands::park_prepare,
             commands::park_map,
+            commands::area_map,
             commands::park_spot,
             commands::park_spots,
             commands::park_twins,

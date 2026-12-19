@@ -13,6 +13,9 @@ export interface Located {
   label: string;
   /** Not where you are, only near it (a park's listed position): check it. */
   approximate: boolean;
+  /** How close the position is, in metres, where the source says (a computer placing itself by Wi-Fi or its
+   * internet address can be kilometres out). */
+  accuracyM?: number;
 }
 
 const LAST_KEY = "qsoxchange.lastPosition";
@@ -24,7 +27,7 @@ const LAST_FOR_MS = 3 * 60 * 60 * 1000;
 
 /** The device's own location: a phone or tablet's GPS, or a computer's location service. Null if there's none, it's
  * refused, or it takes too long (a computer with no GPS finds itself by Wi-Fi, which needs the internet). */
-function deviceLocation(timeoutMs: number): Promise<{ latitude: number; longitude: number } | null> {
+function deviceLocation(timeoutMs: number): Promise<{ latitude: number; longitude: number; accuracyM: number } | null> {
   const geo = typeof navigator !== "undefined" ? navigator.geolocation : undefined;
   if (!geo) return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -33,7 +36,7 @@ function deviceLocation(timeoutMs: number): Promise<{ latitude: number; longitud
       geo.getCurrentPosition(
         (p) => {
           clearTimeout(timer);
-          resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude });
+          resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracyM: p.coords.accuracy });
         },
         () => {
           clearTimeout(timer);
@@ -86,7 +89,15 @@ export async function locate(parks: string[] = []): Promise<Located | null> {
     const locator = await api.locatorOf(native.latitude, native.longitude).catch(() => null);
     if (locator) {
       remember(native.latitude, native.longitude, locator);
-      return { ...native, locator, source: "device", label: "from this computer's location", approximate: false };
+      return {
+        latitude: native.latitude,
+        longitude: native.longitude,
+        accuracyM: native.accuracy_m,
+        locator,
+        source: "device",
+        label: "from this computer's location",
+        approximate: false,
+      };
     }
   }
   if (native.kind === "denied") denied = true;

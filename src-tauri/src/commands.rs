@@ -2534,6 +2534,13 @@ pub fn park_map(state: State<AppState>, reference: String) -> Option<crate::park
     state.parks.map(&reference)
 }
 
+/// The map around a position (where you are, in a new park log), from tiles kept on this computer or fetched now;
+/// None without them, as with no internet.
+#[tauri::command]
+pub async fn area_map(state: State<'_, AppState>, latitude: f64, longitude: f64) -> CmdResult<Option<crate::parks::ParkMap>> {
+    Ok(state.parks.area_map(latitude, longitude, &qrz_agent()).await)
+}
+
 /// A park near a position, and how far its listed position is.
 #[derive(Serialize)]
 pub struct NearPark {
