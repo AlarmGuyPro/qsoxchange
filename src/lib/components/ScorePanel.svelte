@@ -119,7 +119,8 @@
     /** A callsign clicked in the chat. */
     oncall?: (call: string) => void;
     /** Open the DXCC award's progress, from the DXCC tile. */
-    onaward?: () => void;
+    /** Open the DXCC award; `missing`: at the countries worked but not confirmed. */
+    onaward?: (missing?: boolean) => void;
     /** Open the chart of when the bands open, from the By band tile. */
     onopenings?: () => void;
     /** Replay the log on a world map, from the DXCC tile. */
@@ -508,11 +509,14 @@
       <p>
         <span class="ok">{dx.all.confirmed.size} confirmed</span>
         <span class="muted">· {dx.all.qsos.toLocaleString()} QSOs</span>
+        {#if onaward && dx.all.worked.size > dx.all.confirmed.size}
+          <button class="award" onclick={() => onaward(true)} title="The countries worked but not confirmed yet, with the stations worked in each">Show missing</button>
+        {/if}
       </p>
       <p class="muted">{rangeText}</p>
       {#if onaward}
         <p>
-          <button class="award" onclick={onaward} title="Every country, by band and mode, against the DXCC awards">Award progress</button>
+          <button class="award" onclick={() => onaward()} title="Every country, by band and mode, against the DXCC awards">Award progress</button>
           {#if ontimelapse}<button class="award" onclick={ontimelapse} title="Replay your whole log on a world map, and save it as a video">▶ Time-lapse</button>{/if}
           {#if onyear}<button class="award" onclick={onyear} title="Your year on the air, as story cards to share">Year in review</button>{/if}
         </p>

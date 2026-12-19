@@ -256,6 +256,8 @@
 
   /** The DXCC award's progress, opened from the DXCC tile. */
   let awardOpen = $state(false);
+  /** The DXCC award opened at the countries worked but not confirmed. */
+  let awardMissing = $state(false);
   /** Every award (DXCC, WAZ, WAC, WPX, VUCC) against the log, from the title bar. */
   let awardsOpen = $state(false);
   /** The log replayed on a world map, from the DXCC tile. */
@@ -2180,7 +2182,10 @@
           stationCall={myCall()}
           oncall={(c) => entry?.useSpot(c, null)}
           onspot={(s) => entry?.workSpot(s)}
-          onaward={() => (awardOpen = true)}
+          onaward={(missing) => {
+            awardMissing = !!missing;
+            awardOpen = true;
+          }}
           ontimelapse={() => (timelapseOpen = true)}
           onyear={() => (yearOpen = true)}
           burst={mapBurst}
@@ -2711,6 +2716,7 @@
       onclose={() => (awardsOpen = false)}
       ondxcc={() => {
         awardsOpen = false;
+        awardMissing = false;
         awardOpen = true;
       }}
     />
@@ -2718,7 +2724,7 @@
 {/if}
 {#if awardOpen && view}
   {#await import("$lib/components/DxccAwardDialog.svelte") then { default: DxccAwardDialog }}
-    <DxccAwardDialog qsos={view.qsos} onclose={() => (awardOpen = false)} />
+    <DxccAwardDialog qsos={view.qsos} missing={awardMissing} onclose={() => (awardOpen = false)} />
   {/await}
 {/if}
 {#if adifDialog && view}

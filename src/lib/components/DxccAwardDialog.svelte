@@ -1,10 +1,19 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import Modal from "./Modal.svelte";
   import DxccTimeline from "./DxccTimeline.svelte";
   import { api, errorText, modeClass, type DxccEntity, type QsoRow } from "$lib/api";
 
-  let { qsos, onclose }: { qsos: QsoRow[]; onclose: () => void } = $props();
+  let {
+    qsos,
+    missing = false,
+    onclose,
+  }: {
+    qsos: QsoRow[];
+    /** Open at the countries worked but not confirmed, with the stations worked in each. */
+    missing?: boolean;
+    onclose: () => void;
+  } = $props();
 
   /** The bands DXCC counts for the Challenge, 160 to 6 metres (not 60). */
   const BANDS = ["160m", "80m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m"];
@@ -26,10 +35,11 @@
   /** One mode within the box chosen (FT8, say, under Data): "" for any. */
   let specific = $state("");
   let band = $state("");
-  let show = $state<"all" | "unconfirmed" | "unworked">("all");
+  let show = $state<"all" | "unconfirmed" | "worked" | "unworked">(untrack(() => (missing ? "worked" : "all")));
   let search = $state("");
-  /** ARRL takes LoTW and cards; QRZ.com's own confirmations only when asked. */
-  let countQrz = $state(false);
+  /** ARRL takes LoTW and cards; QRZ.com's own confirmations only when asked (and from Show missing, which matches the
+   *  DXCC tile's count of every confirmation). */
+  let countQrz = $state(untrack(() => missing));
   /** The grid of countries, or how they've added up over time. */
   let show2 = $state<"grid" | "time">("grid");
 
@@ -118,8 +128,24 @@
     return entities.filter((e) => {
       if (q && !e.prefix.toUpperCase().startsWith(q) && !e.name.toUpperCase().includes(q)) return false;
       const c = cellOf(e, band);
-      return show === "all" || (show === "unconfirmed" ? c < 2 : c === 0);
+      return show === "all" || (show === "unconfirmed" ? c < 2 : show === "worked" ? c === 1 : c === 0);
     });
+  });
+
+  /** For the countries worked but not confirmed: the stations worked there, in the mode and band shown, newest first. */
+  let workedWith = $derived.by(() => {
+    const out = new Map<number, QsoRow[]>();
+    if (show !== "worked") return out;
+    for (const r of qsos) {
+      if (r.dxcc == null || r.qtc || confirmedForDxcc(r)) continue;
+      if (band && r.band !== band) continue;
+      if (key.startsWith("m:") ? r.mode.toUpperCase() !== key.slice(2) : key !== "all" && modeClass(r.mode) !== key) continue;
+      let list = out.get(r.dxcc);
+      if (!list) out.set(r.dxcc, (list = []));
+      list.push(r);
+    }
+    for (const list of out.values()) list.sort((a, b) => (a.time < b.time ? 1 : -1));
+    return out;
   });
 
   /** Countries confirmed on any band, for the mode shown: the Any column's count. */
@@ -199,6 +225,7 @@
       <select bind:value={show} aria-label="Which countries">
         <option value="all">All countries</option>
         <option value="unconfirmed">Not confirmed</option>
+        <option value="worked">Worked, not confirmed</option>
         <option value="unworked">Not worked</option>
       </select>
       <select bind:value={specific} aria-label="Which mode">
@@ -218,6 +245,7 @@
           <tr>
             <th class="pfx">Prefix</th>
             <th>Country</th>
+            {#if show === "worked"}<th class="with">Worked with</th>{/if}
             <th class="band any" title="Any band: {anyConfirmed} confirmed">
               <span>Any</span>
               <small>{anyConfirmed}</small>
@@ -237,6 +265,12 @@
             <tr>
               <td class="pfx mono">{e.prefix}</td>
               <td class="name" title="DXCC {e.dxcc} · {e.cont}">{e.name}</td>
+              {#if show === "worked"}
+                {@const list = workedWith.get(e.dxcc) ?? []}
+                <td class="with" title={list.map((q) => `${q.call} ${q.band} ${q.mode} ${q.time.slice(0, 10)}`).join("\n")}>
+                  {#each list.slice(0, 4) as q, i (q.id)}{i ? " · " : ""}<span class="mono">{q.call}</span> <span class="muted">{q.band} {q.mode}</span>{/each}{#if list.length > 4}<span class="muted"> and {list.length - 4} more</span>{/if}
+                </td>
+              {/if}
               <td class="cell any c{all}" title="{e.name} on any band: {CELL_TITLE[all]}">{CELL_TEXT[all]}</td>
               {#each BANDS as b (b)}
                 {@const c = cellOf(e, b)}
@@ -244,7 +278,7 @@
               {/each}
             </tr>
           {:else}
-            <tr><td colspan={BANDS.length + 3} class="muted">No countries match.</td></tr>
+            <tr><td colspan={BANDS.length + (show === "worked" ? 4 : 3)} class="muted">No countries match.</td></tr>
           {/each}
         </tbody>
       </table>
@@ -261,6 +295,14 @@
 </Modal>
 
 <style>
+  th.with,
+  td.with {
+    text-align: left;
+    min-width: 14rem;
+    max-width: 24rem;
+    font-size: 0.8rem;
+    white-space: normal;
+  }
   .modes {
     display: grid;
     grid-template-columns: repeat(4, 1fr);

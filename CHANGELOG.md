@@ -15,6 +15,8 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   (POTA's and WWFF's references for the same country together). The choice is kept.
 - **Chase from a spot:** right-click a spot in the DX cluster or on the band spectrum for **Chase** the call or its country,
   on any band; the Chase panel can narrow the bands.
+- **Show missing** on the DXCC countries tile: the countries worked but not confirmed, with the stations worked in each
+  (call, band and mode). The DXCC award has it too, as **Worked, not confirmed** ([#29](https://github.com/ezypezy22/qsoxchange/issues/29)).
 
 ## [26.12.38] - 2026-12-18
 
