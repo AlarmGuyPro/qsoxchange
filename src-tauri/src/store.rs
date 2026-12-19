@@ -150,6 +150,7 @@ pub(crate) fn row_to_qso_raw(row: &Row) -> rusqlite::Result<(Qso, String)> {
             eqsl_sent: row.get(23)?,
             eqsl_rcvd: crate::confirm::received(&row.get::<_, String>(24)?),
             adif: BTreeMap::new(),
+            record_id: String::new(),
         },
     };
     Ok((q, row.get(25)?))

@@ -138,6 +138,11 @@ pub struct QsoDetails {
     /// to the UI, which has no use for them; editing a contact keeps them.
     #[serde(skip_serializing)]
     pub adif: BTreeMap<String, String>,
+    /// The contact's own ID, the same in every copy of it: the random ID of the database that first stored it and
+    /// that database's next number, e.g. `3f9c2a71b0d4-42`. Made when it's first stored and kept by edits; carried
+    /// in ADIF as `APP_QSOX_RECORD_ID`. Empty until it's stored. Not sent to the UI.
+    #[serde(skip_serializing)]
+    pub record_id: String,
 }
 
 impl QsoDetails {

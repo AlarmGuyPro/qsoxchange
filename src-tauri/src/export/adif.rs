@@ -134,6 +134,7 @@ pub fn render(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], cty: &Cty, versi
         for (k, v) in &d.adif {
             r.field(k, v);
         }
+        r.field(crate::import::RECORD_ID, &d.record_id);
         r.field("STATION_CALLSIGN", &mycall);
         let country = d.dxcc.and_then(|n| cty.by_number(n)).or_else(|| cty.lookup(&q.call));
         if let Some(n) = d.dxcc.or(country.as_ref().map(|c| c.dxcc)) {
@@ -183,7 +184,7 @@ mod tests {
         };
         let file = "<EOH><CALL:6>JA1ABC <QSO_DATE:8>20260105 <TIME_ON:6>083015 <BAND:3>20m <MODE:4>MFSK \
                     <SUBMODE:3>FT4 <NAME:4>Taro <LOTW_QSL_RCVD:1>Y <TX_PWR:3>100 \
-                    <STATION_CALLSIGN:8>VK3AAA/P <DXCC:3>339 <EOR>";
+                    <STATION_CALLSIGN:8>VK3AAA/P <DXCC:3>339 <APP_QSOX_RECORD_ID:14>0a1b2c3d4e5f-7 <EOR>";
         let (qsos, _) = import::select(&import::parse(file.as_bytes()), &def, &setup, &[], None, None);
         let cty = Cty::parse("JA,Japan,339,AS,25,45,36.40,-138.38,-9.0,JA;\n");
         let text = render(&def, &setup, &qsos, &cty, "1.0");
@@ -195,6 +196,7 @@ mod tests {
             "<TX_PWR:3>100 ",
             "<STATION_CALLSIGN:8>VK3AAA/P ",
             "<DXCC:3>339 <COUNTRY:5>Japan <CONT:2>AS <CQZ:2>25 <ITUZ:2>45 ",
+            "<APP_QSOX_RECORD_ID:14>0a1b2c3d4e5f-7 ",
         ] {
             assert!(text.contains(f), "{f} missing from {text}");
         }
@@ -204,5 +206,10 @@ mod tests {
         assert_eq!(again[0].mode, "FT4");
         assert_eq!(again[0].details.name, "Taro");
         assert_eq!(again[0].details.dxcc, Some(339));
+        // The record ID goes with the contact, not among its other fields.
+        assert_eq!(qsos[0].details.record_id, "0a1b2c3d4e5f-7");
+        assert!(!qsos[0].details.adif.contains_key("APP_QSOX_RECORD_ID"));
+        assert_eq!(text.matches("APP_QSOX_RECORD_ID").count(), 1);
+        assert_eq!(again[0].details.record_id, "0a1b2c3d4e5f-7");
     }
 }

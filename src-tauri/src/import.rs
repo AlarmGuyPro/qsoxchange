@@ -17,7 +17,11 @@ const MAPPED: &[&str] = &[
     "CALL", "QSO_DATE", "TIME_ON", "BAND", "FREQ", "MODE", "SUBMODE", "RST_SENT", "RST_RCVD", "STX", "SRX",
     "STX_STRING", "SRX_STRING", "GRIDSQUARE", "MY_GRIDSQUARE", "OPERATOR", "NAME", "QTH", "COMMENT", "DXCC",
     "QSL_SENT", "QSL_RCVD", "LOTW_QSL_SENT", "LOTW_QSL_RCVD", "EQSL_QSL_SENT", "EQSL_QSL_RCVD", "CONTEST_ID",
+    RECORD_ID,
 ];
+
+/// The ADIF field carrying a contact's record ID (`QsoDetails::record_id`).
+pub const RECORD_ID: &str = "APP_QSOX_RECORD_ID";
 
 /// Latin-1 if the bytes aren't UTF-8, as older loggers write.
 fn decode(bytes: &[u8]) -> String {
@@ -178,6 +182,7 @@ fn to_qso(rec: &Record, def: &ContestDef, setup: &LogSetup) -> Result<Qso, Skip>
             eqsl_sent: get(rec, "EQSL_QSL_SENT").to_ascii_uppercase(),
             eqsl_rcvd: crate::confirm::received(&get(rec, "EQSL_QSL_RCVD")),
             adif,
+            record_id: get(rec, RECORD_ID).trim().to_string(),
         },
     })
 }

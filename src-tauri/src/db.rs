@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS log (
     setup TEXT NOT NULL,
     created TEXT NOT NULL,
     opened TEXT,
-    deleted INTEGER NOT NULL DEFAULT 0
+    deleted INTEGER NOT NULL DEFAULT 0,
+    uid TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS qso (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,7 +62,8 @@ CREATE TABLE IF NOT EXISTS qso (
     lotw_rcvd TEXT NOT NULL DEFAULT '',
     eqsl_sent TEXT NOT NULL DEFAULT '',
     eqsl_rcvd TEXT NOT NULL DEFAULT '',
-    adif TEXT NOT NULL DEFAULT ''
+    adif TEXT NOT NULL DEFAULT '',
+    record_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS qso_log_time ON qso(log_id, deleted, time);
 CREATE INDEX IF NOT EXISTS qso_log_call ON qso(log_id, call);
@@ -71,9 +73,9 @@ CREATE INDEX IF NOT EXISTS qso_call ON qso(call);
 const INSERT: &str = "INSERT INTO qso (time, call, band, mode, freq_khz, sent_rst, sent_nr, sent_locator,
                                        rcvd_rst, rcvd_nr, rcvd_locator, operator, sent_exch, rcvd_exch,
                                        name, qth, comment, dxcc, qsl_sent, qsl_rcvd, lotw_sent, lotw_rcvd,
-                                       eqsl_sent, eqsl_rcvd, adif, log_id)
+                                       eqsl_sent, eqsl_rcvd, adif, log_id, record_id)
                       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                              ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)";
+                              ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)";
 
 const UPDATE: &str = "UPDATE qso SET time = ?2, call = ?3, band = ?4, mode = ?5, freq_khz = ?6,
                           sent_rst = ?7, sent_nr = ?8, sent_locator = ?9, rcvd_rst = ?10,
@@ -115,9 +117,103 @@ fn connect(path: &Path) -> Result<Connection, String> {
     Ok(conn)
 }
 
+/// This database's own random ID, the first part of every record ID made here.
+const ORIGIN_KEY: &str = "origin_id";
+/// The last number given out in a record ID made here.
+const RECORD_NEXT_KEY: &str = "record_next";
+
+/// A new random ID: 12 hex digits (48 bits), plenty to tell a few databases and devices apart.
+fn random_id() -> String {
+    let mut b = [0u8; 6];
+    getrandom::fill(&mut b).expect("the system's random numbers");
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Record and log IDs, which a newer QSOXchange adds to a database it opens: an older one ignores the columns, and
+/// contacts it adds get their IDs the next time a newer one opens the file. Returns this database's random ID.
+fn ensure_ids(conn: &Connection) -> rusqlite::Result<String> {
+    let has = |table: &str, column: &str| -> rusqlite::Result<bool> {
+        let mut stmt = conn.prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"))?;
+        stmt.exists([column])
+    };
+    let tx = conn.unchecked_transaction()?;
+    if !has("qso", "record_id")? {
+        tx.execute_batch("ALTER TABLE qso ADD COLUMN record_id TEXT NOT NULL DEFAULT ''")?;
+    }
+    if !has("log", "uid")? {
+        tx.execute_batch("ALTER TABLE log ADD COLUMN uid TEXT NOT NULL DEFAULT ''")?;
+    }
+    tx.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS qso_record_id ON qso(record_id) WHERE record_id != ''")?;
+    let origin = match tx.query_row("SELECT value FROM meta WHERE key = ?1", [ORIGIN_KEY], |r| r.get::<_, String>(0)).optional()? {
+        Some(id) => id,
+        None => {
+            let id = random_id();
+            tx.execute("INSERT INTO meta (key, value) VALUES (?1, ?2)", params![ORIGIN_KEY, id])?;
+            tx.execute("INSERT OR IGNORE INTO meta (key, value) VALUES (?1, '0')", [RECORD_NEXT_KEY])?;
+            id
+        }
+    };
+    // Contacts and logs with none yet: from before IDs, or added by an older QSOXchange since.
+    let bare: Vec<i64> = {
+        let mut stmt = tx.prepare("SELECT id FROM qso WHERE record_id = '' ORDER BY id")?;
+        stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+    };
+    if !bare.is_empty() {
+        let first = reserve(&tx, bare.len() as i64)?;
+        let mut set = tx.prepare("UPDATE qso SET record_id = ?2 WHERE id = ?1")?;
+        for (n, id) in bare.iter().enumerate() {
+            set.execute(params![id, format!("{origin}-{}", first + n as i64)])?;
+        }
+    }
+    let logs: Vec<i64> = {
+        let mut stmt = tx.prepare("SELECT id FROM log WHERE uid = ''")?;
+        stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+    };
+    for id in logs {
+        tx.execute("UPDATE log SET uid = ?2 WHERE id = ?1", params![id, random_id()])?;
+    }
+    tx.commit()?;
+    Ok(origin)
+}
+
+/// Take the next `n` numbers of this database's record counter; returns the first.
+fn reserve(conn: &Connection, n: i64) -> rusqlite::Result<i64> {
+    let last: i64 = conn.query_row(
+        "UPDATE meta SET value = CAST(value AS INTEGER) + ?2 WHERE key = ?1 RETURNING CAST(value AS INTEGER)",
+        params![RECORD_NEXT_KEY, n],
+        |r| r.get(0),
+    )?;
+    Ok(last - n + 1)
+}
+
+/// Each contact's record ID: the one it brought (from an ADIF file, say) unless that's already in this database, when
+/// it's a copy and gets a new one; otherwise a new one.
+fn assign_record_ids(conn: &Connection, origin: &str, qsos: &[&Qso]) -> rusqlite::Result<Vec<String>> {
+    let mut ids: Vec<String> = Vec::with_capacity(qsos.len());
+    {
+        let mut taken = conn.prepare("SELECT 1 FROM qso WHERE record_id = ?1")?;
+        for q in qsos {
+            let id = q.details.record_id.trim();
+            let free = !id.is_empty() && !ids.iter().any(|x| x == id) && !taken.exists([id])?;
+            ids.push(if free { id.to_string() } else { String::new() });
+        }
+    }
+    let new = ids.iter().filter(|x| x.is_empty()).count() as i64;
+    if new > 0 {
+        let mut n = reserve(conn, new)?;
+        for id in ids.iter_mut().filter(|x| x.is_empty()) {
+            *id = format!("{origin}-{n}");
+            n += 1;
+        }
+    }
+    Ok(ids)
+}
+
 pub struct Database {
     conn: Connection,
     path: PathBuf,
+    /// This database's random ID, which starts the record IDs made here.
+    origin: String,
 }
 
 impl Database {
@@ -132,7 +228,8 @@ impl Database {
         }
         let conn = connect(path)?;
         conn.execute_batch(SCHEMA).map_err(err)?;
-        let db = Database { conn, path: path.to_path_buf() };
+        let origin = ensure_ids(&conn).map_err(err)?;
+        let db = Database { conn, path: path.to_path_buf(), origin };
         db.set_meta("app", DB_TAG)?;
         db.set_meta("schema", &DB_SCHEMA.to_string())?;
         db.set_meta("created", &now())?;
@@ -144,7 +241,7 @@ impl Database {
             return Err(format!("{} does not exist", path.display()));
         }
         let conn = connect(path)?;
-        let db = Database { conn, path: path.to_path_buf() };
+        let mut db = Database { conn, path: path.to_path_buf(), origin: String::new() };
         match db.meta("app").map_err(|_| "That isn't a QSOXchange database".to_string())?.as_deref() {
             Some(DB_TAG) => {}
             Some(store::APP_TAG) => {
@@ -159,6 +256,7 @@ impl Database {
         if version > DB_SCHEMA {
             return Err("This database was made by a newer version of QSOXchange".into());
         }
+        db.origin = ensure_ids(&db.conn).map_err(err)?;
         Ok(db)
     }
 
@@ -312,8 +410,8 @@ impl Database {
         let setup = serde_json::to_string(setup).map_err(err)?;
         self.conn
             .execute(
-                "INSERT INTO log (name, setup, created) VALUES (?1, ?2, ?3)",
-                params![name, setup, now()],
+                "INSERT INTO log (name, setup, created, uid) VALUES (?1, ?2, ?3, ?4)",
+                params![name, setup, now(), random_id()],
             )
             .map_err(err)?;
         Ok(self.conn.last_insert_rowid())
@@ -344,7 +442,7 @@ impl Database {
                 *b = crate::bands::canonical(b);
             }
         }
-        Ok((LogStore { conn: connect(&self.path)?, log_id: id }, setup, name))
+        Ok((LogStore { conn: connect(&self.path)?, log_id: id, origin: self.origin.clone() }, setup, name))
     }
 
     /// The name last logged for `call` in any log here: the regulars' names in the field, where QRZ.com can't be
@@ -422,11 +520,15 @@ impl Database {
         let name = clean_name(name)?;
         let setup = serde_json::to_string(setup).map_err(err)?;
         let tx = self.conn.transaction().map_err(err)?;
-        tx.execute("INSERT INTO log (name, setup, created) VALUES (?1, ?2, ?3)", params![name, setup, now()])
-            .map_err(err)?;
+        tx.execute(
+            "INSERT INTO log (name, setup, created, uid) VALUES (?1, ?2, ?3, ?4)",
+            params![name, setup, now(), random_id()],
+        )
+        .map_err(err)?;
         let id = tx.last_insert_rowid();
-        for (q, deleted) in qsos {
-            let qso_id = insert_with(&tx, id, q).map_err(err)?;
+        let record_ids = assign_record_ids(&tx, &self.origin, &qsos.iter().map(|(q, _)| q).collect::<Vec<_>>()).map_err(err)?;
+        for ((q, deleted), record_id) in qsos.iter().zip(&record_ids) {
+            let qso_id = insert_with(&tx, id, q, record_id).map_err(err)?;
             if *deleted {
                 tx.execute("UPDATE qso SET deleted = 1 WHERE id = ?1", [qso_id]).map_err(err)?;
             }
@@ -514,9 +616,10 @@ fn values(q: &Qso) -> Vec<Box<dyn ToSql>> {
     ]
 }
 
-fn insert_with(conn: &Connection, log_id: i64, q: &Qso) -> rusqlite::Result<i64> {
+fn insert_with(conn: &Connection, log_id: i64, q: &Qso, record_id: &str) -> rusqlite::Result<i64> {
     let mut v = values(q);
     v.push(Box::new(log_id));
+    v.push(Box::new(record_id.to_string()));
     conn.execute(INSERT, params_from_iter(v.iter().map(|b| b.as_ref())))?;
     Ok(conn.last_insert_rowid())
 }
@@ -536,6 +639,8 @@ fn update_with(conn: &Connection, log_id: i64, q: &Qso) -> Result<(), String> {
 pub struct LogStore {
     conn: Connection,
     log_id: i64,
+    /// The database's random ID, for the record IDs of contacts added here.
+    origin: String,
 }
 
 impl LogStore {
@@ -572,10 +677,15 @@ impl LogStore {
     pub fn qsos(&self) -> Result<Vec<Qso>, String> {
         let mut stmt = self
             .conn
-            .prepare(&format!("SELECT {COLUMNS} FROM qso WHERE log_id = ?1 AND deleted = 0 ORDER BY time, id"))
+            .prepare(&format!("SELECT {COLUMNS}, record_id FROM qso WHERE log_id = ?1 AND deleted = 0 ORDER BY time, id"))
             .map_err(err)?;
+        let record_id_at = COLUMNS.split(',').count();
         let mut rows = stmt
-            .query_map([self.log_id], store::row_to_qso_raw)
+            .query_map([self.log_id], |r| {
+                let (mut q, adif) = store::row_to_qso_raw(r)?;
+                q.details.record_id = r.get(record_id_at)?;
+                Ok((q, adif))
+            })
             .map_err(err)?
             .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(err)?;
@@ -596,14 +706,20 @@ impl LogStore {
     }
 
     pub fn insert(&self, q: &Qso) -> Result<i64, String> {
-        insert_with(&self.conn, self.log_id, q).map_err(err)
+        let tx = self.conn.unchecked_transaction().map_err(err)?;
+        let record_id = assign_record_ids(&tx, &self.origin, &[q]).map_err(err)?.remove(0);
+        let id = insert_with(&tx, self.log_id, q, &record_id).map_err(err)?;
+        tx.commit().map_err(err)?;
+        Ok(id)
     }
 
-    /// Insert many contacts in one transaction, setting each one's id.
+    /// Insert many contacts in one transaction, setting each one's id and record ID.
     pub fn insert_all(&mut self, qsos: &mut [Qso]) -> Result<(), String> {
         let tx = self.conn.transaction().map_err(err)?;
-        for q in qsos.iter_mut() {
-            q.id = insert_with(&tx, self.log_id, q).map_err(err)?;
+        let record_ids = assign_record_ids(&tx, &self.origin, &qsos.iter().collect::<Vec<_>>()).map_err(err)?;
+        for (q, record_id) in qsos.iter_mut().zip(record_ids) {
+            q.id = insert_with(&tx, self.log_id, q, &record_id).map_err(err)?;
+            q.details.record_id = record_id;
         }
         tx.commit().map_err(err)
     }
@@ -892,4 +1008,103 @@ mod tests {
         eprintln!("T database file is {} bytes; original {} bytes", std::fs::metadata(d.join("me.qsodb")).unwrap().len(), before.len());
         std::fs::remove_dir_all(d).ok();
     }
+
+    fn record_ids(store: &LogStore) -> Vec<String> {
+        store.qsos().unwrap().into_iter().map(|q| q.details.record_id).collect()
+    }
+
+    #[test]
+    fn every_contact_gets_its_own_record_id_and_keeps_it() {
+        let d = dir("record-ids");
+        let db = Database::create(&d.join("me.qsodb")).unwrap();
+        assert_eq!(db.origin.len(), 12, "a random ID for this database");
+        let a = db.create_log("General", &setup("general", "VK2YI")).unwrap();
+        let b = db.create_log("Park", &setup("pota", "VK2YI")).unwrap();
+        let (mut sa, _, _) = db.open_log(a).unwrap();
+        let (sb, _, _) = db.open_log(b).unwrap();
+        let mut two = [qso("JA1AA", 0), qso("W1AW", 1)];
+        sa.insert_all(&mut two).unwrap();
+        let third = sb.insert(&qso("ZL2BRG", 2)).unwrap();
+        let o = &db.origin;
+        assert_eq!(record_ids(&sa), [format!("{o}-1"), format!("{o}-2")]);
+        assert_eq!(two[0].details.record_id, format!("{o}-1"), "insert_all hands it back");
+        assert_eq!(record_ids(&sb), [format!("{o}-3")], "one counter for every log");
+        // An edit keeps it, whatever the edit says.
+        let mut edited = sa.qsos().unwrap()[0].clone();
+        edited.call = "JA9ZZ".into();
+        edited.details.record_id = String::new();
+        sa.update(&edited).unwrap();
+        assert_eq!(record_ids(&sa)[0], format!("{o}-1"));
+        // A deleted contact keeps its number: the next one is new.
+        sb.delete(third).unwrap();
+        sb.insert(&qso("VK3AAA", 3)).unwrap();
+        assert_eq!(record_ids(&sb), [format!("{o}-4")]);
+        // Each log has its own random ID too.
+        let uids: Vec<String> =
+            db.conn.prepare("SELECT uid FROM log ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(uids.len(), 2);
+        assert!(uids.iter().all(|u| u.len() == 12) && uids[0] != uids[1]);
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn a_contact_brings_its_record_id_unless_its_a_copy() {
+        let d = dir("brought-ids");
+        let mut db = Database::create(&d.join("me.qsodb")).unwrap();
+        let a = db.create_log("General", &setup("general", "VK2YI")).unwrap();
+        let (mut sa, _, _) = db.open_log(a).unwrap();
+        let mut from_afar = qso("JA1AA", 0);
+        from_afar.details.record_id = "0a1b2c3d4e5f-7".into();
+        let mut rows = [from_afar.clone(), from_afar.clone()];
+        sa.insert_all(&mut rows).unwrap();
+        let o = db.origin.clone();
+        // The second is a copy within the same file: a new ID for it.
+        assert_eq!(record_ids(&sa), ["0a1b2c3d4e5f-7".to_string(), format!("{o}-1")]);
+        // Imported again, as a new log: copies, so new IDs.
+        let b = db.import("Again", &setup("general", "VK2YI"), &[(from_afar, false)]).unwrap();
+        let (sb, _, _) = db.open_log(b).unwrap();
+        assert_eq!(record_ids(&sb), [format!("{o}-2")]);
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn contacts_from_before_record_ids_get_them_when_opened() {
+        let d = dir("old-ids");
+        let path = d.join("me.qsodb");
+        let db = Database::create(&path).unwrap();
+        let a = db.create_log("General", &setup("general", "VK2YI")).unwrap();
+        drop(db);
+        // As an older QSOXchange left it: no ID columns, no IDs, contacts it added.
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(
+            "DROP INDEX qso_record_id; ALTER TABLE qso DROP COLUMN record_id; ALTER TABLE log DROP COLUMN uid;
+             DELETE FROM meta WHERE key IN ('origin_id', 'record_next');",
+        )
+        .unwrap();
+        let old_insert = |call: &str| {
+            old.execute(
+                "INSERT INTO qso (log_id, time, call, band, mode) VALUES (?1, '2026-08-15T03:00:00Z', ?2, '20m', 'SSB')",
+                params![a, call],
+            )
+            .unwrap();
+        };
+        old_insert("JA1AA");
+        old_insert("W1AW");
+
+        let db = Database::open(&path).unwrap();
+        let o = db.origin.clone();
+        let (s, _, _) = db.open_log(a).unwrap();
+        assert_eq!(record_ids(&s), [format!("{o}-1"), format!("{o}-2")]);
+        drop((s, db));
+        // An older QSOXchange adds one more: the columns are there now, and it leaves it without an ID.
+        old_insert("ZL2BRG");
+        let db = Database::open(&path).unwrap();
+        assert_eq!(db.origin, o, "the same database, the same ID");
+        let (s, _, _) = db.open_log(a).unwrap();
+        assert_eq!(record_ids(&s), [format!("{o}-1"), format!("{o}-2"), format!("{o}-3")]);
+        let uid: String = db.conn.query_row("SELECT uid FROM log WHERE id = ?1", [a], |r| r.get(0)).unwrap();
+        assert_eq!(uid.len(), 12);
+        std::fs::remove_dir_all(d).ok();
+    }
+
 }
