@@ -17,6 +17,7 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   on any band; the Chase panel can narrow the bands.
 - **Show missing** on the DXCC countries tile: the countries worked but not confirmed, with the stations worked in each
   (call, band and mode). The DXCC award has it too, as **Worked, not confirmed** ([#29](https://github.com/ezypezy22/qsoxchange/issues/29)).
+- **Report a problem or suggest an idea** in About opens a new GitHub issue in your browser ([#29](https://github.com/ezypezy22/qsoxchange/issues/29)).
 
 ## [26.12.38] - 2026-12-18
 

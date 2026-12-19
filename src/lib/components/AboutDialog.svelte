@@ -80,12 +80,21 @@
   const openvkcl = "https://github.com/zl2brg/openvkcl";
   const gpl = "https://www.gnu.org/licenses/gpl-3.0.html";
   const kofi = "https://ko-fi.com/ezypezy";
+  /** A new issue on GitHub: a problem, or an idea. */
+  const newIssue = `${github}/issues/new`;
 </script>
 
 <Modal title="About QSOXchange" {onclose}>
   <div class="about">
-    <h3><Brand size={30} /></h3>
-    <p class="muted">Version {version}</p>
+    <div class="top">
+      <div>
+        <h3><Brand size={30} /></h3>
+        <p class="muted">Version {version}</p>
+      </div>
+      <button class="report" onclick={() => openUrl(newIssue)} title="Open a new issue on GitHub, in your browser: a problem, or an idea for QSOXchange. Copy diagnostics report below helps with a problem">
+        Report a problem or suggest an idea
+      </button>
+    </div>
     <p>A contest and DX logger for amateur radio.</p>
     <p class="support">
       QSOXchange is free. Signing the installers and the tools it's made with cost money every month and year: if it's
@@ -173,6 +182,19 @@
 </Modal>
 
 <style>
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px 16px;
+  }
+  .top h3 {
+    margin-bottom: 0;
+  }
+  .report {
+    margin-top: 4px;
+  }
   .support {
     margin: 0;
     padding: 8px 10px;
