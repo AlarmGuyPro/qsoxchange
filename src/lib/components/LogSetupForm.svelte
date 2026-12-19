@@ -169,6 +169,8 @@
   let locating = $state(false);
   /** The home grid from Settings, as the form opened. */
   const homeGrid = untrack(() => setup.station.locator);
+  /** Where to turn location on differs: Windows' Settings, or a Mac's System Settings. */
+  const onWindows = typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent);
   /** Location is turned off for QSOXchange in the system settings. */
   let gridDenied = $state(false);
   /** A field log (a park or summit activation), where the home grid is very likely wrong. */
@@ -621,7 +623,7 @@
           <p class="hint words approx">
             {setup.station.locator && setup.station.locator === homeGrid ? "This is your home grid, from Settings. " : ""}
             {gridDenied
-              ? "Location is turned off for QSOXchange: turn it on in System Settings › Privacy & Security › Location Services, then press Locate. Or type your grid, or your park."
+              ? `Location is turned off for QSOXchange: turn it on in ${onWindows ? "Settings › Privacy & security › Location (Location services, and Let desktop apps access your location)" : "System Settings › Privacy & Security › Location Services"}, then press Locate. Or type your grid, or your park.`
               : "No location found: press Locate, or type your grid, or your park and it's worked out from there."}
           </p>
         {/if}

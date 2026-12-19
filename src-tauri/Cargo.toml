@@ -53,6 +53,10 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
+# Windows' own location service (Windows.Devices.Geolocation), for a new log's grid locator: WebView2 doesn't pass
+# the page's location request on.
+windows = { version = "0.62", features = ["Devices_Geolocation", "Foundation", "Win32_System_Com"] }
+
 # The Mac's own location (Location Services), for a new log's grid locator.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

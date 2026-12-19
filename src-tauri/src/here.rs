@@ -1,12 +1,13 @@
-//! Where this computer is, from its own location service. On a Mac that's Location Services (Core Location):
-//! the web view doesn't pass the page's location request on, so it's asked for here. Elsewhere the page asks
-//! through the web view, and a plugged-in GPS is read by `gps`.
+//! Where this computer is, from its own location service. On a Mac that's Location Services (Core Location), and
+//! on Windows its location service (Windows.Devices.Geolocation): neither web view passes the page's location
+//! request on, so it's asked for here. On Linux the page asks through the web view, and a plugged-in GPS is read
+//! by `gps`.
 
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub enum Here {
     /// A position, in degrees north and east, and how close it is, in metres.
     Fix { latitude: f64, longitude: f64, accuracy_m: f64 },
@@ -107,10 +108,55 @@ mod mac {
     }
 }
 
-/// This computer's position from its location service, within about `wait`. Only a Mac answers here.
+/// Windows' location service (Settings › Privacy & security › Location), asked directly: WebView2 doesn't pass the
+/// page's request on, so without this Windows never hears of it.
+#[cfg(windows)]
+mod win {
+    use super::Here;
+    use std::time::Duration;
+    use windows::Devices::Geolocation::{GeolocationAccessStatus, Geolocator};
+    use windows::Foundation::TimeSpan;
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+
+    /// `E_ACCESSDENIED`: location is off for desktop apps, or for the whole computer.
+    const ACCESS_DENIED: i32 = 0x8007_0005_u32 as i32;
+
+    fn span(d: Duration) -> TimeSpan {
+        TimeSpan { Duration: (d.as_nanos() / 100).min(i64::MAX as u128) as i64 }
+    }
+
+    /// Blocks for up to `wait`: run it off the async runtime.
+    pub fn look(wait: Duration) -> Here {
+        // WinRT on this worker thread. Already initialised (S_FALSE) is fine too.
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        match Geolocator::RequestAccessAsync().and_then(|op| op.join()) {
+            Ok(GeolocationAccessStatus::Denied) => return Here::Denied,
+            Ok(_) => {}
+            Err(_) => return Here::None,
+        }
+        let Ok(locator) = Geolocator::new() else { return Here::None };
+        // A position from the last minute will do; otherwise wait for a new one.
+        let found = locator
+            .GetGeopositionAsyncWithAgeAndTimeout(span(Duration::from_secs(60)), span(wait))
+            .and_then(|op| op.join());
+        let position = match found {
+            Ok(p) => p,
+            Err(e) if e.code().0 == ACCESS_DENIED => return Here::Denied,
+            Err(_) => return Here::None,
+        };
+        let Ok(coordinate) = position.Coordinate() else { return Here::None };
+        let Ok(point) = coordinate.Point().and_then(|p| p.Position()) else { return Here::None };
+        Here::Fix { latitude: point.Latitude, longitude: point.Longitude, accuracy_m: coordinate.Accuracy().unwrap_or(1000.0) }
+    }
+}
+
+/// This computer's position from its location service, within about `wait`. A Mac and Windows answer here; on
+/// Linux the page asks through the web view.
 pub async fn here<R: tauri::Runtime>(_app: &tauri::AppHandle<R>, _wait: std::time::Duration) -> Here {
     #[cfg(target_os = "macos")]
     return mac::here(_app, _wait).await;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || win::look(_wait)).await.unwrap_or(Here::None);
+    #[cfg(not(any(target_os = "macos", windows)))]
     Here::None
 }

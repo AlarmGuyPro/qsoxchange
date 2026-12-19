@@ -7,6 +7,12 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [Unreleased]
+
+### Fixed
+
+- **Grid from where you are, on Windows.** A new park or summit log now asks Windows' own location service (Settings › Privacy & security › Location) for where you are, as a Mac asks Location Services: WebView2 never passed the page's request on, so Windows wasn't asked and the grid stayed the home one. With location off for desktop apps, the note says where to turn it on.
+
 ## [26.12.38] - 2026-12-18
 
 ### Added
