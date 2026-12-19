@@ -129,12 +129,20 @@ mod win {
     pub fn look(wait: Duration) -> Here {
         // WinRT on this worker thread. Already initialised (S_FALSE) is fine too.
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        // Asking for access is meant for an app's UI thread and can fail off it: only a clear Denied counts, and
+        // otherwise the position is asked for anyway (it fails with E_ACCESSDENIED when location is off).
         match Geolocator::RequestAccessAsync().and_then(|op| op.join()) {
             Ok(GeolocationAccessStatus::Denied) => return Here::Denied,
             Ok(_) => {}
-            Err(_) => return Here::None,
+            Err(e) => eprintln!("Location: asking Windows for access: {e}"),
         }
-        let Ok(locator) = Geolocator::new() else { return Here::None };
+        let locator = match Geolocator::new() {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("Location: Windows' location service: {e}");
+                return Here::None;
+            }
+        };
         // A position from the last minute will do; otherwise wait for a new one.
         let found = locator
             .GetGeopositionAsyncWithAgeAndTimeout(span(Duration::from_secs(60)), span(wait))
@@ -142,7 +150,10 @@ mod win {
         let position = match found {
             Ok(p) => p,
             Err(e) if e.code().0 == ACCESS_DENIED => return Here::Denied,
-            Err(_) => return Here::None,
+            Err(e) => {
+                eprintln!("Location: no position from Windows: {e}");
+                return Here::None;
+            }
         };
         let Ok(coordinate) = position.Coordinate() else { return Here::None };
         let Ok(point) = coordinate.Point().and_then(|p| p.Position()) else { return Here::None };
