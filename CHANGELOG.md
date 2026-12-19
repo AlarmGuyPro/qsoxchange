@@ -13,6 +13,8 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 - **Park spots by country:** a country filter in the Park spots tile, listing the countries with spots now, busiest first
   (POTA's and WWFF's references for the same country together). The choice is kept.
+- **Chase from a spot:** right-click a spot in the DX cluster or on the band spectrum for **Chase** the call or its country,
+  on any band; the Chase panel can narrow the bands.
 
 ## [26.12.38] - 2026-12-18
 

@@ -1,6 +1,8 @@
 <script lang="ts">
-  import type { Spot } from "$lib/api";
+  import { api, type Spot } from "$lib/api";
   import { rotator, turnToCall } from "$lib/rotator.svelte";
+  import { chase, saveChase } from "$lib/chase.svelte";
+  import type { ChaseItem } from "$lib/chase";
 
   let {
     spot,
@@ -22,8 +24,23 @@
     onclose: () => void;
   } = $props();
 
+  // The chase list: the station, or its country, on any band (the Chase panel can narrow the bands).
+  let callChased = $derived(chase.items.some((i) => i.kind === "call" && i.call === spot.call.toUpperCase()));
+  let countryChased = $derived(spot.dxcc == null || chase.items.some((i) => i.kind === "dxcc" && i.dxcc === spot.dxcc));
+  async function addChase(item: ChaseItem) {
+    onclose();
+    // Added to the list as saved: a popped-out window may not have it loaded.
+    try {
+      const saved = (await api.chaseGet()) as ChaseItem[];
+      const there = saved.some((i) => (item.kind === "call" ? i.kind === "call" && i.call === item.call : i.kind === "dxcc" && i.dxcc === item.dxcc));
+      if (!there) await saveChase([...saved, item]);
+    } catch {
+      // Left as it was.
+    }
+  }
+
   let el = $state<HTMLElement>();
-  /** Its size once drawn (it has two to four items): a guess until then. */
+  /** Its size once drawn (it has two to six items): a guess until then. */
   let size = $state({ w: 210, h: 120 });
   $effect(() => {
     if (el) size = { w: el.offsetWidth, h: el.offsetHeight };
@@ -76,6 +93,22 @@
         onclose();
         onchat(s);
       }}>Post {spot.call} in chat</button
+    >
+  {/if}
+  {#if !callChased}
+    <button
+      role="menuitem"
+      onclick={() => {
+        const c = spot.call.toUpperCase();
+        addChase({ kind: "call", call: c, name: c, bands: [], added: new Date().toISOString() });
+      }}>Chase {spot.call}</button
+    >
+  {/if}
+  {#if !countryChased && spot.country}
+    <button
+      role="menuitem"
+      onclick={() => addChase({ kind: "dxcc", dxcc: spot.dxcc!, name: spot.country!, bands: [], added: new Date().toISOString() })}
+      >Chase {spot.country}</button
     >
   {/if}
   {#if rotator.status.set_up}
