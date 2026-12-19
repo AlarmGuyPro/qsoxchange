@@ -18,15 +18,37 @@
   } = $props();
 
   const FILTER_KEY = "qsoxchange.parkspots.filter";
-  type Filter = { myBand: boolean; program: "" | "POTA" | "WWFF" };
+  type Filter = { myBand: boolean; program: "" | "POTA" | "WWFF"; country: string };
   function savedFilter(): Filter {
     try {
       const f = JSON.parse(localStorage.getItem(FILTER_KEY) ?? "{}");
-      return { myBand: !!f.myBand, program: f.program === "POTA" || f.program === "WWFF" ? f.program : "" };
+      return {
+        myBand: !!f.myBand,
+        program: f.program === "POTA" || f.program === "WWFF" ? f.program : "",
+        country: typeof f.country === "string" ? f.country : "",
+      };
     } catch {
-      return { myBand: false, program: "" };
+      return { myBand: false, program: "", country: "" };
     }
   }
+
+  /** The country a park is in, from its reference: POTA's prefix (VK-0123, US-4567), or WWFF's without the FF
+   *  (VKFF-0123). WWFF's few that differ from POTA's are put with them (KFF is US, VEFF is CA). */
+  const WWFF_AS_POTA: Record<string, string> = { K: "US", VE: "CA", DL: "DE", F: "FR", I: "IT", EA: "ES", PA: "NL", ON: "BE", OE: "AT" };
+  const COUNTRY_NAMES: Record<string, string> = {
+    VK: "Australia", ZL: "New Zealand", US: "United States", CA: "Canada", G: "England", GM: "Scotland", GW: "Wales",
+    GI: "Northern Ireland", EI: "Ireland", DE: "Germany", FR: "France", IT: "Italy", ES: "Spain", NL: "Netherlands",
+    BE: "Belgium", AT: "Austria", HB: "Switzerland", JA: "Japan", PY: "Brazil", ZS: "South Africa", SP: "Poland",
+    OK: "Czechia", OM: "Slovakia", HA: "Hungary", S5: "Slovenia", "9A": "Croatia", YO: "Romania", LZ: "Bulgaria",
+    SV: "Greece", OH: "Finland", SM: "Sweden", LA: "Norway", OZ: "Denmark", CT: "Portugal", XE: "Mexico", KH6: "Hawaii",
+    KL: "Alaska", VE: "Canada", DU: "Philippines", HL: "South Korea", BV: "Taiwan", "9M": "Malaysia", "4X": "Israel",
+  };
+  function countryOf(reference: string): string {
+    const m = /^([A-Z0-9]+?)(FF)?-/i.exec(reference.trim().toUpperCase());
+    if (!m) return "";
+    return m[2] ? (WWFF_AS_POTA[m[1]] ?? m[1]) : m[1];
+  }
+  const countryLabel = (c: string) => (COUNTRY_NAMES[c] ? `${COUNTRY_NAMES[c]} (${c})` : c);
   let filter = $state<Filter>(savedFilter());
   $effect(() => {
     const text = JSON.stringify(filter);
@@ -75,9 +97,22 @@
 
   let shown = $derived(
     spots.filter(
-      (s) => (!filter.program || s.program === filter.program) && (!filter.myBand || !band || bandOfKhz(s.freq_khz) === band),
+      (s) =>
+        (!filter.program || s.program === filter.program) &&
+        (!filter.myBand || !band || bandOfKhz(s.freq_khz) === band) &&
+        (!filter.country || countryOf(s.reference) === filter.country),
     ),
   );
+  /** The countries with spots now, busiest first, and the one chosen even if it has none just now. */
+  let countries = $derived.by(() => {
+    const count = new Map<string, number>();
+    for (const s of spots) {
+      const c = countryOf(s.reference);
+      if (c) count.set(c, (count.get(c) ?? 0) + 1);
+    }
+    if (filter.country && !count.has(filter.country)) count.set(filter.country, 0);
+    return [...count].sort((a, b) => b[1] - a[1] || countryLabel(a[0]).localeCompare(countryLabel(b[0])));
+  });
   const age = (t: string) => {
     const m = Math.max(0, Math.round((now - new Date(t).getTime()) / 60_000));
     return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h`;
@@ -95,6 +130,10 @@
       <option value="">POTA and WWFF</option>
       <option value="POTA">POTA</option>
       <option value="WWFF">WWFF (VKFF)</option>
+    </select>
+    <select bind:value={filter.country} aria-label="Which country" title="Only the parks in one country">
+      <option value="">All countries</option>
+      {#each countries as [c, n] (c)}<option value={c}>{countryLabel(c)} · {n}</option>{/each}
     </select>
     <button class="refresh" onclick={refresh} title="Look for new spots now">↻</button>
   </div>
@@ -123,7 +162,7 @@
         </button>
       </li>
     {:else}
-      {#if loaded && !error}<li class="muted small">No spots{filter.myBand || filter.program ? " here" : ""} right now.</li>{/if}
+      {#if loaded && !error}<li class="muted small">No spots{filter.myBand || filter.program || filter.country ? " here" : ""} right now.</li>{/if}
     {/each}
   </ul>
 </section>
@@ -156,6 +195,7 @@
   .filters {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
     font-size: 0.75rem;
   }

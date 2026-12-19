@@ -7,6 +7,13 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [Unreleased]
+
+### Added
+
+- **Park spots by country:** a country filter in the Park spots tile, listing the countries with spots now, busiest first
+  (POTA's and WWFF's references for the same country together). The choice is kept.
+
 ## [26.12.38] - 2026-12-18
 
 ### Added
