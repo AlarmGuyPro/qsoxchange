@@ -44,6 +44,7 @@
     type QsoRow,
     type Spot,
   } from "$lib/api";
+  import { tileMin } from "$lib/tilemin";
   import ClusterPanel from "./ClusterPanel.svelte";
   import ContestPace from "./ContestPace.svelte";
   import MissingMults from "./MissingMults.svelte";
@@ -102,6 +103,15 @@
     onpark,
     onparkspot,
     shown = $bindable(0),
+    strip = false,
+    middle = [],
+    onmiddle,
+    onmiddleorder,
+    columns = [],
+    widths = {},
+    onwidth,
+    heights = {},
+    onheight,
     collapsed = false,
   }: {
     view: LogView;
@@ -169,6 +179,24 @@
 
     /** How many tiles the column is showing: none in Minimal leaves no column at all. */
     shown?: number;
+    /** The row of tiles under the log, in the middle: only the tiles in `middle`, side by side. */
+    strip?: boolean;
+    /** The tiles in the middle, under the log: left out of the side column. */
+    middle?: string[];
+    /** Move a tile to the middle (true) or back to the side (false). */
+    onmiddle?: (id: string, toMiddle: boolean) => void;
+    /** The row under the log as columns of tiles, top to bottom: rearranged by dragging. */
+    columns?: string[][];
+    /** The columns rearranged. */
+    onmiddleorder?: (columns: string[][]) => void;
+    /** Each column's width in the row (by its top tile), where it's been dragged. */
+    widths?: Record<string, number>;
+    /** A tile's width dragged (null: back to sharing). */
+    onwidth?: (id: string, width: number | null) => void;
+    /** Each tile's height in the row, where its bottom edge has been dragged. */
+    heights?: Record<string, number>;
+    /** A tile's height dragged (null: back to its own). */
+    onheight?: (id: string, height: number | null) => void;
     /** Out of sight altogether (Minimal, with nothing to show), but still there, so Chat stays connected. */
     collapsed?: boolean;
   } = $props();
@@ -397,9 +425,13 @@
     }
   }
   // A popped-out window shows its own panel whatever was hidden from the column.
-  let tiles = $derived(order.filter((t) => available(t) && (only || !off.includes(t))));
+  let tiles = $derived(
+    strip
+      ? (middle as TileId[]).filter((t) => order.includes(t) && available(t))
+      : order.filter((t) => available(t) && (only || (!off.includes(t) && !middle.includes(t)))),
+  );
   $effect(() => {
-    shown = tiles.length;
+    if (!strip) shown = tiles.length;
   });
 
   // ---- Double-click a tile's title: it fills the column; double-click again and it opens in a window of its own. ----
@@ -435,9 +467,13 @@
   /** What's drawn: the shown tiles, and Chat even when hidden, out of sight. Unmounted, it would close its connection
    * and drop you from the chat's online list; hidden, it stays connected but is quiet (see ChatPanel's `hidden`). The
    * others start afresh when they're shown again. */
-  let mounted = $derived(only ? tiles : order.filter((t) => available(t) && (t === "chat" || !off.includes(t))));
+  let mounted = $derived(
+    only || strip ? tiles : order.filter((t) => available(t) && !middle.includes(t) && (t === "chat" || !off.includes(t))),
+  );
   /** The hidden tiles that would be here otherwise: what can be brought back. */
-  let restorable = $derived(only ? [] : order.filter((t) => available(t) && off.includes(t)));
+  let restorable = $derived(only || strip ? [] : order.filter((t) => available(t) && off.includes(t) && !middle.includes(t)));
+  /** The tiles that can go in the middle, under the log. */
+  const MIDDLE_OK: TileId[] = ["pace", "missing", "gauges", "contestBands", "cluster"];
 
   let column = $state<HTMLElement>();
   /** The tile being dragged, and where it would go (an index in `tiles`). */
@@ -490,6 +526,124 @@
       window.removeEventListener("pointercancel", up);
       if (moved && dragging) moveTile(dragging, dropAt);
       dragging = null;
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+
+  // ---- The row under the log: columns of tiles. A tile dragged by its grip goes above or below another (stacked in
+  // its column), or between columns (a column of its own); a column's right edge makes it wider or narrower. ----
+  /** The columns with what's shown in them. */
+  let stripColumns = $derived(columns.map((c) => (c as TileId[]).filter((t) => order.includes(t) && available(t))).filter((c) => c.length > 0));
+  /** Where a dragged tile would go: into column `col` at `at`, or a new column before `col` (at null). */
+  let stripDrop = $state<{ col: number; at: number | null; x: number; y: number; w: number } | null>(null);
+  function startStripDrag(e: PointerEvent, id: TileId) {
+    if (e.button !== 0 || !column) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const row = column;
+    const start = { x: e.clientX, y: e.clientY };
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) return;
+      moved = true;
+      dragging = id;
+      const box = row.getBoundingClientRect();
+      const cols = [...row.querySelectorAll<HTMLElement>(":scope > .col")].map((c) => c.getBoundingClientRect());
+      let ci = cols.findIndex((c) => ev.clientX < c.right);
+      if (ci < 0) {
+        // Past the last column: a new one at the end.
+        const last = cols[cols.length - 1];
+        stripDrop = { col: cols.length, at: null, x: (last ? last.right + 6 : 0) - box.left, y: 0, w: 0 };
+        return;
+      }
+      const c = cols[ci];
+      // Near a column's left edge: a new column before it.
+      if (ev.clientX < c.left + Math.min(40, c.width * 0.2)) {
+        stripDrop = { col: ci, at: null, x: c.left - 6 - box.left, y: 0, w: 0 };
+        return;
+      }
+      const tilesIn = [...row.querySelectorAll<HTMLElement>(`:scope > .col:nth-of-type(${ci + 1}) > .tile`)].map((t) => t.getBoundingClientRect());
+      let at = tilesIn.findIndex((t) => ev.clientY < t.top + t.height / 2);
+      if (at < 0) at = tilesIn.length;
+      const y = at < tilesIn.length ? tilesIn[at].top - 6 : (tilesIn[tilesIn.length - 1]?.bottom ?? c.top) + 6;
+      stripDrop = { col: ci, at, x: c.left - box.left, y: y - box.top, w: c.width };
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      const drop = stripDrop;
+      if (moved && drop) {
+        // Built on the columns as shown, then the id taken out of wherever it was.
+        const target = stripColumns[drop.col];
+        const next: string[][] = stripColumns.map((c) => c.filter((t) => t !== id));
+        if (drop.at == null) {
+          next.splice(drop.col, 0, [id]);
+        } else {
+          const before = target?.[drop.at];
+          const col = next[drop.col];
+          const i = before && before !== id ? col.indexOf(before) : before === id ? target.indexOf(id) : col.length;
+          col.splice(i < 0 ? col.length : i, 0, id);
+        }
+        onmiddleorder?.(next.filter((c) => c.length > 0));
+      }
+      dragging = null;
+      stripDrop = null;
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+  function dragHeight(e: PointerEvent, id: string) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const tile = (e.currentTarget as HTMLElement).parentElement!;
+    const startY = e.clientY;
+    const startH = tile.getBoundingClientRect().height;
+    // No shorter than shows what matters in it.
+    const least = tileMin(tile);
+    const move = (ev: PointerEvent) => onheight?.(id, Math.round(Math.max(least, Math.min(1600, startH + ev.clientY - startY))));
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+  // A height kept from before, or made too short by a narrower column (bigger gauges), is raised to show what matters.
+  $effect(() => {
+    if (!strip || !column) return;
+    const row = column;
+    void stripColumns;
+    void widths;
+    const sized = Object.entries(heights);
+    const frame = requestAnimationFrame(() => {
+      for (const [id, h] of sized) {
+        const tile = row.querySelector<HTMLElement>(`.col > .tile[data-tile="${id}"]`);
+        const least = tile ? tileMin(tile) : 0;
+        if (h < least) onheight?.(id, least);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+  function dragWidth(e: PointerEvent, key: string) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const col = (e.currentTarget as HTMLElement).parentElement!;
+    const startX = e.clientX;
+    const startW = col.getBoundingClientRect().width;
+    const most = (column?.getBoundingClientRect().width ?? 1200) - 40;
+    const move = (ev: PointerEvent) => onwidth?.(key, Math.round(Math.max(180, Math.min(most, startW + ev.clientX - startX))));
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -605,6 +759,7 @@
       myCall={stationCall}
       onpopout={pop("cluster")}
       onmove={only ? undefined : onclustermove}
+      fill={strip && heights.cluster != null}
       chatOn={!!chat?.enabled}
       assistNote={assistedNote(view)}
       {general}
@@ -721,9 +876,66 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <svelte:window {onkeydown} />
 
-<aside class:collapsed class:alone={!!only} class:focus={!!expanded} class:moving={!!dragging} bind:this={column} onpointerdown={grab} ondblclick={headerDblclick}>
+<aside
+  class:collapsed={collapsed && !strip}
+  class:strip
+  class:alone={!!only}
+  class:focus={!!expanded}
+  class:moving={!!dragging}
+  bind:this={column}
+  onpointerdown={strip ? undefined : grab}
+  ondblclick={strip ? undefined : headerDblclick}
+>
+  {#if strip}
+    {#each stripColumns as col (col.join(" "))}
+      <div class="col" class:wide={col.includes("cluster")} style:flex={widths[col[0]] ? `0 0 ${widths[col[0]]}px` : null}>
+        {#each col as id (id)}
+          <div class="tile" class:dragged={dragging === id} class:sized={heights[id] != null} style:height={heights[id] != null ? `${heights[id]}px` : null} data-tile={id}>
+            <button
+              class="grip"
+              aria-label="Move this panel: drag it above or below another, or between columns"
+              title="Drag to move: above or below another panel, or between them for a column of its own"
+              tabindex="-1"
+              onpointerdown={(e) => startStripDrag(e, id)}
+            ></button>
+            {#if onmiddle}
+              <button class="hide" aria-label="Move {TILE_NAMES[id]} to the side panels" title="Move to the side panels" onclick={() => onmiddle(id, false)}>⇥</button>
+            {/if}
+            {@render tile(id)}
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div
+              class="heightedge"
+              title="Drag to make this panel taller or shorter; double-click for its own height"
+              onpointerdown={(e) => dragHeight(e, id)}
+              ondblclick={() => onheight?.(id, null)}
+            ></div>
+          </div>
+        {/each}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="widthedge"
+          title="Drag to make this column wider or narrower; double-click for its own width"
+          onpointerdown={(e) => dragWidth(e, col[0])}
+          ondblclick={() => onwidth?.(col[0], null)}
+        ></div>
+      </div>
+    {/each}
+    {#if stripDrop}
+      {#if stripDrop.at == null}
+        <div class="dropx" style:left="{stripDrop.x}px" aria-hidden="true"></div>
+      {:else}
+        <div class="dropin" style:left="{stripDrop.x}px" style:top="{stripDrop.y}px" style:width="{stripDrop.w}px" aria-hidden="true"></div>
+      {/if}
+    {/if}
+  {:else}
   {#each mounted as id (id)}
-    <div class="tile" class:gone={!tiles.includes(id)} class:dragged={dragging === id} class:expanded={expanded === id} data-tile={id}>
+    <div
+      class="tile"
+      class:gone={!tiles.includes(id)}
+      class:dragged={dragging === id}
+      class:expanded={expanded === id}
+      data-tile={id}
+    >
       {#if !only && expanded === id}
         <button class="back" onclick={() => (expanded = null)} title="Back to the column (Esc)">⤡ Back</button>
       {:else if !only && !expanded}
@@ -740,11 +952,15 @@
           title="Hide this panel (bring it back from the foot of the column)"
           onclick={() => hide(id)}>✕</button
         >
+        {#if onmiddle && MIDDLE_OK.includes(id)}
+          <button class="hide tomiddle" aria-label="Move {TILE_NAMES[id]} to the middle, under the log" title="Move to the middle, under the log" onclick={() => onmiddle(id, true)}>⇤</button>
+        {/if}
       {/if}
       {@render tile(id)}
     </div>
   {/each}
-  {#if dragging}<div class="drop" style:top="{dropY}px" aria-hidden="true"></div>{/if}
+  {/if}
+  {#if dragging && !strip}<div class="drop" style:top="{dropY}px" aria-hidden="true"></div>{/if}
   {#if restorable.length && !expanded}
     <div class="hidden-tiles">
       <span class="muted">Hidden:</span>
@@ -760,6 +976,104 @@
 <style>
   aside.collapsed {
     display: none;
+  }
+  /* Under the log: the tiles side by side, wrapping when there isn't room. */
+  aside.strip {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    overflow: visible;
+  }
+  /* Columns of tiles, each as tall as what it shows (scrolling within the row when the row is given less), and a
+     compact width, but for the DX cluster's, which takes the width that's left. A width dragged replaces these. */
+  aside.strip > .col {
+    position: relative;
+    flex: 0 1 300px;
+    min-width: 0;
+    max-height: 100%;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  /* The column scrolls, so its grips and edge sit inside it, where they'd otherwise be cut off. */
+  aside.strip > .col {
+    padding: 4px 8px 0 0;
+    box-sizing: border-box;
+  }
+  aside.strip .col .grip {
+    top: -3px;
+  }
+  aside.strip .col > .widthedge {
+    right: 0;
+  }
+  aside.strip > .col {
+    padding-bottom: 8px;
+  }
+  /* A height dragged: the panel fills it, scrolling within. */
+  aside.strip .col > .tile.sized > :global(section) {
+    height: 100%;
+    box-sizing: border-box;
+    overflow: auto;
+  }
+  .heightedge {
+    position: absolute;
+    left: 30px;
+    right: 30px;
+    bottom: -7px;
+    height: 8px;
+    cursor: ns-resize;
+    z-index: 3;
+    border-radius: 4px;
+  }
+  .heightedge:hover {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  aside.strip > .col.wide {
+    flex: 1 1 420px;
+  }
+  aside.strip .col > .tile {
+    position: relative;
+    flex-shrink: 0;
+  }
+  .dropin {
+    position: absolute;
+    height: 3px;
+    margin-top: -1px;
+    border-radius: 2px;
+    background: var(--accent);
+    box-shadow: 0 0 6px var(--accent);
+    pointer-events: none;
+  }
+  /* In a row given its height: each tile scrolls within it. */
+  aside.strip {
+    height: 100%;
+    box-sizing: border-box;
+    position: relative;
+  }
+  .widthedge {
+    position: absolute;
+    top: 10px;
+    bottom: 10px;
+    right: -6px;
+    width: 8px;
+    cursor: ew-resize;
+    z-index: 3;
+    border-radius: 4px;
+  }
+  .widthedge:hover {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  .dropx {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    margin-left: -1px;
+    border-radius: 2px;
+    background: var(--accent);
+    box-shadow: 0 0 6px var(--accent);
+    pointer-events: none;
   }
   aside {
     display: flex;
@@ -862,6 +1176,9 @@
     opacity: 1;
   }
   /* The same on the top border, at the right: hides the tile. */
+  .hide.tomiddle {
+    right: 34px;
+  }
   .hide {
     all: unset;
     position: absolute;

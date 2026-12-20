@@ -108,6 +108,7 @@
   import { handlers as remoteHandlers, leave as leaveRemote, remote } from "$lib/remote.svelte";
   import { isMyCall, assistedNote } from "$lib/contestinfo";
   import { spotAllowed } from "$lib/spotfilter";
+  import { rowMin } from "$lib/tilemin";
   import { checkForUpdate, reviewUpdate, updates } from "$lib/updates.svelte";
 
   /** The operator's database and the logs in it: the start screen and the chooser show these. */
@@ -1836,8 +1837,8 @@
   }
 
   // ---- The left column's blocks (spectrum, entry line, log): reordered by their grips. ----
-  type LeftBlock = "spectrum" | "entry" | "log" | "cluster";
-  const LEFT_DEFAULT: LeftBlock[] = ["spectrum", "entry", "log"];
+  type LeftBlock = "spectrum" | "entry" | "log" | "cluster" | "strip";
+  const LEFT_DEFAULT: LeftBlock[] = ["spectrum", "entry", "log", "strip"];
   const LEFT_KEY = "qsoxchange.left.order";
   function savedLeftOrder(): LeftBlock[] {
     try {
@@ -1849,6 +1850,94 @@
     }
   }
   let leftOrder = $state<LeftBlock[]>(savedLeftOrder());
+
+  /** The side panels' tiles in the middle, in a row under the log, in a contest log (Pace, Missing mults, the bands
+   *  and the DX cluster, to start with): moved there and back by the buttons on each. Kept. */
+  const MIDDLE_TILES_KEY = "qsoxchange.tiles.middleColumns";
+  /** In columns, top to bottom: Pace above the bands, then Missing mults, the gauges, and the DX cluster. */
+  const MIDDLE_DEFAULT = () => [["pace", "contestBands"], ["missing"], ["gauges"], ["cluster"]];
+  let middleColumns = $state<string[][]>((() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(MIDDLE_TILES_KEY) ?? "null");
+      if (!Array.isArray(saved)) return MIDDLE_DEFAULT();
+      const cols: string[][] = saved.filter(Array.isArray).map((c: unknown[]) => c.filter((t): t is string => typeof t === "string")).filter((c) => c.length);
+      // The gauges came after the row did: put once beside the DX cluster in a row already arranged.
+      if (!localStorage.getItem("qsoxchange.tiles.gaugesPlaced")) {
+        localStorage.setItem("qsoxchange.tiles.gaugesPlaced", "1");
+        if (!cols.flat().includes("gauges")) {
+          const at = cols.findIndex((c) => c.includes("cluster"));
+          cols.splice(at < 0 ? cols.length : at, 0, ["gauges"]);
+          localStorage.setItem(MIDDLE_TILES_KEY, JSON.stringify(cols));
+        }
+      }
+      return cols;
+    } catch {
+      return MIDDLE_DEFAULT();
+    }
+  })());
+  /** Every tile in the middle. */
+  let middleTiles = $derived(middleColumns.flat());
+  /** Each tile's width in the row, where dragged; and the row's height, where dragged. Kept. */
+  const MIDDLE_WIDTHS_KEY = "qsoxchange.tiles.middleWidths";
+  const STRIP_HEIGHT_KEY = "qsoxchange.tiles.middleHeight";
+  let middleWidths = $state<Record<string, number>>((() => {
+    try {
+      const w = JSON.parse(localStorage.getItem(MIDDLE_WIDTHS_KEY) ?? "{}");
+      return w && typeof w === "object" ? w : {};
+    } catch {
+      return {};
+    }
+  })());
+  let stripHeight = $state<number | null>((() => {
+    try {
+      const h = Number(localStorage.getItem(STRIP_HEIGHT_KEY));
+      return h >= 100 ? h : null;
+    } catch {
+      return null;
+    }
+  })());
+  function keep(key: string, value: unknown) {
+    try {
+      if (value == null) localStorage.removeItem(key);
+      else localStorage.setItem(key, typeof value === "string" ? value : JSON.stringify(value));
+    } catch {
+      // Lasts until QSOXchange closes.
+    }
+  }
+  const MIDDLE_HEIGHTS_KEY = "qsoxchange.tiles.middleHeights";
+  let middleHeights = $state<Record<string, number>>((() => {
+    try {
+      const h = JSON.parse(localStorage.getItem(MIDDLE_HEIGHTS_KEY) ?? "{}");
+      return h && typeof h === "object" ? h : {};
+    } catch {
+      return {};
+    }
+  })());
+  function setTileHeight(id: string, height: number | null) {
+    const next = { ...middleHeights };
+    if (height == null) delete next[id];
+    else next[id] = height;
+    middleHeights = next;
+    keep(MIDDLE_HEIGHTS_KEY, next);
+  }
+  function setTileWidth(id: string, width: number | null) {
+    const next = { ...middleWidths };
+    if (width == null) delete next[id];
+    else next[id] = width;
+    middleWidths = next;
+    keep(MIDDLE_WIDTHS_KEY, next);
+  }
+  function orderMiddle(columns: string[][]) {
+    middleColumns = columns;
+    keep(MIDDLE_TILES_KEY, columns);
+  }
+
+  function moveTile(id: string, toMiddle: boolean) {
+    // To the middle: a column of its own at the end. Back to the side: out of its column.
+    const rest = middleColumns.map((c) => c.filter((t) => t !== id)).filter((c) => c.length);
+    orderMiddle(toMiddle ? [...rest, [id]] : rest);
+  }
+
 
   /** The DX cluster in the middle, beside the log and the same size, instead of in the side panels. Kept. */
   const CLUSTER_MIDDLE_KEY = "qsoxchange.cluster.middle";
@@ -1869,28 +1958,48 @@
       return null;
     }
   })());
-  /** The edge next to the log: the bottom when the cluster is above it, the top when below. */
-  let clusterAbove = $derived(leftOrder.indexOf("cluster") < leftOrder.indexOf("log"));
-  function dragClusterHeight(e: PointerEvent) {
+  // The row's height kept from before, or made too short by its panels growing, is raised to show what matters.
+  $effect(() => {
+    const h = stripHeight;
+    void middleHeights;
+    void middleWidths;
+    void middleColumns;
+    if (h == null || !leftColumn) return;
+    const col = leftColumn;
+    const frame = requestAnimationFrame(() => {
+      const block = col.querySelector<HTMLElement>('[data-block="strip"]');
+      const least = block ? rowMin(block) : 0;
+      if (h < least) {
+        stripHeight = least;
+        keep(STRIP_HEIGHT_KEY, String(least));
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+  /** A block's edge next to the log: the bottom when it's above the log, the top when below. */
+  const aboveLog = (b: LeftBlock) => leftOrder.indexOf(b) < leftOrder.indexOf("log");
+  /** Drag the DX cluster's or the row's edge next to the log: it gets taller or shorter, the log the rest. */
+  function dragClusterHeight(e: PointerEvent, which: "cluster" | "strip" = "cluster") {
     if (e.button !== 0) return;
     e.preventDefault();
     const block = (e.currentTarget as HTMLElement).parentElement!;
     const startY = e.clientY;
     const startH = block.getBoundingClientRect().height;
     const col = leftColumn?.getBoundingClientRect().height ?? 800;
+    const down = aboveLog(which) ? 1 : -1;
+    // The row no shorter than shows what matters in the top panel of each column.
+    const least = which === "strip" ? rowMin(block) : 120;
     const move = (ev: PointerEvent) => {
-      const d = (ev.clientY - startY) * (clusterAbove ? 1 : -1);
-      clusterHeight = Math.round(Math.max(120, Math.min(col - 200, startH + d)));
+      const h = Math.round(Math.max(least, Math.min(col - 200, startH + (ev.clientY - startY) * down)));
+      if (which === "strip") stripHeight = h;
+      else clusterHeight = h;
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
-      try {
-        if (clusterHeight != null) localStorage.setItem(CLUSTER_HEIGHT_KEY, String(clusterHeight));
-      } catch {
-        // Lasts until QSOXchange closes.
-      }
+      if (which === "strip") keep(STRIP_HEIGHT_KEY, stripHeight == null ? null : String(stripHeight));
+      else keep(CLUSTER_HEIGHT_KEY, clusterHeight == null ? null : String(clusterHeight));
       refocus();
     };
     window.addEventListener("pointermove", move);
@@ -1935,7 +2044,15 @@
     leftOrder = [...LEFT_DEFAULT];
     clusterMiddle = false;
     clusterHeight = null;
+    middleColumns = MIDDLE_DEFAULT();
+    middleWidths = {};
+    middleHeights = {};
+    stripHeight = null;
     try {
+      localStorage.removeItem(MIDDLE_TILES_KEY);
+      localStorage.removeItem(MIDDLE_WIDTHS_KEY);
+      localStorage.removeItem(MIDDLE_HEIGHTS_KEY);
+      localStorage.removeItem(STRIP_HEIGHT_KEY);
       localStorage.removeItem(CLUSTER_MIDDLE_KEY);
       localStorage.removeItem(CLUSTER_HEIGHT_KEY);
     } catch {
@@ -2002,6 +2119,73 @@
 
 
 </script>
+
+{#snippet scorePanel(strip: boolean)}
+  {#if view}
+        <ScorePanel
+          {strip}
+          middle={view.contest.general ? [] : middleTiles}
+          onmiddle={moveTile}
+          onmiddleorder={orderMiddle}
+          columns={middleColumns}
+          widths={middleWidths}
+          onwidth={setTileWidth}
+          heights={middleHeights}
+          onheight={setTileHeight}
+          {view}
+          {check}
+          rows={rangeRows}
+          {range}
+          spots={visibleSpots}
+          {clusterStatus}
+          clusterInMiddle={clusterMiddle}
+          onclustermove={moveCluster}
+          hidden={popped}
+          onpopout={joined ? undefined : popOut}
+          band={entryBand}
+          onband={goToBand}
+          chat={settings?.chat ?? null}
+          place={check?.place ?? null}
+          onlookup={(s) => (lookupSpot = s)}
+          onsettings={() => openSettings("cluster")}
+          onspotbox={openSpotBox}
+          alertSpotted={settings?.cluster.alert_spotted ?? true}
+          {ownSpots}
+          {heard}
+          {heardStatus}
+          stationCall={myCall()}
+          oncall={(c) => entry?.useSpot(c, null)}
+          onspot={(s) => entry?.workSpot(s)}
+          onaward={(missing) => {
+            awardMissing = !!missing;
+            awardOpen = true;
+          }}
+          ontimelapse={() => (timelapseOpen = true)}
+          onyear={() => (yearOpen = true)}
+          burst={mapBurst}
+          onopenings={() => (openingsOpen = true)}
+          entryCall={typedCall}
+          onrotator={() => openSettings("rotator")}
+          onparkspot={(s) =>
+            entry?.workSpot(
+              {
+                time: s.time,
+                freq_khz: s.freq_khz,
+                call: s.activator,
+                spotter: s.spotter,
+                comment: `${s.mode} ${s.comments}`.trim(),
+                band: bandOfKhz(s.freq_khz),
+              },
+              s.reference,
+              s.park_name,
+            )}
+          radioKhz={rig.connected && rig.freq_hz != null ? rig.freq_hz / 1000 : null}
+          onpark={joined ? undefined : moveTo}
+          bind:shown={sideShown}
+          collapsed={noSide}
+        />
+  {/if}
+{/snippet}
 
 <svelte:window onkeydown={onWindowKeydown} />
 
@@ -2135,27 +2319,43 @@
       <div class="left" class:moving={!!leftDragging} bind:this={leftColumn}>
         <RoleBanner {view} />
         {#each leftOrder as b (b)}
-          {#if b === "cluster" ? clusterMiddle : b !== "spectrum" || (viewMode.mode === "advanced" && entryBand in PLANS)}
+          {#if b === "cluster" ? clusterMiddle : b === "strip" ? !view.contest.general && middleTiles.length > 0 : b !== "spectrum" || (viewMode.mode === "advanced" && entryBand in PLANS)}
             <div
               class="block {b}"
               class:dragged={leftDragging === b}
-              class:sized={b === "cluster" && clusterHeight != null}
-              style:height={b === "cluster" && clusterHeight != null ? `${clusterHeight}px` : null}
+              class:sized={(b === "cluster" && clusterHeight != null) || (b === "strip" && stripHeight != null)}
+              style:height={b === "cluster" && clusterHeight != null
+                ? `${clusterHeight}px`
+                : b === "strip" && stripHeight != null
+                  ? `${stripHeight}px`
+                  : null}
               data-block={b}
             >
               {#if b === "cluster"}
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div
                   class="resize-edge"
-                  class:top={!clusterAbove}
+                  class:top={!aboveLog("cluster")}
                   title="Drag to make the DX cluster taller or shorter; double-click to share the room with the log equally"
-                  onpointerdown={dragClusterHeight}
+                  onpointerdown={(e) => dragClusterHeight(e)}
                   ondblclick={resetClusterHeight}
+                ></div>
+              {:else if b === "strip"}
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div
+                  class="resize-edge"
+                  class:top={!aboveLog("strip")}
+                  title="Drag to make the row of panels taller or shorter; double-click for their own height"
+                  onpointerdown={(e) => dragClusterHeight(e, "strip")}
+                  ondblclick={() => {
+                    stripHeight = null;
+                    keep(STRIP_HEIGHT_KEY, null);
+                  }}
                 ></div>
               {/if}
               <button
                 class="grip"
-                aria-label="Move the {b === "spectrum" ? "band spectrum" : b === "entry" ? "entry line" : b === "cluster" ? "DX cluster" : "log"}: drag it up or down"
+                aria-label="Move the {b === "spectrum" ? "band spectrum" : b === "entry" ? "entry line" : b === "cluster" ? "DX cluster" : b === "strip" ? "panels under the log" : "log"}: drag it up or down"
                 title="Drag to move"
                 tabindex="-1"
                 onpointerdown={(e) => grabLeft(e, b)}
@@ -2205,6 +2405,8 @@
                   onlog={logQso}
                   onmove={() => (moveDialog = true)}
                 />
+              {:else if b === "strip"}
+                {@render scorePanel(true)}
               {:else if b === "cluster"}
                 <div>
                   <ClusterPanel
@@ -2273,59 +2475,7 @@
         onkeydown={nudgeSide}
       ></div>
       {#key tilesKey}
-        <ScorePanel
-          {view}
-          {check}
-          rows={rangeRows}
-          {range}
-          spots={visibleSpots}
-          {clusterStatus}
-          clusterInMiddle={clusterMiddle}
-          onclustermove={moveCluster}
-          hidden={popped}
-          onpopout={joined ? undefined : popOut}
-          band={entryBand}
-          onband={goToBand}
-          chat={settings?.chat ?? null}
-          place={check?.place ?? null}
-          onlookup={(s) => (lookupSpot = s)}
-          onsettings={() => openSettings("cluster")}
-          onspotbox={openSpotBox}
-          alertSpotted={settings?.cluster.alert_spotted ?? true}
-          {ownSpots}
-          {heard}
-          {heardStatus}
-          stationCall={myCall()}
-          oncall={(c) => entry?.useSpot(c, null)}
-          onspot={(s) => entry?.workSpot(s)}
-          onaward={(missing) => {
-            awardMissing = !!missing;
-            awardOpen = true;
-          }}
-          ontimelapse={() => (timelapseOpen = true)}
-          onyear={() => (yearOpen = true)}
-          burst={mapBurst}
-          onopenings={() => (openingsOpen = true)}
-          entryCall={typedCall}
-          onrotator={() => openSettings("rotator")}
-          onparkspot={(s) =>
-            entry?.workSpot(
-              {
-                time: s.time,
-                freq_khz: s.freq_khz,
-                call: s.activator,
-                spotter: s.spotter,
-                comment: `${s.mode} ${s.comments}`.trim(),
-                band: bandOfKhz(s.freq_khz),
-              },
-              s.reference,
-              s.park_name,
-            )}
-          radioKhz={rig.connected && rig.freq_hz != null ? rig.freq_hz / 1000 : null}
-          onpark={joined ? undefined : moveTo}
-          bind:shown={sideShown}
-          collapsed={noSide}
-        />
+        {@render scorePanel(false)}
       {/key}
     </main>
   {:else}
@@ -3331,8 +3481,12 @@
     flex-direction: column;
   }
   /* Its own height, dragged: the log takes the rest. */
-  .block.cluster.sized {
+  .block.cluster.sized,
+  .block.strip.sized {
     flex: none;
+  }
+  .block.strip.sized > :global(aside) {
+    height: 100%;
   }
   .resize-edge {
     position: absolute;

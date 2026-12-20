@@ -23,6 +23,7 @@
     onpopout,
     onmove,
     middle = false,
+    fill = false,
     chatOn = false,
     assistNote = "",
     general = true,
@@ -49,6 +50,8 @@
     onmove?: () => void;
     /** It's in the middle: it fills the room it's given, as the log does. */
     middle?: boolean;
+    /** It fills the height it's given (a panel under the log, made a set height). */
+    fill?: boolean;
     /** The chat is on: spots can be posted in it. */
     chatOn?: boolean;
     /** In a non-assisted contest entry: a reminder that using spots makes it assisted. */
@@ -270,7 +273,7 @@
   let refreshNote = $state("");
 </script>
 
-<section bind:clientWidth={width} class:middle>
+<section bind:clientWidth={width} class:middle={middle || fill}>
   <div class="head">
     <h3>DX cluster</h3>
     <span class="dot" class:on={status.connected} title={status.error ?? status.node}></span>

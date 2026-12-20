@@ -77,9 +77,9 @@
 <section>
   <h3>Gauges</h3>
   <div class="grid">
-    {#each gauges as g (g.label)}
+    {#each gauges as g, i (g.label)}
       {@const frac = g.value / g.max}
-      <div class="gauge" title="{g.label}: {g.value.toLocaleString(undefined, { maximumFractionDigits: g.decimals ?? 0 })} of {g.max.toLocaleString()}">
+      <div class="gauge" data-keep={i === 0 ? "" : undefined} title="{g.label}: {g.value.toLocaleString(undefined, { maximumFractionDigits: g.decimals ?? 0 })} of {g.max.toLocaleString()}">
         <svg viewBox="0 0 100 86" aria-hidden="true">
           <path class="track" d={arc(1)} />
           {#if frac > 0.001}<path class="fill" d={arc(frac)} style:stroke={g.colour} style:filter="drop-shadow(0 0 3px {g.colour})" />{/if}

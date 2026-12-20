@@ -30,6 +30,13 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **Gauges, in contest logs:** dials for total and valid QSOs, the score, the multipliers, the countries, CQ zones and
   band countries worked (in any contest), and each kind of multiplier against all there are (zones, countries,
   states…) with its percentage. As in VK Contest Analyzer.
+- **Panels under the log, in contest logs:** Pace, Missing mults, By band, the gauges and the DX cluster sit under
+  the log, in columns: Pace above By band, then Missing mults, the gauges and the DX cluster. Drag a panel by its grip
+  above or below another to stack them, or between columns for a column of its own. Drag a panel's bottom edge to make
+  it taller or shorter, a column's right edge to make it wider or narrower, and the row's edge next to the log to make
+  it taller or shorter (double-click an edge to undo), though never so short that a panel's gauges, chart or count
+  are cut off. ⇥ on each sends it to the side panels, and ⇤ there brings it back. Reset panel layout puts them back as
+  they started.
 - **AUSParks** (from 1 January 2027): AUS-0133 references in park logs, beside POTA and WWFF, for two-fers and
   three-fers. AUSParks' 9,237 parks are built in, named and placed offline, among the parks near you and as the same
   park in another program; a newer list can be loaded in Settings › Code and park lists. Its ten contacts count over
