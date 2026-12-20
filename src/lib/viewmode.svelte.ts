@@ -46,7 +46,7 @@ export const hiddenKey = (mode: ViewMode) => (mode === "advanced" ? OLD_HIDDEN_K
 /** The side panels each view hides until you change it: Minimal keeps only a contest's score and time. Park spots
  * are for an activation (the POTA view) and shown in an everyday log only when you bring them back. */
 export const VIEW_PRESET_HIDDEN: Record<ViewMode, string[]> = {
-  minimal: ["parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "contestBands", "pace", "missing", "cluster", "dxped", "chase", "chat", "previous"],
+  minimal: ["parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "contestBands", "pace", "missing", "gauges", "cluster", "dxped", "chase", "chat", "previous"],
   standard: ["parkspots", "conditions", "rotator", "dxped", "chat"],
   advanced: ["parkspots"],
   // An activation: its progress and who's been worked before, and nothing to scroll past in a pile-up.
@@ -55,7 +55,7 @@ export const VIEW_PRESET_HIDDEN: Record<ViewMode, string[]> = {
 
 /** Panels a view came to hide after its list could already be saved: each is added to a saved list once, so
  * someone who brings it back keeps it. */
-const LATER_HIDDEN: Record<ViewMode, string[]> = { minimal: ["parkspots", "pace", "missing"], standard: ["parkspots"], advanced: ["parkspots"], pota: [] };
+const LATER_HIDDEN: Record<ViewMode, string[]> = { minimal: ["parkspots", "pace", "missing", "gauges"], standard: ["parkspots"], advanced: ["parkspots"], pota: [] };
 
 /** A view's saved hidden list with the panels it has come to hide since added, once each. */
 export function withLaterHidden(mode: ViewMode, saved: string[]): string[] {

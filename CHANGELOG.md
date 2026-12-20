@@ -27,6 +27,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **Missing mults, in contest logs:** the multipliers not worked yet (zones, countries, states, sections, shires and
   the like), on your band where they count per band, with the ones spotted in the last half hour at the top to click
   and work. As in VK Contest Analyzer.
+- **Gauges, in contest logs:** dials for total and valid QSOs, the score, the multipliers, the countries, CQ zones and
+  band countries worked (in any contest), and each kind of multiplier against all there are (zones, countries,
+  states…) with its percentage. As in VK Contest Analyzer.
 - **AUSParks** (from 1 January 2027): AUS-0133 references in park logs, beside POTA and WWFF, for two-fers and
   three-fers. AUSParks' 9,237 parks are built in, named and placed offline, among the parks near you and as the same
   park in another program; a newer list can be loaded in Settings › Code and park lists. Its ten contacts count over

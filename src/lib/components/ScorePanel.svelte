@@ -47,6 +47,7 @@
   import ClusterPanel from "./ClusterPanel.svelte";
   import ContestPace from "./ContestPace.svelte";
   import MissingMults from "./MissingMults.svelte";
+  import ContestGauges from "./ContestGauges.svelte";
   import DxpeditionPanel from "./DxpeditionPanel.svelte";
   import ChasePanel from "./ChasePanel.svelte";
   import PopOutButton from "./PopOutButton.svelte";
@@ -262,6 +263,7 @@
     | "contestBands"
     | "pace"
     | "missing"
+    | "gauges"
     | "cluster"
     | "dxped"
     | "chase"
@@ -269,7 +271,7 @@
     | "rotator"
     | "previous";
   /** The order they come in until they're moved: general logs' tiles and contest logs' in one list. */
-  const DEFAULT_ORDER: TileId[] = ["pota", "sota", "park", "parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "pace", "missing", "contestBands", "cluster", "dxped", "chase", "chat", "previous"];
+  const DEFAULT_ORDER: TileId[] = ["pota", "sota", "park", "parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "pace", "missing", "gauges", "contestBands", "cluster", "dxped", "chase", "chat", "previous"];
 
   function savedOrder(): TileId[] {
     try {
@@ -299,6 +301,7 @@
     contestBands: "By band (contest)",
     pace: "Pace",
     missing: "Missing mults",
+    gauges: "Gauges",
     cluster: "DX cluster",
     dxped: "DXpeditions",
     chase: "Chase list",
@@ -383,6 +386,7 @@
       // How the contest is going: for contests only, not park or summit activations.
       case "pace":
       case "missing":
+      case "gauges":
         return !general && !only && !pota && !sota;
       case "chat":
         return !!chat?.enabled && shows("chat");
@@ -653,6 +657,8 @@
     {/if}
   {:else if id === "pace"}
     <ContestPace {view} />
+  {:else if id === "gauges"}
+    <ContestGauges {view} />
   {:else if id === "missing"}
     <MissingMults {view} {spots} {band} {onspot} />
   {:else if id === "time"}
