@@ -43,6 +43,7 @@
     type Place,
     type QsoRow,
     type Spot,
+    type ContestDef,
   } from "$lib/api";
   import { tileMax, tileMin, watch, within } from "$lib/tilemin";
   import ClusterPanel from "./ClusterPanel.svelte";
@@ -50,6 +51,7 @@
   import MissingMults from "./MissingMults.svelte";
   import ContestGauges from "./ContestGauges.svelte";
   import DxpeditionPanel from "./DxpeditionPanel.svelte";
+  import ContestsPanel from "./ContestsPanel.svelte";
   import ChasePanel from "./ChasePanel.svelte";
   import PopOutButton from "./PopOutButton.svelte";
   import ActivationPanel from "./ActivationPanel.svelte";
@@ -113,6 +115,8 @@
     heights = {},
     onheight,
     collapsed = false,
+    contests = [],
+    onstartcontest,
   }: {
     view: LogView;
     check: CheckResult | null;
@@ -199,6 +203,10 @@
     onheight?: (id: string, height: number | null) => void;
     /** Out of sight altogether (Minimal, with nothing to show), but still there, so Chat stays connected. */
     collapsed?: boolean;
+    /** Every contest QSOXchange knows, for the contests on now and coming up. */
+    contests?: ContestDef[];
+    /** Open New log on a contest, at a running of it. */
+    onstartcontest?: (contest: ContestDef, start: Date) => void;
   } = $props();
 
   watchRotator();
@@ -294,12 +302,13 @@
     | "gauges"
     | "cluster"
     | "dxped"
+    | "contests"
     | "chase"
     | "chat"
     | "rotator"
     | "previous";
   /** The order they come in until they're moved: general logs' tiles and contest logs' in one list. */
-  const DEFAULT_ORDER: TileId[] = ["pota", "sota", "park", "parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "pace", "missing", "gauges", "contestBands", "cluster", "dxped", "chase", "chat", "previous"];
+  const DEFAULT_ORDER: TileId[] = ["pota", "sota", "park", "parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "pace", "missing", "gauges", "contestBands", "cluster", "dxped", "contests", "chase", "chat", "previous"];
 
   function savedOrder(): TileId[] {
     try {
@@ -332,6 +341,7 @@
     gauges: "Gauges",
     cluster: "DX cluster",
     dxped: "DXpeditions",
+    contests: "Contests",
     chase: "Chase list",
     chat: "Chat",
     rotator: "Rotator",
@@ -398,6 +408,9 @@
         return !clusterInMiddle && shows(t);
       case "dxped":
         return shows(t);
+      // What's on, in any log: a contest heard on the air, or one to plan for.
+      case "contests":
+        return contests.some((c) => c.schedule?.length) && !only;
       // Chasing DX belongs to everyday logging.
       case "chase":
         return general && !only;
@@ -769,6 +782,8 @@
       {general}
       locator={view.setup.station.locator}
     />
+  {:else if id === "contests"}
+    <ContestsPanel {contests} onstart={onstartcontest} />
   {:else if id === "dxped"}
     <DxpeditionPanel {spots} qsos={view.qsos} {onspot} onpopout={pop("dxped")} />
   {:else if id === "chase"}

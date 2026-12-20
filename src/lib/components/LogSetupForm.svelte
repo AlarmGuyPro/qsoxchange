@@ -6,6 +6,7 @@
   import { locate, fromParks, denied as locationDenied } from "$lib/location";
   import { parkRefs, sentHint, sentNumberProblem, summitRef } from "$lib/exchange";
   import { api, type ParkInfo } from "$lib/api";
+  import { calendar, nextRun } from "$lib/schedule";
   import { codeMatches, isLocator, isRover, numberMeaning, pad, type Bonus, type ContestDef, type LogSetup } from "$lib/api";
 
   let {
@@ -42,6 +43,14 @@
   /** The Log type list: in a new log, the named contests only (the general log types come from the Type of log
    * chosen, and the generic contest isn't offered); an existing log shows its own. */
   let logTypes = $derived(isNew ? choices.filter((c) => !c.general && !c.generic) : choices);
+  /** In a new log, the contests on now and in the next week, at the top of the list: each once. */
+  let current = $derived.by(() => {
+    if (!isNew) return { on: [], soon: [] };
+    const cal = calendar(logTypes, new Date(), 7);
+    const once = (rs: typeof cal.on) => rs.filter((r, i) => rs.findIndex((x) => x.contest.id === r.contest.id) === i).map((r) => r.contest);
+    const on = once(cal.on);
+    return { on, soon: once(cal.soon).filter((c) => !on.includes(c)) };
+  });
   let bandBonuses = $derived(contest?.scoring.bonus.filter((b) => b.per_band) ?? []);
   /** What the code you send stands for, in contests with a code list (e.g. your VK shire). */
   let sentSuggest = $state<CodeSuggest>();
@@ -106,7 +115,15 @@
   function contestChanged() {
     const c = contests.find((x) => x.id === setup.contest_id);
     if (!c) return;
-    startTime = c.default_start_utc;
+    // A new log starts when the contest does: this running of it, or the next.
+    const run = isNew ? nextRun(c, new Date()) : undefined;
+    if (run) {
+      const s = run.start;
+      startDate = `${s.getUTCFullYear()}-${pad(s.getUTCMonth() + 1)}-${pad(s.getUTCDate())}`;
+      startTime = `${pad(s.getUTCHours())}:${pad(s.getUTCMinutes())}`;
+    } else {
+      startTime = c.default_start_utc;
+    }
     setup.serial_per_band = c.serial_per_band;
     setup.categories = Object.fromEntries(c.categories.map((f) => [f.key, f.default]));
     setup.bonus_bands = {};
@@ -143,7 +160,8 @@
 
   function pickActivity(a: Activity) {
     activity = a;
-    const id = a === "everyday" ? "general" : a === "contest" ? (logTypes[0]?.id ?? "") : a;
+    // A contest: one on now, if there is one.
+    const id = a === "everyday" ? "general" : a === "contest" ? ((current.on[0] ?? logTypes[0])?.id ?? "") : a;
     // A contest already chosen in the list is kept.
     if (a === "contest" && logTypes.some((c) => c.id === setup.contest_id)) return;
     if (!contests.some((c) => c.id === id)) return;
@@ -451,6 +469,16 @@
         <select bind:value={setup.contest_id} onchange={contestChanged} disabled={!isNew}>
           <!-- The generic contest first, then the contests by where they're from. A new log's general log types are
                picked from "Type of log", so its list is contests only; an existing log shows its own. -->
+          {#if current.on.length}
+            <optgroup label="On now">
+              {#each current.on as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+            </optgroup>
+          {/if}
+          {#if current.soon.length}
+            <optgroup label="Coming up (7 days)">
+              {#each current.soon as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+            </optgroup>
+          {/if}
           {#each logTypes.filter((c) => !c.region) as c (c.id)}
             <option value={c.id}>{c.name}</option>
           {/each}

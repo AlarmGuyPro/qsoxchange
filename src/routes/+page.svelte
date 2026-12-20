@@ -1002,13 +1002,13 @@
     else if (done.length && !notice) say(`Updated the ${done.join(" and ")}`);
   }
 
-  function newLogSetup(): LogSetup {
-    const contest = contests[0];
+  /** A new log's setup: the first contest from today, or a contest chosen from what's on, from its start. */
+  function newLogSetup(contest: ContestDef | undefined = contests[0], start?: Date): LogSetup {
     const today = new Date();
     const date = `${today.getUTCFullYear()}-${pad(today.getUTCMonth() + 1)}-${pad(today.getUTCDate())}`;
     return {
       contest_id: contest?.id ?? "",
-      start: new Date(`${date}T${contest?.default_start_utc ?? "00:00"}:00Z`).toISOString(),
+      start: (start ?? new Date(`${date}T${contest?.default_start_utc ?? "00:00"}:00Z`)).toISOString(),
       station: settings ? { ...settings.station } : emptyStation(),
       sent_number: "",
       serial_per_band: contest?.serial_per_band ?? false,
@@ -1212,12 +1212,12 @@
   }
 
   /** New log: it goes in the database, so that has to be open. */
-  function newLog() {
+  function newLog(contest?: ContestDef, start?: Date) {
     if (!database?.path) {
       say("Open your database first: the new log is made in it", true);
       return;
     }
-    setupDialog = { log: { initial: newLogSetup(), isNew: true } };
+    setupDialog = { log: { initial: contest ? newLogSetup(contest, start) : newLogSetup(), isNew: true } };
   }
 
   /** Something the system handed over: a database, or a single-log file to import. */
@@ -2182,6 +2182,8 @@
           radioKhz={rig.connected && rig.freq_hz != null ? rig.freq_hz / 1000 : null}
           onpark={joined ? undefined : moveTo}
           bind:shown={sideShown}
+          {contests}
+          onstartcontest={(c, start) => newLog(c, start)}
           collapsed={noSide}
         />
   {/if}
@@ -2531,7 +2533,7 @@
             database={database.path}
             offer={pendingImport ?? database.previous_log}
             onopen={openLogById}
-            onnew={newLog}
+            onnew={() => newLog()}
             onimport={importFile}
             onoffer={() => {
               const f = pendingImport ?? database?.previous_log;

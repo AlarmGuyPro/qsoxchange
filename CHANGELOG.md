@@ -7,6 +7,17 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [Unreleased]
+
+### Added
+
+- **Contests on now and coming up:** a Contests panel, in any log, lists the contests on now, with the time left and
+  the exchange to listen for (RST + CQ zone, say), and those starting in the next 7 days, in your time. **Start a log**
+  opens New log on it, from its start; **Rules** opens its rules. New log's Contest list has them at the top too, and
+  choosing a contest starts the log when it does. It works offline, from when each of QSOXchange's contests runs (now
+  in each contest's file); the WA7BNM and ARRL contest calendars are linked for the rest. Hidden in the Minimal and
+  POTA views.
+
 ## [26.12.39] - 2026-12-20
 
 ### Added
