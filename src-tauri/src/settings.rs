@@ -138,9 +138,12 @@ impl Settings {
     }
 }
 
-/// Write a file only its owner can read (on Windows, the user's own folder already is).
+/// Write a file only its owner can read (on Windows, the user's own folder already is). It's for the temporary file
+/// a save is written to before it's moved into place: one left by a crash is removed first, as the permissions are
+/// only set on a file made afresh, and a leftover one could be readable by others.
 pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
+    let _ = std::fs::remove_file(path);
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -212,6 +215,21 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_leftover_temporary_file_doesnt_keep_its_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("leftover");
+        let path = dir.join("settings.json");
+        // A crash left the temporary file behind, readable by everyone.
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, "{}").unwrap();
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644)).unwrap();
+        Settings::default().save(&path).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         std::fs::remove_dir_all(&dir).ok();
     }
 
