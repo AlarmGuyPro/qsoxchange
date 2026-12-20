@@ -108,7 +108,7 @@
   import { handlers as remoteHandlers, leave as leaveRemote, remote } from "$lib/remote.svelte";
   import { isMyCall, assistedNote } from "$lib/contestinfo";
   import { spotAllowed } from "$lib/spotfilter";
-  import { rowMax, rowMin } from "$lib/tilemin";
+  import { rowMax, rowMin, watch, within } from "$lib/tilemin";
   import { checkForUpdate, reviewUpdate, updates } from "$lib/updates.svelte";
 
   /** The operator's database and the logs in it: the start screen and the chooser show these. */
@@ -1958,27 +1958,21 @@
       return null;
     }
   })());
-  // The row's height kept from before, or made too short or too tall by its panels changing, is brought back between
-  // showing what matters and its tallest column.
+  // The row's limits, measured as its panels load and change: no shorter than shows what matters in the top panel of
+  // each column, and no taller than its tallest column. Its height kept is drawn within them, and kept as chosen.
+  let rowLimits = $state<{ min: number; max: number } | undefined>(undefined);
   $effect(() => {
-    const h = stripHeight;
-    void middleHeights;
-    void middleWidths;
+    // Looked for again when the row comes and goes, or moves.
+    void leftOrder;
     void middleColumns;
-    if (h == null || !leftColumn) return;
-    const col = leftColumn;
-    const frame = requestAnimationFrame(() => {
-      const block = col.querySelector<HTMLElement>('[data-block="strip"]');
-      if (!block) return;
-      const least = rowMin(block);
-      const most = rowMax(block);
-      const fixed = h < least ? least : h > most ? most : null;
-      if (fixed != null) {
-        stripHeight = fixed;
-        keep(STRIP_HEIGHT_KEY, String(fixed));
-      }
+    if (!leftColumn || !view || stripHeight == null) return;
+    const block = leftColumn.querySelector<HTMLElement>('[data-block="strip"]');
+    if (!block) return;
+    return watch(block, () => {
+      const min = rowMin(block);
+      const max = Math.max(min, rowMax(block));
+      if (rowLimits?.min !== min || rowLimits?.max !== max) rowLimits = { min, max };
     });
-    return () => cancelAnimationFrame(frame);
   });
   /** A block's edge next to the log: the bottom when it's above the log, the top when below. */
   const aboveLog = (b: LeftBlock) => leftOrder.indexOf(b) < leftOrder.indexOf("log");
@@ -2333,7 +2327,7 @@
               style:height={b === "cluster" && clusterHeight != null
                 ? `${clusterHeight}px`
                 : b === "strip" && stripHeight != null
-                  ? `${stripHeight}px`
+                  ? `${within(stripHeight, rowLimits)}px`
                   : null}
               data-block={b}
             >

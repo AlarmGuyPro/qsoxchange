@@ -44,7 +44,7 @@
     type QsoRow,
     type Spot,
   } from "$lib/api";
-  import { tileMax, tileMin } from "$lib/tilemin";
+  import { tileMax, tileMin, watch, within } from "$lib/tilemin";
   import ClusterPanel from "./ClusterPanel.svelte";
   import ContestPace from "./ContestPace.svelte";
   import MissingMults from "./MissingMults.svelte";
@@ -616,25 +616,24 @@
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
   }
-  // A height kept from before, or made too short or too tall as a column's width changes what's in it, is brought
-  // back between showing what matters and showing all of it.
+  // Each panel's limits, measured as its content loads and changes: no shorter than shows what matters in it, and no
+  // taller than shows all of it. A height kept is drawn within them, and kept as it was chosen.
+  let limits = $state<Record<string, { min: number; max: number }>>({});
   $effect(() => {
     if (!strip || !column) return;
     const row = column;
-    void stripColumns;
-    void widths;
-    const sized = Object.entries(heights);
-    const frame = requestAnimationFrame(() => {
-      for (const [id, h] of sized) {
-        const tile = row.querySelector<HTMLElement>(`.col > .tile[data-tile="${id}"]`);
-        if (!tile) continue;
-        const least = tileMin(tile);
-        const most = tileMax(tile);
-        if (h < least) onheight?.(id, least);
-        else if (h > most) onheight?.(id, most);
+    return watch(row, () => {
+      const next: Record<string, { min: number; max: number }> = {};
+      let changed = false;
+      for (const tile of row.querySelectorAll<HTMLElement>(".col > .tile[data-tile]")) {
+        const id = tile.dataset.tile!;
+        const min = tileMin(tile);
+        const max = Math.max(min, tileMax(tile));
+        next[id] = { min, max };
+        if (limits[id]?.min !== min || limits[id]?.max !== max) changed = true;
       }
+      if (changed || Object.keys(next).length !== Object.keys(limits).length) limits = next;
     });
-    return () => cancelAnimationFrame(frame);
   });
   function dragWidth(e: PointerEvent, key: string) {
     if (e.button !== 0) return;
@@ -895,7 +894,7 @@
     {#each stripColumns as col (col.join(" "))}
       <div class="col" class:wide={col.includes("cluster")} style:flex={widths[col[0]] ? `0 0 ${widths[col[0]]}px` : null}>
         {#each col as id (id)}
-          <div class="tile" class:dragged={dragging === id} class:sized={heights[id] != null} style:height={heights[id] != null ? `${heights[id]}px` : null} data-tile={id}>
+          <div class="tile" class:dragged={dragging === id} class:sized={heights[id] != null} style:height={heights[id] != null ? `${within(heights[id], limits[id])}px` : null} data-tile={id}>
             <button
               class="grip"
               aria-label="Move this panel: drag it above or below another, or between columns"

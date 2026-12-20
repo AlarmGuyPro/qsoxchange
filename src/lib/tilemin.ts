@@ -49,3 +49,30 @@ export function rowMax(row: HTMLElement): number {
   }
   return Math.ceil(most);
 }
+
+/** A height kept within its limits, where they're known. */
+export function within(h: number, limits: { min: number; max: number } | undefined): number {
+  return limits ? Math.max(limits.min, Math.min(limits.max, h)) : h;
+}
+
+/** Call `measure` whenever what's in `el` changes or it changes size (once a frame at most), until stopped: limits
+ * that follow a panel's content as it loads. */
+export function watch(el: HTMLElement, measure: () => void): () => void {
+  let frame = 0;
+  const soon = () => {
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0;
+      measure();
+    });
+  };
+  const mutations = new MutationObserver(soon);
+  mutations.observe(el, { childList: true, subtree: true, characterData: true });
+  const sizes = new ResizeObserver(soon);
+  sizes.observe(el);
+  soon();
+  return () => {
+    mutations.disconnect();
+    sizes.disconnect();
+    cancelAnimationFrame(frame);
+  };
+}
