@@ -1243,6 +1243,38 @@ pub fn contest_missing(state: State<AppState>) -> CmdResult<Vec<contest::progres
     with_log(&state, |log| Ok(contest::progress::missing(&log.def, &log.setup, &log.qsos, &state.cty.guard())))
 }
 
+/// The DXCC countries and CQ zones worked in the open log's valid contacts, whatever the contest counts: from
+/// each contact's own country and zone, or its call's in the country file. For the gauges.
+#[derive(Serialize)]
+pub struct CountriesWorked {
+    pub countries: usize,
+    pub zones: usize,
+    /// Each country once on every band it's worked on.
+    pub band_countries: usize,
+}
+
+#[tauri::command(async)]
+pub fn contest_worked(state: State<AppState>) -> CmdResult<CountriesWorked> {
+    // The log first, then the country file, as everywhere else.
+    with_log(&state, |log| {
+        let cty = state.cty.guard();
+        let eval = contest::engine::evaluate(&log.def, &log.setup, &log.qsos, &cty);
+        let (mut countries, mut zones, mut band_countries) = (std::collections::HashSet::new(), std::collections::HashSet::new(), std::collections::HashSet::new());
+        for (q, r) in log.qsos.iter().zip(&eval.results) {
+            if r.dupe || r.invalid.is_some() || contest::engine::qtc_series(q).is_some() {
+                continue;
+            }
+            let Some(c) = country_of(&cty, q) else { continue };
+            countries.insert(c.dxcc);
+            band_countries.insert((c.dxcc, q.band.clone()));
+            if c.cqz > 0 {
+                zones.insert(c.cqz);
+            }
+        }
+        Ok(CountriesWorked { countries: countries.len(), zones: zones.len(), band_countries: band_countries.len() })
+    })
+}
+
 /// The open contest log's run so far, and the other logs of the same contest in the database (other years), each as
 /// contacts, multipliers and score by minutes since its start: for pace and year-on-year.
 #[tauri::command(async)]

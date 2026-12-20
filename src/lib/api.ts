@@ -1372,6 +1372,8 @@ export const api = {
   ausparksLoad: (path: string) => invoke<{ count: number; updated: string | null }>("ausparks_load", { path }),
   /** The open contest log's multipliers still to work. */
   contestMissing: () => invoke<MissingMults[]>("contest_missing"),
+  /** The countries, CQ zones and band countries worked in the open log's valid contacts, from the calls where need be. */
+  contestWorked: () => invoke<{ countries: number; zones: number; band_countries: number }>("contest_worked"),
   /** The open contest log's run so far, then the other logs of the same contest (other years), newest first. */
   contestHistory: () => invoke<ContestRun[]>("contest_history"),
   /** The contacts made from a park across every log (each station once per band, mode and UTC day). */

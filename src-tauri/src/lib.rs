@@ -226,6 +226,7 @@ pub fn run() {
             commands::park_contacts_total,
             commands::contest_missing,
             commands::contest_history,
+            commands::contest_worked,
             commands::parks_checkable,
             commands::gps_fix,
             commands::device_location,

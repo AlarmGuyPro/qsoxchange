@@ -7,9 +7,14 @@
   let { view }: { view: LogView } = $props();
 
   let groups = $state<MissingMults[]>([]);
+  /** The countries and zones worked, from each contact's call where it doesn't carry them. */
+  let worked = $state({ countries: 0, zones: 0, band_countries: 0 });
   $effect(() => {
     void view.qsos.length;
-    const t = setTimeout(() => api.contestMissing().then((g) => (groups = g)).catch(() => (groups = [])), 700);
+    const t = setTimeout(() => {
+      api.contestMissing().then((g) => (groups = g)).catch(() => (groups = []));
+      api.contestWorked().then((w) => (worked = w)).catch(() => {});
+    }, 700);
     return () => clearTimeout(t);
   });
 
@@ -31,10 +36,7 @@
     ];
     // Countries and zones worked, whatever the contest counts, as VK Contest Analyzer shows them: from the log's
     // valid contacts. A contest that counts them as multipliers has its own gauges for them below, so these give way.
-    const counted = view.qsos.filter((q) => !q.qtc && !q.dupe && !q.invalid && q.dxcc != null);
-    const countries = new Set(counted.map((q) => q.dxcc)).size;
-    const zones = new Set(counted.filter((q) => q.cqz).map((q) => q.cqz)).size;
-    const bandCountries = new Set(counted.map((q) => `${q.dxcc}|${q.band}`)).size;
+    const { countries, zones, band_countries: bandCountries } = worked;
     const listed = new Set(groups.map((g) => g.name));
     if (!listed.has("Countries")) out.push({ label: "Countries", value: countries, max: scale(countries), colour: "#f0c040", help: "The DXCC countries worked, in valid contacts." });
     if (!listed.has("CQ zones")) {
