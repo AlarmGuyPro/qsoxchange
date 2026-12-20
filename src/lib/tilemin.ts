@@ -20,13 +20,16 @@ export function tileMin(tile: HTMLElement): number {
   return Math.ceil(keep ? depth(tile, keep) + BELOW : PLAIN);
 }
 
-/** The least height for the row under the log: the top panel of each column at its least. */
+/** Room below a column's last panel: its own padding. */
+const COLUMN_BELOW = 8;
+
+/** The least height for the row under the log: every panel of each column, stacked, showing what matters in it. */
 export function rowMin(row: HTMLElement): number {
   let most = PLAIN;
-  for (const tile of row.querySelectorAll<HTMLElement>(".col > .tile:first-of-type")) {
+  for (const tile of row.querySelectorAll<HTMLElement>(".col > .tile")) {
     const keep = tile.querySelector<HTMLElement>("[data-keep]");
     const top = depth(row, tile) - tile.getBoundingClientRect().height;
-    most = Math.max(most, keep ? depth(row, keep) + BELOW : top + PLAIN);
+    most = Math.max(most, (keep ? depth(row, keep) + BELOW : top + PLAIN) + COLUMN_BELOW);
   }
   return Math.ceil(most);
 }
@@ -45,7 +48,7 @@ export function rowMax(row: HTMLElement): number {
   for (const col of row.querySelectorAll<HTMLElement>(".col")) {
     const tiles = col.querySelectorAll<HTMLElement>(":scope > .tile");
     const last = tiles[tiles.length - 1];
-    if (last) most = Math.max(most, depth(row, last) + BELOW);
+    if (last) most = Math.max(most, depth(row, last) + COLUMN_BELOW);
   }
   return Math.ceil(most);
 }

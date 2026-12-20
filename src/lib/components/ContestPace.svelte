@@ -170,7 +170,7 @@
         · <span class="muted" title="Where {year(other)}'s log of this contest ended up">finished on {theirsEnd.qsos.toLocaleString()} QSOs, {theirsEnd.mults} mults</span>
       </p>
     {/if}
-    <div class="chart" data-keep>
+    <div class="chart">
       <span class="axis top">{top.toLocaleString()}</span>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <svg
@@ -205,7 +205,8 @@
       <span class="axis left">0h</span>
       <span class="axis right">{hours(duration)}</span>
     </div>
-    <p class="legend small">
+    <!-- Everything down to the legend is kept in sight: the panel is no shorter. -->
+    <p class="legend small" data-keep>
       <span><i class="key now"></i>This time</span>
       <span class="muted">Hover the chart for the rate at any time</span>
       {#if other}<span><i class="key then"></i>{year(other)}</span>{:else}<span class="muted"
