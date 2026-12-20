@@ -67,6 +67,10 @@
       <input class="mono" bind:value={operator} oninput={() => (operator = operator.toUpperCase())} autocomplete="off" spellcheck="false" />
     </label>
     {#if error}<p class="bad">{error}</p>{/if}
+    <p class="muted note">
+      The connection isn't encrypted, the passphrase included, so join over a network you trust (the shack's, or a VPN such as
+      Tailscale), not across the open internet.
+    </p>
   </div>
   {#snippet footer()}
     <button onclick={onclose}>Cancel</button>
@@ -77,6 +81,9 @@
 </Modal>
 
 <style>
+  .note {
+    font-size: 0.8rem;
+  }
   .join {
     display: flex;
     flex-direction: column;
