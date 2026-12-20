@@ -87,6 +87,7 @@
   <div class="grid">
     {#each gauges as g, i (g.label)}
       {@const frac = g.value / g.max}
+      {@const shown = g.decimals ? g.value.toFixed(g.decimals) : Math.round(g.value).toLocaleString()}
       {@const tip = `${g.label}: ${g.value.toLocaleString(undefined, { maximumFractionDigits: g.decimals ?? 0 })}${g.max === 100 && g.decimals ? "%" : ""}. ${g.help}${g.max === 100 && g.decimals ? "" : ` The dial goes to ${g.max.toLocaleString()}${g.label === "CQ zones" || groups.some((k) => g.label.startsWith(k.name)) ? "" : ", and grows as you pass it"}.`}`}
       <div class="gauge" data-keep={i === 0 ? "" : undefined} title={tip}>
         <!-- The tooltip on the dial itself too: hovering over a drawing doesn't show its box's. -->
@@ -100,9 +101,8 @@
             {@const [x2, y2] = at(a, R - 8)}
             <line class="tick" {x1} {y1} {x2} {y2} />
           {/each}
-          <text class="value" x={CX} y={CY + 2} style:fill={g.colour}
-            >{g.decimals ? g.value.toFixed(g.decimals) : short(Math.round(g.value))}</text
-          >
+          <!-- The whole figure, made smaller to fit inside the dial when it's long. -->
+          <text class="value" x={CX} y={CY + 2} style:fill={g.colour} style:font-size="{Math.min(15, 66 / (shown.length * 0.6))}px">{shown}</text>
           <text class="max" x="12" y="84">0</text>
           <text class="max end" x="88" y="84">{short(g.max)}</text>
         </svg>
