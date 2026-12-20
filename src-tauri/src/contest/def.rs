@@ -216,6 +216,9 @@ pub struct HomeArea {
     /// The codes are the ARRL/RAC sections (TER, for the northern territories, counts as NT).
     #[serde(default)]
     pub sections: bool,
+    /// Everyone else sends their ITU zone (the 9A DX Contest), not a serial number.
+    #[serde(default)]
+    pub others_send_itu_zone: bool,
     /// Everyone else sends nothing beyond the report (ARRL 160), not a serial number.
     #[serde(default)]
     pub others_send_nothing: bool,
@@ -488,6 +491,9 @@ pub struct Scoring {
     pub area_bonus: f64,
     #[serde(default)]
     pub area_bonus_first: u32,
+    /// Points added to each scoring contact made between two UTC times (the 9A DX Contest: 2, from 2300 to 0459).
+    #[serde(default)]
+    pub utc_bonus: Option<UtcBonus>,
     /// DXCC entities whose contacts score nothing and count for no multiplier (UBA: Russia and Belarus).
     #[serde(default)]
     pub no_score_dxcc: Vec<u32>,
@@ -651,6 +657,11 @@ pub enum Points {
     /// The ALARA Contest: by what the other station is (the exchange says), 5 for an ALARA member, 4 for another YL
     /// and, for a YL, 3 for an OM; OMs work YLs only. CW counts double.
     Alara,
+    /// The 9A DX Contest: by band, and by whether you and the other station are in 9A (`[home]`). A 9A station
+    /// scores 1 for another 9A station; for Europe 4 on 160 and 80 m, 2 higher; outside Europe 10 on 160 and 80 m, 8
+    /// on 40 and 6 higher. A station outside 9A scores for a 9A station 10 on 160 to 40 m and 6 higher; for another
+    /// continent 6 and 3; for its own continent (its own country too) 2 and 1.
+    NineA,
     /// Contacts are counted and not scored.
     None,
 }
@@ -667,6 +678,14 @@ fn hundred() -> f64 {
 pub struct Foreign {
     /// Prefixes of the home country, e.g. ["ZL", "ZM"].
     pub home: Vec<String>,
+    pub points: f64,
+}
+
+/// Points added to contacts made between `from` and `to` UTC ("HH:MM"; across midnight when `to` is the earlier).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UtcBonus {
+    pub from: String,
+    pub to: String,
     pub points: f64,
 }
 
@@ -1000,7 +1019,12 @@ impl ContestDef {
             if m.kind == MultKind::Iota && self.number_rules != NumberRules::Iota {
                 return Err(format!("{}: IOTA multipliers need number_rules = \"iota\"", self.id));
             }
-            if matches!(m.kind, MultKind::ItuZone | MultKind::Society) && self.number_rules != NumberRules::Iaru {
+            // ITU zones are sent in IARU HF, and by everyone outside the home countries in the 9A DX Contest.
+            let zones_sent = self.number_rules == NumberRules::Home && self.home.as_ref().is_some_and(|h| h.others_send_itu_zone);
+            if matches!(m.kind, MultKind::ItuZone | MultKind::Society)
+                && self.number_rules != NumberRules::Iaru
+                && !(m.kind == MultKind::ItuZone && zones_sent)
+            {
                 return Err(format!("{}: zone and society multipliers need number_rules = \"iaru\"", self.id));
             }
             if m.kind == MultKind::Prefecture && self.number_rules != NumberRules::Jidx {

@@ -35,6 +35,7 @@ EU,Belarus,27,EU,16,29,53.88,-28.03,-2.0,EU EV EW;
 OZ,Denmark,221,EU,14,18,56.00,-10.00,-1.0,OZ OU OV 5P 5Q;
 SM,Sweden,284,EU,14,18,61.20,-14.57,-1.0,SM SA SB SC SD SE SF SG SH SI SJ SK SL 7S 8S;
 LA,Norway,266,EU,14,18,61.00,-9.00,-1.0,LA LB LC LG LI LJ LN;
+9A,Croatia,497,EU,15,28,45.18,-15.30,-1.0,9A;
 ";
 
 fn def(id: &str) -> ContestDef {
@@ -1824,4 +1825,80 @@ fn sota_adif_has_the_summits() {
     }
     assert!(records[1].contains("<MY_SOTA_REF:10>W4C/CM-001") && !records[1].contains("<SOTA_REF:"), "{}", records[1]);
     assert!(!adi.contains("CONTEST_ID") && !adi.contains("MY_SIG") && !adi.contains("STX_STRING"));
+}
+
+#[test]
+fn nine_a_dx_from_outside_9a() {
+    // VK2YI (Oceania, ITU 59), the clock from 0000 UTC: 0900 is daytime, 0030 the night bonus's.
+    let d = def("9adx");
+    let s = setup("9adx", "VK2YI", "59");
+    let q = [
+        qso(1, 900, "9A1AA", "20m", "CW", "59", "ZG"),
+        qso(2, 30, "9A2BB", "80m", "CW", "59", "ST"),
+        qso(3, 905, "JA1AAA", "40m", "CW", "59", "45"),
+        qso(4, 910, "VK3AAA", "20m", "CW", "59", "59"),
+        qso(5, 915, "VK3AAA", "40m", "CW", "59", "59"),
+        qso(6, 920, "9A1AA", "20m", "PH", "59", "ZG"),
+        qso(7, 925, "9A1AA", "20m", "CW", "59", "ZG"),
+    ];
+    let e = run(&d, &s, &q);
+    let points: Vec<f64> = e.results.iter().map(|r| r.points).collect();
+    // 9A on 20 m 6; 9A on 80 m 10, +2 in the night; Japan on 40 m (another continent) 6; own country 1 on 20 m and
+    // 2 on 40 m; 9A again on SSB, a new band-mode, 6; the CW repeat a dupe.
+    assert_eq!(&points[..6], &[6.0, 12.0, 6.0, 1.0, 2.0, 6.0]);
+    assert!(e.results[6].dupe);
+    // Multipliers on 20 m CW from the first contact: the plate, 9A's ITU zone from the country file, and Croatia.
+    assert_eq!(e.results[0].new_mults, 3);
+    // The same three again on SSB: each band and mode counts.
+    assert_eq!(e.results[5].new_mults, 3);
+    // Japan's zone 45 as it was sent.
+    assert!(e.mult_keys.iter().any(|k| k.contains("ITU 45")));
+}
+
+#[test]
+fn nine_a_dx_from_9a() {
+    let d = def("9adx");
+    let s = setup("9adx", "9A1AA", "ZG");
+    let q = [
+        qso(1, 900, "9A2BB", "20m", "CW", "59", "ST"),
+        qso(2, 905, "DL1ABC", "80m", "CW", "59", "28"),
+        qso(3, 910, "DL1ABC", "20m", "CW", "59", "28"),
+        qso(4, 915, "JA1AAA", "80m", "CW", "59", "45"),
+        qso(5, 920, "JA1AAA", "40m", "CW", "59", "45"),
+        qso(6, 925, "JA1AAA", "15m", "CW", "59", "45"),
+        qso(7, 1380, "JA1AAA", "15m", "PH", "59", "45"),
+    ];
+    let e = run(&d, &s, &q);
+    let points: Vec<f64> = e.results.iter().map(|r| r.points).collect();
+    // Another 9A 1; Europe 4 on 80 m and 2 on 20 m; outside Europe 10 on 80 m, 8 on 40 m, 6 on 15 m; and 2300 UTC is
+    // the night bonus's: 6 + 2.
+    assert_eq!(points, [1.0, 4.0, 2.0, 10.0, 8.0, 6.0, 8.0]);
+}
+
+#[test]
+fn nine_a_dx_exchange_checks() {
+    let d = def("9adx");
+    let s = setup("9adx", "VK2YI", "59");
+    let q = [
+        qso(1, 900, "9A1AA", "20m", "CW", "59", "XX"),
+        qso(2, 905, "JA1AAA", "20m", "CW", "59", "95"),
+        qso(3, 910, "JA2AAA", "20m", "CW", "59", "ZG"),
+        qso(4, 915, "9A2BB", "20m", "CW", "59", "zd"),
+    ];
+    let e = run(&d, &s, &q);
+    let w = |i: usize| e.results[i].warning.clone().unwrap_or_default();
+    assert!(w(0).contains("is not a licence plate"), "{}", w(0));
+    assert!(w(1).contains("ITU zone"), "{}", w(1));
+    assert!(w(2).contains("ITU zone"), "{}", w(2));
+    assert!(e.results[3].warning.is_none(), "{:?}", e.results[3].warning);
+}
+
+#[test]
+fn nine_a_dx_cabrillo_lines() {
+    // A DX station sends its ITU zone, a 9A station its plate.
+    let mut dx = qso(1, 900, "9A1AA", "20m", "CW", "59", "zg");
+    dx.sent_rst = "599".into();
+    dx.rcvd_rst = "599".into();
+    dx.sent_exch = "59".into();
+    assert_eq!(squeeze(&cabrillo::qso_line(&def("9adx"), "VK2YI", &dx)), "QSO: 14000 CW 2026-10-24 1500 VK2YI 599 59 9A1AA 599 ZG");
 }

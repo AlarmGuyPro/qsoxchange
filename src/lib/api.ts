@@ -35,6 +35,8 @@ export interface ContestDef {
   name: string;
   /** When it runs: empty for logs that aren't contests. */
   schedule?: Schedule[];
+  /** For `number_rules = "home"`: the home countries' codes, and what everyone else sends. */
+  home?: { label: string; codes: string[]; others_send_itu_zone?: boolean } | null;
   /** How long single operators may be on the air, in minutes, where the rules limit it. */
   max_on_minutes?: number | null;
   /** How long a gap must be to count as off time (30 minutes unless the rules say longer). */

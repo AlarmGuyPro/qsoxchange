@@ -393,7 +393,7 @@ fn structured_problem(def: &ContestDef, q: &Qso, places: &Places) -> Option<Stri
                 _ => None,
             }
         }
-        // A home station sends its code; everyone else a serial number (checked above) or nothing.
+        // A home station sends its code; everyone else a serial number (checked above), their ITU zone, or nothing.
         NumberRules::Home => {
             let home = def.home.as_ref()?;
             match places.of(&q.call) {
@@ -402,6 +402,8 @@ fn structured_problem(def: &ContestDef, q: &Qso, places: &Places) -> Option<Stri
                     None if x.is_empty() => Some(format!("received {} missing", home.label.to_lowercase())),
                     None => Some(format!("{} is not a {} I know", x.to_ascii_uppercase(), home.label.to_lowercase())),
                 },
+                _ if home.others_send_itu_zone => (!matches!(rules::iaru(x), Some(rules::IaruExchange::Zone(_))))
+                    .then(|| "received ITU zone missing or not 1 to 90".to_string()),
                 _ => None,
             }
         }
@@ -486,7 +488,20 @@ fn points(def: &ContestDef, setup: &LogSetup, bonuses: &[AppliedBonus], q: &Qso,
         return (0.0, None);
     }
     let (p, dist) = basic_points(def, setup, q, places);
-    (def.scoring.round.apply(p * bonus_factor(bonuses, &q.band)), dist)
+    let p = def.scoring.round.apply(p * bonus_factor(bonuses, &q.band));
+    // Points added for contacts at some UTC times (the 9A DX Contest's night hours).
+    let extra = def.scoring.utc_bonus.as_ref().filter(|_| p > 0.0).map_or(0.0, |b| utc_bonus(q.time, b));
+    (p + extra, dist)
+}
+
+fn utc_bonus(t: DateTime<Utc>, b: &super::def::UtcBonus) -> f64 {
+    let parse = |s: &str| NaiveTime::parse_from_str(s, "%H:%M").ok();
+    let (Some(from), Some(to)) = (parse(&b.from), parse(&b.to)) else {
+        return 0.0;
+    };
+    let now = t.time();
+    let inside = if from <= to { now >= from && now < to } else { now >= from || now < to };
+    if inside { b.points } else { 0.0 }
 }
 
 fn basic_points(def: &ContestDef, setup: &LogSetup, q: &Qso, places: &Places) -> (f64, Option<f64>) {
@@ -688,6 +703,38 @@ fn basic_points(def: &ContestDef, setup: &LogSetup, q: &Qso, places: &Places) ->
             };
             (p, None)
         }
+        Points::NineA => {
+            let (Some(mine), Some(me), Some(theirs)) = (places.me_home(def), places.me.as_ref(), places.of(&q.call)) else {
+                return (0.0, None);
+            };
+            let low = matches!(q.band.as_str(), "160m" | "80m");
+            let theirs_home = def.home_dxcc().contains(&theirs.dxcc);
+            let p = match (mine, theirs_home) {
+                (true, true) => 1.0,
+                (true, false) if theirs.cont == "EU" => {
+                    if low {
+                        4.0
+                    } else {
+                        2.0
+                    }
+                }
+                (true, false) if low => 10.0,
+                (true, false) if q.band == "40m" => 8.0,
+                (true, false) => 6.0,
+                (false, true) if low || q.band == "40m" => 10.0,
+                (false, true) => 6.0,
+                (false, false) if theirs.cont != me.cont => {
+                    if low || q.band == "40m" {
+                        6.0
+                    } else {
+                        3.0
+                    }
+                }
+                (false, false) if low || q.band == "40m" => 2.0,
+                (false, false) => 1.0,
+            };
+            (p, None)
+        }
         Points::None => (0.0, None),
     }
 }
@@ -826,6 +873,10 @@ fn mult_value(def: &ContestDef, m: &Multiplier, setup: &LogSetup, q: &Qso, prefi
                 NumberRules::Naqp => rules::ten_state(&rules::naqp(&q.rcvd_exch)?.1?)?,
                 _ => rules::arrl_state(&q.rcvd_exch)?,
             }
+        }
+        // A home station that sends a code in place of its zone (9A: a licence plate) is in its country file's zone.
+        MultKind::ItuZone if def.number_rules == NumberRules::Home && places.of(&q.call).is_some_and(|c| def.home_dxcc().contains(&c.dxcc)) => {
+            format!("ITU {}", places.of(&q.call)?.ituz)
         }
         MultKind::ItuZone => match rules::iaru(&q.rcvd_exch)? {
             rules::IaruExchange::Zone(z) => format!("ITU {z}"),

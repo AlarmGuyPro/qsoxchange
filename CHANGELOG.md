@@ -24,6 +24,12 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   operator's contacts and time on; the dupes and why contacts didn't count; and the year before, from your earlier
   log of the contest. **Copy as text** for a soapbox, a reflector or a club newsletter. As in VK Contest Analyzer's
   breakdowns.
+- **9A DX Contest** (Croatian DX Contest, the third full weekend of December): CW and SSB on 160 to 10 m, each
+  station once per band and mode. 9A stations send their licence plate (ZG), everyone else their ITU zone; the plate
+  is checked against the 34 in the rules. Points by band and by who's in 9A, as the rules have them, with 2 more for
+  each contact from 2300 to 0459 UTC. Multipliers on each band and mode: the plates, the ITU zones (a 9A station's
+  from the country file) and the DXCC and WAE countries. Cabrillo as 9A-DX.
+
 ## [26.12.39] - 2026-12-20
 
 ### Added

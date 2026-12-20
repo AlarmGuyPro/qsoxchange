@@ -115,6 +115,13 @@ export function sentNumberProblem(contest: ContestDef, value: string): string | 
         ? null
         : "Enter your CQ zone (1 to 40), and your state or province after it if you're in the 48 states or Canada, like 05 MA.";
     case "home":
+      // 9A DX: stations outside Croatia send their ITU zone, so it's entered here like a home station's code.
+      if (contest.home?.others_send_itu_zone) {
+        const zone = /^\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= 90;
+        return zone || contest.home.codes.includes(v)
+          ? null
+          : `Enter your ${contest.home.label.toLowerCase()} (like ${contest.home.codes[0] ?? "ZG"}) if you're in the contest's home country, otherwise your ITU zone (1 to 90).`;
+      }
       // Stations outside the home countries send a serial number (or nothing), which is added for them: nothing to enter.
       return v === "" || /^[A-Z0-9]{1,4}$/.test(v) ? null : `Enter your ${label} if you're in the contest's home country, otherwise leave it empty.`;
     case "field_day":
