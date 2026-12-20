@@ -1,5 +1,6 @@
 /** How short a panel under the log can be made and still show what matters in it: down to the bottom of its first
- * element marked `data-keep` (the first row of gauges, Pace's chart), or its heading and a few lines. */
+ * element marked `data-keep` (the first row of gauges, Pace's chart), or its heading and a few lines. And how tall:
+ * no taller than shows all of it, so there's no empty room (but for the DX cluster, whose spots fill what it's given). */
 
 /** How far down `container` the bottom of `el` sits, as if nothing between them were scrolled. */
 function depth(container: HTMLElement, el: HTMLElement): number {
@@ -26,6 +27,25 @@ export function rowMin(row: HTMLElement): number {
     const keep = tile.querySelector<HTMLElement>("[data-keep]");
     const top = depth(row, tile) - tile.getBoundingClientRect().height;
     most = Math.max(most, keep ? depth(row, keep) + BELOW : top + PLAIN);
+  }
+  return Math.ceil(most);
+}
+
+/** The most height for a panel (its `.tile`): all it shows, or no limit for one that fills what it's given. */
+export function tileMax(tile: HTMLElement): number {
+  const section = tile.querySelector<HTMLElement>(":scope > section");
+  const last = section?.lastElementChild as HTMLElement | null;
+  if (!section || !last || section.classList.contains("middle")) return Infinity;
+  return Math.max(tileMin(tile), Math.ceil(depth(tile, last) + BELOW));
+}
+
+/** The most height for the row under the log: its tallest column, as its panels are now. */
+export function rowMax(row: HTMLElement): number {
+  let most = rowMin(row);
+  for (const col of row.querySelectorAll<HTMLElement>(".col")) {
+    const tiles = col.querySelectorAll<HTMLElement>(":scope > .tile");
+    const last = tiles[tiles.length - 1];
+    if (last) most = Math.max(most, depth(row, last) + BELOW);
   }
   return Math.ceil(most);
 }

@@ -35,8 +35,8 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   above or below another to stack them, or between columns for a column of its own. Drag a panel's bottom edge to make
   it taller or shorter, a column's right edge to make it wider or narrower, and the row's edge next to the log to make
   it taller or shorter (double-click an edge to undo), though never so short that a panel's gauges, chart or count
-  are cut off. ⇥ on each sends it to the side panels, and ⇤ there brings it back. Reset panel layout puts them back as
-  they started.
+  are cut off, nor taller than all it shows. ⇥ on each sends it to the side panels, and ⇤ there brings it back.
+  Reset panel layout puts them back as they started.
 - **AUSParks** (from 1 January 2027): AUS-0133 references in park logs, beside POTA and WWFF, for two-fers and
   three-fers. AUSParks' 9,237 parks are built in, named and placed offline, among the parks near you and as the same
   park in another program; a newer list can be loaded in Settings › Code and park lists. Its ten contacts count over

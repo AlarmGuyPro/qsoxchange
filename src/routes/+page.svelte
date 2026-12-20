@@ -108,7 +108,7 @@
   import { handlers as remoteHandlers, leave as leaveRemote, remote } from "$lib/remote.svelte";
   import { isMyCall, assistedNote } from "$lib/contestinfo";
   import { spotAllowed } from "$lib/spotfilter";
-  import { rowMin } from "$lib/tilemin";
+  import { rowMax, rowMin } from "$lib/tilemin";
   import { checkForUpdate, reviewUpdate, updates } from "$lib/updates.svelte";
 
   /** The operator's database and the logs in it: the start screen and the chooser show these. */
@@ -1958,7 +1958,8 @@
       return null;
     }
   })());
-  // The row's height kept from before, or made too short by its panels growing, is raised to show what matters.
+  // The row's height kept from before, or made too short or too tall by its panels changing, is brought back between
+  // showing what matters and its tallest column.
   $effect(() => {
     const h = stripHeight;
     void middleHeights;
@@ -1968,10 +1969,13 @@
     const col = leftColumn;
     const frame = requestAnimationFrame(() => {
       const block = col.querySelector<HTMLElement>('[data-block="strip"]');
-      const least = block ? rowMin(block) : 0;
-      if (h < least) {
-        stripHeight = least;
-        keep(STRIP_HEIGHT_KEY, String(least));
+      if (!block) return;
+      const least = rowMin(block);
+      const most = rowMax(block);
+      const fixed = h < least ? least : h > most ? most : null;
+      if (fixed != null) {
+        stripHeight = fixed;
+        keep(STRIP_HEIGHT_KEY, String(fixed));
       }
     });
     return () => cancelAnimationFrame(frame);
@@ -1989,8 +1993,10 @@
     const down = aboveLog(which) ? 1 : -1;
     // The row no shorter than shows what matters in the top panel of each column.
     const least = which === "strip" ? rowMin(block) : 120;
+    // And no taller than its tallest column.
+    const most = which === "strip" ? rowMax(block) : Infinity;
     const move = (ev: PointerEvent) => {
-      const h = Math.round(Math.max(least, Math.min(col - 200, startH + (ev.clientY - startY) * down)));
+      const h = Math.round(Math.max(least, Math.min(col - 200, most, startH + (ev.clientY - startY) * down)));
       if (which === "strip") stripHeight = h;
       else clusterHeight = h;
     };

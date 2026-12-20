@@ -44,7 +44,7 @@
     type QsoRow,
     type Spot,
   } from "$lib/api";
-  import { tileMin } from "$lib/tilemin";
+  import { tileMax, tileMin } from "$lib/tilemin";
   import ClusterPanel from "./ClusterPanel.svelte";
   import ContestPace from "./ContestPace.svelte";
   import MissingMults from "./MissingMults.svelte";
@@ -603,9 +603,10 @@
     const tile = (e.currentTarget as HTMLElement).parentElement!;
     const startY = e.clientY;
     const startH = tile.getBoundingClientRect().height;
-    // No shorter than shows what matters in it.
+    // No shorter than shows what matters in it, and no taller than shows all of it.
     const least = tileMin(tile);
-    const move = (ev: PointerEvent) => onheight?.(id, Math.round(Math.max(least, Math.min(1600, startH + ev.clientY - startY))));
+    const most = Math.min(1600, tileMax(tile));
+    const move = (ev: PointerEvent) => onheight?.(id, Math.round(Math.max(least, Math.min(most, startH + ev.clientY - startY))));
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
@@ -615,7 +616,8 @@
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
   }
-  // A height kept from before, or made too short by a narrower column (bigger gauges), is raised to show what matters.
+  // A height kept from before, or made too short or too tall as a column's width changes what's in it, is brought
+  // back between showing what matters and showing all of it.
   $effect(() => {
     if (!strip || !column) return;
     const row = column;
@@ -625,8 +627,11 @@
     const frame = requestAnimationFrame(() => {
       for (const [id, h] of sized) {
         const tile = row.querySelector<HTMLElement>(`.col > .tile[data-tile="${id}"]`);
-        const least = tile ? tileMin(tile) : 0;
+        if (!tile) continue;
+        const least = tileMin(tile);
+        const most = tileMax(tile);
         if (h < least) onheight?.(id, least);
+        else if (h > most) onheight?.(id, most);
       }
     });
     return () => cancelAnimationFrame(frame);
