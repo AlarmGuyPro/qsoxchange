@@ -88,7 +88,7 @@
       {/if}
     </div>
     {#if group}
-      <p class="count" data-keep>
+      <p class="count" data-keep title="Of this kind of multiplier: how many you've worked, of all there are, and how many are still to work">
         {kinds.length > 1 ? "" : `${group.name}${group.band ? ` on ${group.band}` : ""}: `}<b>{group.worked}</b> of {group.total} worked ·
         <b class:done={!group.missing.length}>{group.missing.length}</b> to go
       </p>
