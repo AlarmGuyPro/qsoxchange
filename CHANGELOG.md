@@ -21,6 +21,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **The DX cluster in the middle:** ⇤ in its heading moves it beside the log, sharing the middle with it equally, and
   ⇥ moves it back to the side panels. Its grip moves it up or down like the log's, and drag its edge next to the log
   to make it taller or shorter (double-click the edge to share equally again). Where it is, and its height, are kept.
+- **Pace, in contest logs:** how you're going against the same contest in another year, from your earlier logs of it
+  in the database: QSOs, multipliers and score ahead or behind at this point in the contest, this hour against that
+  hour, both years on a chart, and where this pace would finish. As in VK Contest Analyzer.
 - **Missing mults, in contest logs:** the multipliers not worked yet (zones, countries, states, sections, shires and
   the like), on your band where they count per band, with the ones spotted in the last half hour at the top to click
   and work. As in VK Contest Analyzer.

@@ -23,6 +23,9 @@ pub struct QsoResult {
     pub points: f64,
     #[serde(skip_serializing_if = "is_false")]
     pub new_mult: bool,
+    /// How many multipliers it's the first of (a new zone and a new country are two), for pace over a contest.
+    #[serde(skip_serializing)]
+    pub new_mults: u32,
     /// The multiplier this contact counts towards (prefix or branch), if any.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub mult: String,
@@ -1042,7 +1045,10 @@ pub fn evaluate(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], cty: &Cty) -> 
                 let mk = mult_key(def, m, index, setup, q, &value, block);
                 block_tally.1.insert(mk.clone());
                 let weight = m.band_value.get(&q.band).copied().unwrap_or(1.0);
-                r.new_mult |= tally.mults.insert(mk, weight).is_none();
+                if tally.mults.insert(mk, weight).is_none() {
+                    r.new_mult = true;
+                    r.new_mults += 1;
+                }
                 counted.push(value);
             }
         }

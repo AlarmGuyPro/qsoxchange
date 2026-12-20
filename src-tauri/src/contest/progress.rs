@@ -1,7 +1,8 @@
-//! How a contest is going, for contest logs only: the multipliers still to work, as VK Contest Analyzer's Missing
-//! Mults has them.
+//! How a contest is going, for contest logs only: the multipliers still to work, and the run so far as a line to
+//! set beside the same contest in other years (from the other logs of it in the database), as VK Contest Analyzer's
+//! Missing Mults and Pace / Year on Year have them.
 
-use super::def::{ContestDef, Dim, MultKind};
+use super::def::{ContestDef, Dim, Formula, MultKind};
 use super::{engine, rules};
 use crate::dxcc::Cty;
 use crate::model::{LogSetup, Qso};
@@ -136,4 +137,42 @@ pub fn missing(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], cty: &Cty) -> V
         }
     }
     out
+}
+
+/// A run of the contest, as it went: after each scoring contact, the minutes since the contest started, and the
+/// contacts, multipliers and score by then.
+#[derive(Debug, Clone, Serialize)]
+pub struct Run {
+    pub log_id: i64,
+    pub name: String,
+    /// When that contest started (UTC).
+    pub start: String,
+    /// The log being written now.
+    pub current: bool,
+    pub points: Vec<(i64, u32, u32, f64)>,
+}
+
+/// The run so far of a log of the contest. The score along the way is the points times the multipliers by then
+/// (or the points, where they're summed alone): close to the contest's own, and exact at the end for most.
+pub fn run(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], cty: &Cty, log_id: i64, name: &str, current: bool) -> Run {
+    let eval = engine::evaluate(def, setup, qsos, cty);
+    let mut order: Vec<usize> = (0..qsos.len()).collect();
+    order.sort_by_key(|&i| (qsos[i].time, qsos[i].id));
+    let (mut n, mut mults, mut points) = (0u32, 0u32, 0.0f64);
+    let mut out = Vec::new();
+    for i in order {
+        let r = &eval.results[i];
+        if r.dupe || r.invalid.is_some() {
+            continue;
+        }
+        n += 1;
+        points += r.points;
+        mults += r.new_mults;
+        let score = match def.scoring.formula {
+            Formula::SumPoints => points,
+            _ => points * f64::from(mults.max(1)),
+        };
+        out.push(((qsos[i].time - setup.start).num_minutes(), n, mults, score));
+    }
+    Run { log_id, name: name.to_string(), start: setup.start.to_rfc3339(), current, points: out }
 }

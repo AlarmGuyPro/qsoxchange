@@ -495,6 +495,16 @@ export interface MissingMults {
   missing: [string, string][];
 }
 
+/** A log of a contest, as it went: [minutes since the start, contacts, multipliers, score] after each. */
+export interface ContestRun {
+  log_id: number;
+  name: string;
+  start: string;
+  /** The log being written now. */
+  current: boolean;
+  points: [number, number, number, number][];
+}
+
 /** What a spotted station would be worth in the open contest, by its rules (the band spectrum's contest view). */
 export interface SpotStatus {
   dupe: boolean;
@@ -1362,6 +1372,8 @@ export const api = {
   ausparksLoad: (path: string) => invoke<{ count: number; updated: string | null }>("ausparks_load", { path }),
   /** The open contest log's multipliers still to work. */
   contestMissing: () => invoke<MissingMults[]>("contest_missing"),
+  /** The open contest log's run so far, then the other logs of the same contest (other years), newest first. */
+  contestHistory: () => invoke<ContestRun[]>("contest_history"),
   /** The contacts made from a park across every log (each station once per band, mode and UTC day). */
   parkContactsTotal: (reference: string) => invoke<number>("park_contacts_total", { reference }),
   /** Spot yourself for each reference (POTA's to POTA, WWFF's to ParksnPeaks): a sentence for each, ✗ for a failure. */

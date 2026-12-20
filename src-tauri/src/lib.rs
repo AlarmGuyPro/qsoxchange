@@ -225,6 +225,7 @@ pub fn run() {
             commands::ausparks_load,
             commands::park_contacts_total,
             commands::contest_missing,
+            commands::contest_history,
             commands::parks_checkable,
             commands::gps_fix,
             commands::device_location,

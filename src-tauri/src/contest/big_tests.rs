@@ -122,7 +122,7 @@ fn cqww_scores_points_by_country_and_continent() {
 }
 
 #[test]
-fn the_multipliers_still_to_work() {
+fn the_multipliers_still_to_work_and_the_run() {
     let d = def("cqww-ssb");
     let s = setup("cqww-ssb", "VK3AAA", "30");
     let q = [qso(1, 10, "JA1ABC", "20m", "PH", "30", "25"), qso(2, 70, "DL1ABC", "20m", "PH", "30", "14"), qso(3, 80, "DL1ABC", "20m", "PH", "30", "14")];
@@ -138,6 +138,10 @@ fn the_multipliers_still_to_work() {
     assert_eq!(countries20.worked, 2);
     assert!(!countries20.missing.iter().any(|(v, _)| v == "Japan"));
 
+    // The run: the dupe left out; minutes from the start, and the score along the way.
+    let r = super::progress::run(&d, &s, &q, &cty, 1, "CQ WW", true);
+    assert_eq!(r.points.iter().map(|p| (p.0, p.1, p.2)).collect::<Vec<_>>(), [(10, 1, 2), (70, 2, 4)]);
+    assert_eq!(r.points[1].3, 6.0 * 4.0);
 }
 
 #[test]

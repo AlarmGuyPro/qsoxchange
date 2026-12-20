@@ -1243,6 +1243,42 @@ pub fn contest_missing(state: State<AppState>) -> CmdResult<Vec<contest::progres
     with_log(&state, |log| Ok(contest::progress::missing(&log.def, &log.setup, &log.qsos, &state.cty.guard())))
 }
 
+/// The open contest log's run so far, and the other logs of the same contest in the database (other years), each as
+/// contacts, multipliers and score by minutes since its start: for pace and year-on-year.
+#[tauri::command(async)]
+pub fn contest_history(state: State<AppState>) -> CmdResult<Vec<contest::progress::Run>> {
+    let (current, contest_id, def) = with_log(&state, |log| {
+        if log.def.general || log.def.is_pota() || log.def.is_sota() {
+            return Err("Pace is for contest logs".to_string());
+        }
+        Ok((
+            contest::progress::run(&log.def, &log.setup, &log.qsos, &state.cty.guard(), log.log_id, &log.name, true),
+            log.setup.contest_id.clone(),
+            log.def.clone(),
+        ))
+    })?;
+    // The other logs read first, with the database held alone; then scored.
+    let this = current.log_id;
+    let past: Vec<(i64, LogSetup, String, Vec<Qso>)> = {
+        let guard = state.database.guard();
+        let Some(db) = guard.as_ref() else { return Ok(vec![current]) };
+        db.logs()?
+            .into_iter()
+            .filter(|l| l.contest_id == contest_id && l.id != this && l.qsos > 0)
+            .filter_map(|info| {
+                let (store, setup, name) = db.read_log(info.id).ok()?;
+                Some((info.id, setup, name, store.qsos().ok()?))
+            })
+            .collect()
+    };
+    let cty = state.cty.guard();
+    let mut runs: Vec<_> = past.iter().map(|(id, setup, name, qsos)| contest::progress::run(&def, setup, qsos, &cty, *id, name, false)).collect();
+    // Newest first, after this one.
+    runs.sort_by(|a, b| b.start.cmp(&a.start));
+    runs.insert(0, current);
+    Ok(runs)
+}
+
 /// The bands each call has been worked on, in every log of the open database.
 #[tauri::command(async)]
 pub fn bands_worked(state: State<AppState>, calls: Vec<String>) -> CmdResult<Vec<Vec<String>>> {
