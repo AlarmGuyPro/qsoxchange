@@ -18,6 +18,7 @@ mod eqsl;
 mod export;
 mod geo;
 mod gps;
+mod handoff;
 mod here;
 mod heard;
 mod http;

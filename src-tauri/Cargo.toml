@@ -43,6 +43,8 @@ tauri-plugin-notification = "2"
 base64 = "0.22"
 sha2 = "0.10"
 getrandom = "0.3"
+# Signing a device's hand-offs (Ed25519), for logging on another device: already in the tree through rustls.
+ring = "0.17"
 zip = { version = "9", default-features = false }
 
 
