@@ -85,6 +85,7 @@
   import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
   import { emit } from "@tauri-apps/api/event";
   import SetupDialog, { type Lookups } from "$lib/components/SetupDialog.svelte";
+  import ContestReportDialog from "$lib/components/ContestReportDialog.svelte";
   import type { DeviceTab, SettingsSection } from "$lib/components/LookupSettings.svelte";
   import NewOneBanner, { MILESTONES, type Celebration } from "$lib/components/NewOneBanner.svelte";
   import { logIndex } from "$lib/logindex";
@@ -306,6 +307,8 @@
   }
   /** The QTC window (WAE) is open. */
   let qtcDialog = $state(false);
+  /** The end-of-contest report. */
+  let reportDialog = $state(false);
   /** The windows for sharing this computer's log, and for joining another's. */
   let shareDialog = $state(false);
   let joinDialog = $state(false);
@@ -2580,6 +2583,10 @@
   {/await}
 {/if}
 
+{#if reportDialog && view}
+  <ContestReportDialog {view} onclose={() => (reportDialog = false)} />
+{/if}
+
 {#if qtcDialog && view}
   {#await import("$lib/components/QtcDialog.svelte") then { default: QtcDialog }}
     <QtcDialog
@@ -2926,6 +2933,9 @@
         <hr />
         <button role="menuitem" onclick={() => menuDo(showCabrillo)} disabled={!view || joined} title={joined ? "The host makes the Cabrillo file" : ""}>Cabrillo…</button>
         <button role="menuitem" onclick={() => menuDo(exportScoreSheet)} disabled={!view || joined} title={joined ? "The host makes the score sheet" : "Per-band sheet with distance and points for each contact"}>Score sheet</button>
+        {#if view && view.contest.number_rules !== "pota" && view.contest.number_rules !== "sota"}
+          <button role="menuitem" onclick={() => menuDo(() => (reportDialog = true))} title="How the contest went: the score, each band, the rate hour by hour, time off, slow hours, where, dupes and the year before, to copy as text">Contest report…</button>
+        {/if}
       {/if}
       {#if view && (view.contest.scoring.qtc_points ?? 0) > 0}
         <button role="menuitem" onclick={() => menuDo(() => (qtcDialog = true))} title="Send QTCs: report earlier contacts to a European station for extra points (Ctrl+Z)">QTC…</button>

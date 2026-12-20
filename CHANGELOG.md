@@ -17,7 +17,13 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   choosing a contest starts the log when it does. It works offline, from when each of QSOXchange's contests runs (now
   in each contest's file); the WA7BNM and ARRL contest calendars are linked for the rest. Hidden in the Minimal and
   POTA views.
-
+- **Contest report:** how the contest went, in one window (Log › Contest report…, or **Report** in Contest info):
+  the score, QSOs, points, mults, dupes and invalid; time on and off and every break; the rate over time on the air,
+  and the best 60 and 10 minutes; hour by hour, by band, with the hours you were on the air but well under your own
+  rate shaded; each band's QSOs, points, new mults and dupes; continents and the most-worked countries; each
+  operator's contacts and time on; the dupes and why contacts didn't count; and the year before, from your earlier
+  log of the contest. **Copy as text** for a soapbox, a reflector or a club newsletter. As in VK Contest Analyzer's
+  breakdowns.
 ## [26.12.39] - 2026-12-20
 
 ### Added

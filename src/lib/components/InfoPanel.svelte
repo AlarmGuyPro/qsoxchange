@@ -1,6 +1,7 @@
 <script lang="ts">
   import PopOutButton from "./PopOutButton.svelte";
   import ContestRateDialog from "./ContestRateDialog.svelte";
+  import ContestReportDialog from "./ContestReportDialog.svelte";
   import type { LogView, Place, Spot } from "$lib/api";
   import {
     clockZ,
@@ -36,6 +37,7 @@
 
   /** The rate through the whole contest, in its own window. */
   let rateOpen = $state(false);
+  let reportOpen = $state(false);
 
   /** The contest's period. */
   let start = $derived(new Date(view.setup.start).getTime());
@@ -160,9 +162,13 @@
   <p class="cap">
     QSOs per hour, last 12 hours
     <button class="rategraph" onclick={() => (rateOpen = true)} title="Contacts per 10 minutes or per hour through the whole contest, with your best hour">Rate graph</button>
+    <button class="rategraph" onclick={() => (reportOpen = true)} title="How the contest went: the score, each band, the rate hour by hour, time off, slow hours, where, dupes and the year before, to copy as text">Report</button>
   </p>
   {#if rateOpen}
     <ContestRateDialog qsos={view.qsos} {start} minutes={view.contest.duration_minutes} onclose={() => (rateOpen = false)} />
+  {/if}
+  {#if reportOpen}
+    <ContestReportDialog {view} onclose={() => (reportOpen = false)} />
   {/if}
 
   <h4>On and off time</h4>
