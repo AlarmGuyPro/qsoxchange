@@ -644,6 +644,49 @@ export interface ImportSummary {
   unreadable: number;
 }
 
+/** A device paired with this computer, which hands its contacts here. */
+export interface PairedDevice {
+  id: string;
+  name: string;
+  paired: string;
+  /** When it was unpaired: its hand-offs are refused from then on. */
+  unpaired: string | null;
+}
+
+/** This computer's part in logging on other devices. */
+export interface DeviceStatus {
+  /** This database's own ID: the start of every record ID made here. */
+  this_id: string;
+  /** The desktop this computer hands its contacts to, if it's paired as a remote. */
+  paired_with: { device_name: string; desktop_name: string; paired: string } | null;
+  /** The devices paired with this computer, if it's the desktop. */
+  devices: PairedDevice[];
+}
+
+/** Where a hand-off's contacts go, the first time its log arrives. */
+export type HandoffInto = { kind: "new_log" } | { kind: "log"; id: number };
+
+/** A hand-off file, checked: from a paired device, signed and unchanged. */
+export interface HandoffPreview {
+  device_id: string;
+  device_name: string;
+  log_uid: string;
+  log_name: string;
+  /** The log its contacts went into before, if they have: they go there again. */
+  log_id: number | null;
+  log_name_here: string | null;
+  contacts: number;
+}
+
+export interface HandoffResult {
+  log_id: number;
+  added: number;
+  /** Contacts it had already, not added again. */
+  repeats: number;
+  /** The open log, if the contacts went into it. */
+  view: LogView | null;
+}
+
 export interface ImportResult {
   summary: ImportSummary;
   view: LogView;
@@ -1346,6 +1389,17 @@ export const api = {
   /** Add a single-log .qsox (or OpenVKCL .ovkcl) file as a new log; the file is left as it was. */
   logImport: (path: string) => invoke<Imported>("log_import", { path }),
   logImportAdif: (path: string) => invoke<ImportedAdif>("log_import_adif", { path }),
+  deviceStatus: () => invoke<DeviceStatus>("device_status"),
+  /** On a remote: make its key and write the pairing file the desktop opens. */
+  devicePairingFile: (path: string, deviceName: string) => invoke<DeviceStatus>("device_pairing_file", { path, deviceName }),
+  /** On the desktop: pair the device whose pairing file this is. */
+  devicePairFromFile: (path: string) => invoke<DeviceStatus>("device_pair_from_file", { path }),
+  deviceUnpair: (id: string) => invoke<DeviceStatus>("device_unpair", { id }),
+  /** On a remote: the open log as a signed hand-off file; returns how many contacts. */
+  handoffWrite: (path: string) => invoke<number>("handoff_write", { path }),
+  handoffInspect: (path: string) => invoke<HandoffPreview>("handoff_inspect", { path }),
+  handoffReceive: (path: string, into: HandoffInto | null) =>
+    invoke<HandoffResult>("handoff_receive", { path, into }).then((r) => ({ ...r, view: r.view ? fillView(r.view) : null })),
   /** Say a QTC line (or header) over the radio with the computer's own speech, through the voice keyer. */
   qtcSpeak: (text: string) => invoke<void>("qtc_speak", { text }),
   /** Sharing the open log with other computers (the host's side). */

@@ -2780,6 +2780,184 @@ pub fn export_adif(
     Ok(n)
 }
 
+/// This computer's part in logging on other devices: its own ID, the desktop it hands contacts to (if it's a remote),
+/// and the devices paired with it (if it's the desktop).
+#[derive(Serialize)]
+pub struct DeviceStatus {
+    this_id: String,
+    paired_with: Option<PairedWithView>,
+    devices: Vec<crate::handoff::PairedDevice>,
+}
+
+#[derive(Serialize)]
+pub struct PairedWithView {
+    device_name: String,
+    desktop_name: String,
+    paired: String,
+}
+
+fn device_status_of(db: &Database) -> CmdResult<DeviceStatus> {
+    Ok(DeviceStatus {
+        this_id: db.origin().to_string(),
+        paired_with: crate::handoff::paired_with(db)?.map(|p| PairedWithView {
+            device_name: p.device_name,
+            desktop_name: p.desktop_name,
+            paired: p.paired,
+        }),
+        devices: crate::handoff::paired_devices(db)?,
+    })
+}
+
+fn with_database<T>(state: &AppState, f: impl FnOnce(&mut Database) -> CmdResult<T>) -> CmdResult<T> {
+    let mut guard = state.database.guard();
+    f(guard.as_mut().ok_or("Open your database first")?)
+}
+
+#[tauri::command]
+pub fn device_status(state: State<AppState>) -> CmdResult<DeviceStatus> {
+    with_database(&state, |db| device_status_of(db))
+}
+
+/// The file a pairing starts with, written on the device to be paired (the remote) and opened on the desktop.
+#[derive(Serialize, Deserialize)]
+struct PairingFile {
+    qsoxchange_pairing: u32,
+    id: String,
+    name: String,
+    public_key: String,
+}
+
+/// On a remote: make this device's key and write the pairing file for the desktop. Pairing again makes a new key, so
+/// the desktop must take the new file too.
+#[tauri::command]
+pub fn device_pairing_file(state: State<AppState>, path: String, device_name: String) -> CmdResult<DeviceStatus> {
+    with_database(&state, |db| {
+        let name = device_name.trim();
+        if name.is_empty() {
+            return Err("Give this device a name, such as Field laptop".into());
+        }
+        let (key, public_key) = crate::handoff::new_key()?;
+        let file = PairingFile { qsoxchange_pairing: 1, id: db.origin().into(), name: name.into(), public_key };
+        std::fs::write(&path, serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?)
+            .map_err(|e| format!("{path}: {e}"))?;
+        crate::handoff::set_paired_with(
+            db,
+            &crate::handoff::PairedWith {
+                desktop_id: String::new(),
+                desktop_name: String::new(),
+                device_name: name.into(),
+                key,
+                address: String::new(),
+                paired: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            },
+        )?;
+        device_status_of(db)
+    })
+}
+
+/// On the desktop: pair the device whose pairing file this is.
+#[tauri::command]
+pub fn device_pair_from_file(state: State<AppState>, path: String) -> CmdResult<DeviceStatus> {
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+    let file: PairingFile =
+        serde_json::from_str(&text).map_err(|_| "That isn't a QSOXchange pairing file".to_string())?;
+    if file.qsoxchange_pairing != 1 {
+        return Err("That pairing file is from a newer QSOXchange: update this one first".into());
+    }
+    with_database(&state, |db| {
+        crate::handoff::pair_device(db, &file.id, &file.name, &file.public_key)?;
+        device_status_of(db)
+    })
+}
+
+#[tauri::command]
+pub fn device_unpair(state: State<AppState>, id: String) -> CmdResult<DeviceStatus> {
+    with_database(&state, |db| {
+        crate::handoff::unpair_device(db, &id)?;
+        device_status_of(db)
+    })
+}
+
+/// On a remote: the open log's contacts as a signed hand-off file for the desktop; returns how many.
+#[tauri::command]
+pub fn handoff_write(state: State<AppState>, path: String) -> CmdResult<usize> {
+    // The log first, then the database: never both at once.
+    let (log_id, name, def, setup, qsos) =
+        with_log(&state, |log| Ok((log.log_id, log.name.clone(), log.def.clone(), log.setup.clone(), log.qsos.clone())))?;
+    let text = with_database(&state, |db| {
+        crate::handoff::write(db, log_id, &name, &def, &setup, &qsos, &state.cty.guard(), VERSION)
+    })?;
+    std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))?;
+    Ok(qsos.len())
+}
+
+/// What a hand-off file holds, checked: from which device and log, and where it would go.
+#[derive(Serialize)]
+pub struct HandoffPreview {
+    #[serde(flatten)]
+    incoming: crate::handoff::Incoming,
+    contacts: usize,
+    /// The log it went into before, by name, if it's still here.
+    log_name_here: Option<String>,
+}
+
+#[tauri::command]
+pub fn handoff_inspect(state: State<AppState>, path: String) -> CmdResult<HandoffPreview> {
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+    with_database(&state, |db| {
+        let incoming = crate::handoff::inspect(db, &text)?;
+        let log_name_here = match incoming.log_id {
+            Some(id) => Some(db.read_log(id)?.2),
+            None => None,
+        };
+        Ok(HandoffPreview { incoming, contacts: import::parse(text.as_bytes()).len(), log_name_here })
+    })
+}
+
+/// What taking a hand-off did, and the open log's view if the contacts went into it.
+#[derive(Serialize)]
+pub struct HandoffResult {
+    #[serde(flatten)]
+    received: crate::handoff::Received,
+    view: Option<LogView>,
+}
+
+/// On the desktop: take a hand-off file's new contacts, into the log its log went to before or else `into`.
+#[tauri::command]
+pub fn handoff_receive(
+    state: State<AppState>,
+    path: String,
+    into: Option<crate::handoff::Destination>,
+) -> CmdResult<HandoffResult> {
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+    let defs = state.contests.guard().clone();
+    let received = with_database(&state, |db| {
+        let cty = state.cty.guard();
+        let (received, store) = crate::handoff::receive(
+            db,
+            &text,
+            into,
+            |id| defs.iter().find(|d| d.id == id).cloned(),
+            Some(&cty),
+        )?;
+        // Older contacts may have been confirmed before the last LoTW fetch: fetch them all next time.
+        if received.added > 0 {
+            store.set_note(LOTW_SINCE, "")?;
+        }
+        Ok(received)
+    })?;
+    let mut guard = state.log.guard();
+    let view = match guard.as_mut().filter(|log| log.log_id == received.log_id) {
+        Some(log) if received.added > 0 => {
+            log.qsos = log.store.qsos()?;
+            log.changed();
+            Some(view(log, &state.cty.guard()))
+        }
+        _ => None,
+    };
+    Ok(HandoffResult { received, view })
+}
+
 /// Mark contacts (`ids`, in log `log_id` if it's still the open one) as sent to Club Log.
 /// A contact just logged, to the QRZ Logbook in the background; marked Q when it's there.
 fn send_qrz_now(app: AppHandle, key: String, record: String, log_id: i64, id: i64, call: String) {

@@ -266,6 +266,7 @@ pub fn receive(
     text: &str,
     into: Option<Destination>,
     def_for: impl Fn(&str) -> Option<ContestDef>,
+    cty: Option<&Cty>,
 ) -> Result<(Received, LogStore), String> {
     let incoming = inspect(db, text)?;
     let log_id = match (incoming.log_id, into) {
@@ -281,6 +282,11 @@ pub fn receive(
     // Contacts already here by record ID are dropped by `insert_new`; dupes by call and time aren't checked, as a
     // contact worked twice on the remote is still two.
     let (mut qsos, _) = crate::import::select(&crate::import::parse(text.as_bytes()), &def, &setup, &[], None, None);
+    if let Some(cty) = cty.filter(|_| def.general) {
+        for q in qsos.iter_mut().filter(|q| q.details.dxcc.is_none()) {
+            q.details.dxcc = cty.lookup(&q.call).map(|c| c.dxcc);
+        }
+    }
     let sent = qsos.len();
     let added = store.insert_new(&mut qsos)?;
     db.conn()
@@ -369,9 +375,9 @@ mod tests {
         assert!(file.contains("<APP_QSOX_HANDOFF:1>1 "));
         let seen = inspect(&p.desktop, &file).unwrap();
         assert_eq!((seen.device_name.as_str(), seen.log_name.as_str(), seen.log_id), ("Field laptop", "US-2946 2026-12-20", None));
-        assert!(receive(&mut p.desktop, &file, None, def).is_err(), "the first time, it asks where they go");
+        assert!(receive(&mut p.desktop, &file, None, def, None).is_err(), "the first time, it asks where they go");
 
-        let (got, desktop_log) = receive(&mut p.desktop, &file, Some(Destination::NewLog), def).ok().unwrap();
+        let (got, desktop_log) = receive(&mut p.desktop, &file, Some(Destination::NewLog), def, None).ok().unwrap();
         assert_eq!((got.added, got.repeats), (3, 0));
         let here = desktop_log.qsos().unwrap();
         assert_eq!(here.iter().map(|q| q.call.as_str()).collect::<Vec<_>>(), ["W4EEE", "N4CCC", "K4BBB"]);
@@ -381,13 +387,13 @@ mod tests {
         assert!(remote_ids[0].starts_with(p.remote.origin()));
 
         // Sent again, with one more: only the new one is added, to the same log, without asking.
-        p.store.insert(&qso("KQ4WLR", 4, "US-2946")).unwrap();
+        p.store.insert(&mut qso("KQ4WLR", 4, "US-2946")).unwrap();
         let again = hand_off(&p);
         assert_eq!(inspect(&p.desktop, &again).unwrap().log_id, Some(got.log_id));
-        let (twice, _) = receive(&mut p.desktop, &again, None, def).ok().unwrap();
+        let (twice, _) = receive(&mut p.desktop, &again, None, def, None).ok().unwrap();
         assert_eq!((twice.log_id, twice.added, twice.repeats), (got.log_id, 1, 3));
         // And once more: nothing new.
-        let (thrice, _) = receive(&mut p.desktop, &again, None, def).ok().unwrap();
+        let (thrice, _) = receive(&mut p.desktop, &again, None, def, None).ok().unwrap();
         assert_eq!((thrice.added, thrice.repeats), (0, 4));
         std::fs::remove_dir_all(&p.dir).ok();
     }
@@ -396,10 +402,10 @@ mod tests {
     fn a_contact_deleted_on_the_desktop_isnt_brought_back() {
         let mut p = pair("deleted");
         let file = hand_off(&p);
-        let (_, store) = receive(&mut p.desktop, &file, Some(Destination::NewLog), def).ok().unwrap();
+        let (_, store) = receive(&mut p.desktop, &file, Some(Destination::NewLog), def, None).ok().unwrap();
         let first = store.qsos().unwrap()[0].id;
         store.delete(first).unwrap();
-        let (again, _) = receive(&mut p.desktop, &file, None, def).ok().unwrap();
+        let (again, _) = receive(&mut p.desktop, &file, None, def, None).ok().unwrap();
         assert_eq!((again.added, again.repeats), (0, 3));
         std::fs::remove_dir_all(&p.dir).ok();
     }
@@ -409,7 +415,7 @@ mod tests {
         let mut p = pair("existing");
         let mine = p.desktop.create_log("My park log", &setup("pota")).unwrap();
         let file = hand_off(&p);
-        let (got, _) = receive(&mut p.desktop, &file, Some(Destination::Log { id: mine }), def).ok().unwrap();
+        let (got, _) = receive(&mut p.desktop, &file, Some(Destination::Log { id: mine }), def, None).ok().unwrap();
         assert_eq!((got.log_id, got.added), (mine, 3));
         std::fs::remove_dir_all(&p.dir).ok();
     }
@@ -434,7 +440,7 @@ mod tests {
         assert!(inspect(&stranger, &file).unwrap_err().contains("isn't paired"));
         // Unpaired (lost): refused from then on.
         unpair_device(&p.desktop, p.remote.origin()).unwrap();
-        assert!(receive(&mut p.desktop, &file, Some(Destination::NewLog), def).err().unwrap().contains("unpaired"));
+        assert!(receive(&mut p.desktop, &file, Some(Destination::NewLog), def, None).err().unwrap().contains("unpaired"));
         assert_eq!(paired_devices(&p.desktop).unwrap()[0].unpaired.is_some(), true);
         // Paired again: taken.
         let (key, public) = new_key().unwrap();
@@ -443,7 +449,7 @@ mod tests {
         with.key = key;
         set_paired_with(&p.remote, &with).unwrap();
         let file = hand_off(&p);
-        assert_eq!(receive(&mut p.desktop, &file, Some(Destination::NewLog), def).ok().unwrap().0.added, 3);
+        assert_eq!(receive(&mut p.desktop, &file, Some(Destination::NewLog), def, None).ok().unwrap().0.added, 3);
         std::fs::remove_dir_all(&p.dir).ok();
     }
 

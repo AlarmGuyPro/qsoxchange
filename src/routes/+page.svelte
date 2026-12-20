@@ -316,6 +316,7 @@
   let replayDialog = $state(false);
   /** The windows for sharing this computer's log, and for joining another's. */
   let shareDialog = $state(false);
+  let devicesDialog = $state(false);
   let joinDialog = $state(false);
   /** Who has joined the log this computer is sharing. */
   let sharedOperators = $state<string[]>([]);
@@ -2633,6 +2634,22 @@
   {/if}
 </div>
 
+{#if devicesDialog}
+  {#await import("$lib/components/DevicesDialog.svelte") then { default: DevicesDialog }}
+    <DevicesDialog
+      logOpen={!!view}
+      onview={(v) => setView(v)}
+      onopenlog={(id) => {
+        devicesDialog = false;
+        openLogById(id);
+      }}
+      onclose={() => {
+        devicesDialog = false;
+        refocus();
+      }}
+    />
+  {/await}
+{/if}
 {#if shareDialog}
   {#await import("$lib/components/ShareDialog.svelte") then { default: ShareDialog }}
     <ShareDialog
@@ -3034,6 +3051,9 @@
         <button role="menuitem" onclick={() => menuDo(() => (joinDialog = true))} title="Log into a log another computer is sharing, as in a multi-operator station">Join shared log…</button>
         <button role="menuitem" onclick={() => menuDo(() => (shareDialog = true))} disabled={!view} title="Let other computers log into this log">
           {sharedOperators.length ? `Sharing (${sharedOperators.length})…` : "Share this log…"}
+        </button>
+        <button role="menuitem" onclick={() => menuDo(() => (devicesDialog = true))} title="Log in the field on another device and hand the contacts to this one">
+          Other devices…
         </button>
       {/if}
     {/if}
