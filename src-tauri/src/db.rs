@@ -705,12 +705,14 @@ impl LogStore {
         Ok(rows.into_iter().map(|(q, _)| q).collect())
     }
 
-    pub fn insert(&self, q: &Qso) -> Result<i64, String> {
+    /// Add a contact, setting its id and record ID.
+    pub fn insert(&self, q: &mut Qso) -> Result<i64, String> {
         let tx = self.conn.unchecked_transaction().map_err(err)?;
         let record_id = assign_record_ids(&tx, &self.origin, &[q]).map_err(err)?.remove(0);
-        let id = insert_with(&tx, self.log_id, q, &record_id).map_err(err)?;
+        q.id = insert_with(&tx, self.log_id, q, &record_id).map_err(err)?;
         tx.commit().map_err(err)?;
-        Ok(id)
+        q.details.record_id = record_id;
+        Ok(q.id)
     }
 
     /// Insert many contacts in one transaction, setting each one's id and record ID.
@@ -1024,7 +1026,9 @@ mod tests {
         let (sb, _, _) = db.open_log(b).unwrap();
         let mut two = [qso("JA1AA", 0), qso("W1AW", 1)];
         sa.insert_all(&mut two).unwrap();
-        let third = sb.insert(&qso("ZL2BRG", 2)).unwrap();
+        let mut third = qso("ZL2BRG", 2);
+        sb.insert(&mut third).unwrap();
+        let third = third.id;
         let o = &db.origin;
         assert_eq!(record_ids(&sa), [format!("{o}-1"), format!("{o}-2")]);
         assert_eq!(two[0].details.record_id, format!("{o}-1"), "insert_all hands it back");
@@ -1037,8 +1041,10 @@ mod tests {
         assert_eq!(record_ids(&sa)[0], format!("{o}-1"));
         // A deleted contact keeps its number: the next one is new.
         sb.delete(third).unwrap();
-        sb.insert(&qso("VK3AAA", 3)).unwrap();
+        let mut fourth = qso("VK3AAA", 3);
+        sb.insert(&mut fourth).unwrap();
         assert_eq!(record_ids(&sb), [format!("{o}-4")]);
+        assert_eq!(fourth.details.record_id, format!("{o}-4"), "insert hands it back too, for the log in memory");
         // Each log has its own random ID too.
         let uids: Vec<String> =
             db.conn.prepare("SELECT uid FROM log ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
