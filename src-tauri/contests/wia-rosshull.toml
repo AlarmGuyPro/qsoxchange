@@ -45,3 +45,9 @@ key = "CATEGORY-MODE"
 label = "Mode (the log is entered in every section it fits)"
 options = ["MIXED", "SSB", "CW", "DIGI"]
 default = "MIXED"
+
+# When it runs, for the contests on now and coming up.
+[[schedule]]
+month = 1
+date = 1
+at = ["00:00"]

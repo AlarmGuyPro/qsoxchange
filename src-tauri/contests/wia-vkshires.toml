@@ -99,3 +99,11 @@ key = "CATEGORY-MODE"
 label = "Mode"
 options = ["MIXED", "SSB", "CW"]
 default = "MIXED"
+
+# When it runs, for the contests on now and coming up. The weekend before the second Monday in June: two days before it.
+[[schedule]]
+month = 6
+nth = "second"
+day = "mon"
+at = ["00:00"]
+offset_days = -2

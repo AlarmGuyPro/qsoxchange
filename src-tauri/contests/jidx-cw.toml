@@ -74,3 +74,9 @@ key = "CATEGORY-TRANSMITTER"
 label = "Transmitters"
 options = ["ONE", "TWO", "UNLIMITED"]
 default = "ONE"
+
+# When it runs, for the contests on now and coming up.
+[[schedule]]
+month = 4
+weekend = "last"
+at = ["07:00"]

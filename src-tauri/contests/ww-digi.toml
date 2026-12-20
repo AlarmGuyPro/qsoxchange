@@ -73,3 +73,7 @@ key = "CATEGORY-MODE"
 label = "Mode"
 options = ["DIGI"]
 default = "DIGI"
+
+# When it runs, for the contests on now and coming up. The date is set each year: add the next year's from the rules.
+[[schedule]]
+dates = ["2026-08-29 12:00"]

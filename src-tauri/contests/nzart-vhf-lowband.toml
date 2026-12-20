@@ -104,3 +104,10 @@ key = "CATEGORY-MODE"
 label = "Mode"
 options = ["MIXED", "SSB", "CW", "DIGI"]
 default = "MIXED"
+
+# When it runs, for the contests on now and coming up.
+[[schedule]]
+month = 4
+nth = "first"
+day = "sat"
+at = ["04:00"]

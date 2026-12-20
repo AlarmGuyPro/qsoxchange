@@ -52,3 +52,10 @@ default = "FIXED"
 key = "CATEGORY-TRANSMITTER"
 options = ["ONE"]
 default = "ONE"
+
+# When it runs, for the contests on now and coming up.
+[[schedule]]
+month = 5
+nth = "first"
+day = "sat"
+at = ["10:00"]

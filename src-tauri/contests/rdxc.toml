@@ -89,3 +89,9 @@ key = "CATEGORY-TRANSMITTER"
 label = "Transmitters"
 options = ["ONE", "TWO", "SWL"]
 default = "ONE"
+
+# When it runs, for the contests on now and coming up.
+[[schedule]]
+month = 3
+weekend = "third"
+at = ["12:00"]

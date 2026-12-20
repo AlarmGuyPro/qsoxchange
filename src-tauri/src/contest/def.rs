@@ -114,6 +114,85 @@ pub struct ContestDef {
     /// number and a call area ("15:0" for Asiatic Russia's 0 district), as in the Asia-Pacific Sprint.
     #[serde(default)]
     pub one_station_in: Vec<String>,
+    /// When the contest runs, for the contests on now and coming up: a rule for each time of year it's held (NAQP
+    /// twice, the Asia-Pacific Sprint three times). Empty for logs that aren't contests, and contests without one.
+    #[serde(default)]
+    pub schedule: Vec<Schedule>,
+}
+
+/// One rule for when a contest runs. The day it counts from is one of: a full weekend of `month` (both its Saturday
+/// and Sunday in the month; the day is the Saturday), the `nth` `day` of `month`, the Saturday nearest `near` (a
+/// day of `month`), the `date` of `month`, or every `day` (`weekly`). The contest starts `offset_days` from that day
+/// at each of the `at` times, and runs `minutes` (or the contest's `duration_minutes`). One-offs set in each year's
+/// rules are `dates`, exact starts.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Schedule {
+    /// 1 to 12.
+    pub month: Option<u32>,
+    /// "first", "second", "third", "fourth" or "last".
+    pub weekend: Option<String>,
+    pub nth: Option<String>,
+    /// "sun" to "sat".
+    pub day: Option<String>,
+    /// The day of the month the Saturday is nearest to (the WIA Remembrance Day: the weekend closest to 15 August).
+    pub near: Option<u32>,
+    /// A day of the month (1 for the 1st).
+    pub date: Option<u32>,
+    pub weekly: bool,
+    pub offset_days: i64,
+    /// UTC start times, "HH:MM", from 00:00 to 47:59 (past 24:00 is the next day: CWT's 0300 the day after). The
+    /// contest's `default_start_utc` when empty.
+    pub at: Vec<String>,
+    pub minutes: Option<i64>,
+    /// Never on the 1st of the month: a week later if it would be (ARRL RTTY Roundup, never on 1 January).
+    pub not_first: bool,
+    /// Exact starts, "YYYY-MM-DD HH:MM" UTC, for contests whose dates are set each year (Stew Perry, WW Digi).
+    pub dates: Vec<String>,
+}
+
+const NTHS: [&str; 5] = ["first", "second", "third", "fourth", "last"];
+const DAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+impl Schedule {
+    fn validate(&self, id: &str) -> Result<(), String> {
+        let bad = |what: &str| Err(format!("{id}: schedule: {what}"));
+        if !self.dates.is_empty() {
+            for d in &self.dates {
+                if chrono::NaiveDateTime::parse_from_str(d, "%Y-%m-%d %H:%M").is_err() {
+                    return bad(&format!("date \"{d}\" isn't YYYY-MM-DD HH:MM"));
+                }
+            }
+            return Ok(());
+        }
+        let kinds = [self.weekend.is_some(), self.nth.is_some(), self.near.is_some(), self.date.is_some(), self.weekly];
+        if kinds.iter().filter(|k| **k).count() != 1 {
+            return bad("needs one of weekend, nth, near, date, weekly or dates");
+        }
+        if !self.weekly && !matches!(self.month, Some(1..=12)) {
+            return bad("month must be 1 to 12");
+        }
+        if let Some(w) = self.weekend.as_ref().or(self.nth.as_ref()) {
+            if !NTHS.contains(&w.as_str()) {
+                return bad(&format!("\"{w}\" isn't first, second, third, fourth or last"));
+            }
+        }
+        if (self.nth.is_some() || self.weekly) && !self.day.as_deref().is_some_and(|d| DAYS.contains(&d)) {
+            return bad("day must be sun, mon, tue, wed, thu, fri or sat");
+        }
+        if matches!(self.date.or(self.near), Some(0) | Some(32..)) {
+            return bad("the day of the month must be 1 to 31");
+        }
+        for t in &self.at {
+            let ok = t.split_once(':').is_some_and(|(h, m)| {
+                h.len() == 2 && m.len() == 2 && h.parse::<u32>().is_ok_and(|h| h < 48) && m.parse::<u32>().is_ok_and(|m| m < 60)
+            });
+            if !ok {
+                return bad(&format!("time \"{t}\" isn't HH:MM"));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The stations that send a code of their own in place of a serial number, and the codes.
@@ -877,6 +956,9 @@ impl ContestDef {
         }
         NaiveTime::parse_from_str(&self.default_start_utc, "%H:%M")
             .map_err(|e| format!("{}: default_start_utc: {e}", self.id))?;
+        for s in &self.schedule {
+            s.validate(&self.id)?;
+        }
         if self.rework.kind == ReworkKind::Interval && self.rework.minutes <= 0 {
             return Err(format!("{}: interval rework needs minutes", self.id));
         }

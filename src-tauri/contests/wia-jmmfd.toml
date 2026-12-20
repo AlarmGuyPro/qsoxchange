@@ -86,3 +86,9 @@ default = "24-HOURS"
 key = "CATEGORY-OVERLAY"
 options = ["", "YOUTH", "ROOKIE", "YL"]
 default = ""
+
+# When it runs, for the contests on now and coming up.
+[[schedule]]
+month = 3
+weekend = "third"
+at = ["01:00"]

@@ -69,3 +69,17 @@ default = "ONE"
 key = "CATEGORY-TIME"
 options = ["24-HOURS", "8-HOURS"]
 default = "24-HOURS"
+
+# When it runs, for the contests on now and coming up. Summer, Winter and Spring.
+[[schedule]]
+month = 1
+weekend = "second"
+at = ["01:00"]
+[[schedule]]
+month = 6
+weekend = "third"
+at = ["01:00"]
+[[schedule]]
+month = 9
+weekend = "third"
+at = ["01:00"]

@@ -72,3 +72,9 @@ key = "CATEGORY-TIME"
 label = "Time (QRP and multi-op: 24 hours only)"
 options = ["24-HOURS", "12-HOURS"]
 default = "24-HOURS"
+
+# When it runs, for the contests on now and coming up.
+[[schedule]]
+month = 3
+weekend = "second"
+at = ["10:00"]

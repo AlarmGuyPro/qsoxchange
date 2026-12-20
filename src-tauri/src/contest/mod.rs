@@ -201,6 +201,42 @@ mod tests {
     }
 
     #[test]
+    fn every_contest_says_when_it_runs() {
+        // For the contests on now and coming up: everything but the logs that aren't contests.
+        let (defs, errors) = load_all(None);
+        assert!(errors.is_empty(), "{errors:?}");
+        let without: Vec<&str> =
+            defs.iter().filter(|d| d.schedule.is_empty() && !d.general && !d.generic && !d.is_pota() && !d.is_sota()).map(|d| d.id.as_str()).collect();
+        assert!(without.is_empty(), "no schedule: {without:?}");
+    }
+
+    #[test]
+    fn a_schedule_that_makes_no_sense_is_refused() {
+        let base = parse("x", BUILTIN.iter().find(|(n, _)| n.contains("cqww-ssb")).unwrap().1).unwrap();
+        for bad in [
+            r#"month = 13
+weekend = "last""#,
+            r#"month = 10
+weekend = "fifth""#,
+            r#"weekly = true
+day = "someday""#,
+            r#"month = 10
+weekend = "last"
+nth = "first"
+day = "sat""#,
+            r#"month = 10
+weekend = "last"
+at = ["48:00"]"#,
+            r#"dates = ["2026-13-01 00:00"]"#,
+        ] {
+            let s: def::Schedule = toml::from_str(bad).unwrap();
+            let mut d = base.clone();
+            d.schedule = vec![s];
+            assert!(d.validate().is_err(), "accepted: {bad}");
+        }
+    }
+
+    #[test]
     fn wia_serial_per_band_when() {
         use def::SerialPerBandWhen;
         assert_eq!(def("wia-vhfuhf").serial_per_band_when, SerialPerBandWhen::MultiOp);

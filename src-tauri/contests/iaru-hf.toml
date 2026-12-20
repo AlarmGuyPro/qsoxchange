@@ -72,3 +72,9 @@ key = "CATEGORY-BAND"
 label = "Band"
 options = ["ALL", "160M", "80M", "40M", "20M", "15M", "10M"]
 default = "ALL"
+
+# When it runs, for the contests on now and coming up.
+[[schedule]]
+month = 7
+weekend = "second"
+at = ["12:00"]

@@ -70,3 +70,9 @@ default = "ONE"
 key = "CATEGORY-OVERLAY"
 options = ["", "YOUTH", "ROOKIE", "YL"]
 default = ""
+
+# When it runs, for the contests on now and coming up. The weekend closest to 15 August.
+[[schedule]]
+month = 8
+near = 15
+at = ["03:00"]

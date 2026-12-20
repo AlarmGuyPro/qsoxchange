@@ -70,3 +70,9 @@ key = "CATEGORY-MODE"
 label = "Mode"
 options = ["MIXED", "CW", "SSB"]
 default = "MIXED"
+
+# When it runs, for the contests on now and coming up.
+[[schedule]]
+month = 10
+weekend = "third"
+at = ["15:00"]

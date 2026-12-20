@@ -76,3 +76,14 @@ key = "CATEGORY-POWER"
 label = "Power (LOW 100 W, QRP 5 W; more is a checklog)"
 options = ["LOW", "QRP"]
 default = "LOW"
+
+# When it runs, for the contests on now and coming up.
+[[schedule]]
+month = 2
+nth = "last"
+day = "sat"
+at = ["18:00"]
+[[schedule]]
+month = 7
+weekend = "third"
+at = ["18:00"]

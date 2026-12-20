@@ -75,3 +75,10 @@ key = "CATEGORY-MODE"
 label = "Mode"
 options = ["RTTY"]
 default = "RTTY"
+
+# When it runs, for the contests on now and coming up. Never on 1 January.
+[[schedule]]
+month = 1
+weekend = "first"
+at = ["18:00"]
+not_first = true

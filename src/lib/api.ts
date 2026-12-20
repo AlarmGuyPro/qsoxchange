@@ -11,9 +11,30 @@ export interface CategoryField {
   default: string;
 }
 
+/** One rule for when a contest runs (see `schedule.ts`): a full weekend, the nth weekday or a date of a month, the
+ * Saturday nearest a date, every week on a day, or exact dates. */
+export interface Schedule {
+  month?: number | null;
+  weekend?: string | null;
+  nth?: string | null;
+  day?: string | null;
+  near?: number | null;
+  date?: number | null;
+  weekly?: boolean;
+  offset_days?: number;
+  /** UTC starts, "HH:MM"; past 24:00 is the next day. */
+  at?: string[];
+  minutes?: number | null;
+  not_first?: boolean;
+  /** Exact starts, "YYYY-MM-DD HH:MM" UTC. */
+  dates?: string[];
+}
+
 export interface ContestDef {
   id: string;
   name: string;
+  /** When it runs: empty for logs that aren't contests. */
+  schedule?: Schedule[];
   /** How long single operators may be on the air, in minutes, where the rules limit it. */
   max_on_minutes?: number | null;
   /** How long a gap must be to count as off time (30 minutes unless the rules say longer). */

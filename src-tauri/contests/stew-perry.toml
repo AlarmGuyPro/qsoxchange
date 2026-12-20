@@ -60,3 +60,7 @@ key = "CATEGORY-MODE"
 label = "Mode"
 options = ["CW"]
 default = "CW"
+
+# When it runs, for the contests on now and coming up. The dates are set each year: add the next year's from the rules.
+[[schedule]]
+dates = ["2026-03-14 15:00", "2026-06-20 15:00", "2026-10-17 15:00", "2026-12-26 15:00"]

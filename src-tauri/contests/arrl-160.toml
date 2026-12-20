@@ -70,3 +70,10 @@ key = "CATEGORY-MODE"
 label = "Mode"
 options = ["CW"]
 default = "CW"
+
+# When it runs, for the contests on now and coming up.
+[[schedule]]
+month = 12
+weekend = "first"
+at = ["22:00"]
+offset_days = -1

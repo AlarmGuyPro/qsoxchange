@@ -45,3 +45,9 @@ key = "CATEGORY-POWER"
 label = "Power"
 options = ["HIGH", "LOW", "QRP"]
 default = "HIGH"
+
+# When it runs, for the contests on now and coming up. Wednesdays at 1300 and 1900 UTC, and 0300 and 0700 UTC on the Thursday.
+[[schedule]]
+weekly = true
+day = "wed"
+at = ["13:00", "19:00", "27:00", "31:00"]

@@ -75,3 +75,9 @@ key = "CATEGORY-OVERLAY"
 label = "Overlay (youth: 25 or under)"
 options = ["", "YOUTH"]
 default = ""
+
+# When it runs, for the contests on now and coming up.
+[[schedule]]
+month = 5
+weekend = "third"
+at = ["12:00"]

@@ -58,3 +58,20 @@ key = "CATEGORY-MODE"
 label = "Mode"
 options = ["CW", "SSB"]
 default = "CW"
+
+# When it runs, for the contests on now and coming up.
+[[schedule]]
+month = 2
+nth = "second"
+day = "sat"
+at = ["11:00"]
+[[schedule]]
+month = 6
+nth = "second"
+day = "sat"
+at = ["11:00"]
+[[schedule]]
+month = 10
+nth = "third"
+day = "sun"
+at = ["00:00"]
