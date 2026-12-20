@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, type LogView, type MissingMults, type Spot, type SpotStatus } from "$lib/api";
   import { spotMode } from "$lib/bandplan";
+  import { missingMults } from "$lib/contestprogress";
 
   /** Missing mults, as VK Contest Analyzer has them: the contest's multipliers not worked yet, on the band you're on
    * where they count per band, with those spotted right now at the top, to click and work. */
@@ -21,7 +22,7 @@
   // Looked at again a moment after each contact.
   $effect(() => {
     void view.qsos.length;
-    const t = setTimeout(() => api.contestMissing().then((g) => (groups = g)).catch(() => (groups = [])), 500);
+    const t = setTimeout(() => missingMults(view).then((g) => (groups = g)).catch(() => (groups = [])), 500);
     return () => clearTimeout(t);
   });
 

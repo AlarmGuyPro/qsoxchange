@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, type LogView, type MissingMults } from "$lib/api";
+  import { missingMults } from "$lib/contestprogress";
 
   /** Gauges, as VK Contest Analyzer's overview has them: the contest's contacts, score and multipliers, and the
    * countries and zones worked, on dials, each against a scale that grows as they do (or the whole list, for those
@@ -12,7 +13,7 @@
   $effect(() => {
     void view.qsos.length;
     const t = setTimeout(() => {
-      api.contestMissing().then((g) => (groups = g)).catch(() => (groups = []));
+      missingMults(view).then((g) => (groups = g)).catch(() => (groups = []));
       api.contestWorked().then((w) => (worked = w)).catch(() => {});
     }, 700);
     return () => clearTimeout(t);
