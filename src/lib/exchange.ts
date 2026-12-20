@@ -120,7 +120,7 @@ export function sentNumberProblem(contest: ContestDef, value: string): string | 
         const zone = /^\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= 90;
         return zone || contest.home.codes.includes(v)
           ? null
-          : `Enter your ${contest.home.label.toLowerCase()} (like ${contest.home.codes[0] ?? "ZG"}) if you're in the contest's home country, otherwise your ITU zone (1 to 90).`;
+          : `Enter your ITU zone (1 to 90), or in the contest's home country your ${contest.home.label.toLowerCase()} (like ${contest.home.codes.includes("ZG") ? "ZG" : contest.home.codes[0]}).`;
       }
       // Stations outside the home countries send a serial number (or nothing), which is added for them: nothing to enter.
       return v === "" || /^[A-Z0-9]{1,4}$/.test(v) ? null : `Enter your ${label} if you're in the contest's home country, otherwise leave it empty.`;

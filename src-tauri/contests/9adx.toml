@@ -3,11 +3,11 @@
 #
 # Third full weekend of December, 1400 UTC Saturday to 1359 UTC Sunday (24 hours). CW and SSB on 160, 80, 40, 20, 15
 # and 10 m; everyone works everyone, each station once per band and mode. Exchange: 9A stations send RS(T) and their
-# county's licence-plate letters (59 ZG); everyone else RS(T) and their ITU zone (59 28). Points, for a 9A station: 1
+# county, as its number-plate letters (59 ZG); everyone else RS(T) and their ITU zone (59 28). Points, for a 9A station: 1
 # for another 9A station on any band; Europe 4 on 160 and 80 m, 2 on 40 to 10 m; outside Europe 10 on 160 and 80 m, 8
 # on 40 m, 6 on 20 to 10 m. For a station outside 9A: a 9A station 10 on 160 to 40 m, 6 on 20 to 10 m; another
 # continent 6 and 3; its own continent, its own country too, 2 and 1. Every contact from 2300 to 0459 UTC (the
-# Saturday night) scores 2 more. Multipliers, on each band and mode: the licence plates, the ITU zones and the DXCC
+# Saturday night) scores 2 more. Multipliers, on each band and mode: the counties, the ITU zones and the DXCC
 # and WAE countries. Score: all the points times all the multipliers. Cabrillo logs (yourcall.log) within 48 hours,
 # uploaded at 9adx-contest.com, with each contact's exact frequency (from CAT) for a winner.
 id = "9adx"
@@ -21,14 +21,14 @@ default_start_utc = "14:00"
 bands = ["160m", "80m", "40m", "20m", "15m", "10m"]
 modes = ["CW", "PH"]
 exchange = ["rst", "number"]
-number_label = "Your licence plate (9A stations) or ITU zone"
+number_label = "Your ITU zone (in Croatia: your county's letters, like ZG)"
 number_rules = "home"
 trade = "any"
 
 # 9A: Croatia.
 [home]
 dxcc = [497]
-label = "Licence plate"
+label = "County"
 name = "9A"
 others_send_itu_zone = true
 codes = [

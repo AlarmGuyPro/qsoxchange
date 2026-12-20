@@ -1887,7 +1887,7 @@ fn nine_a_dx_exchange_checks() {
     ];
     let e = run(&d, &s, &q);
     let w = |i: usize| e.results[i].warning.clone().unwrap_or_default();
-    assert!(w(0).contains("is not a licence plate"), "{}", w(0));
+    assert!(w(0).contains("is not a county"), "{}", w(0));
     assert!(w(1).contains("ITU zone"), "{}", w(1));
     assert!(w(2).contains("ITU zone"), "{}", w(2));
     assert!(e.results[3].warning.is_none(), "{:?}", e.results[3].warning);
