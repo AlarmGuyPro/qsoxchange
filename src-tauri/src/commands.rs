@@ -1236,6 +1236,13 @@ pub fn chase_set(state: State<AppState>, list: serde_json::Value) -> CmdResult<(
     state.database.guard().as_ref().ok_or("Open your database first")?.set_chase(&list)
 }
 
+/// The open contest log's multipliers still to work, on each band or mode they count on.
+#[tauri::command(async)]
+pub fn contest_missing(state: State<AppState>) -> CmdResult<Vec<contest::progress::MissingMults>> {
+    // The log first, then the country file, as everywhere else.
+    with_log(&state, |log| Ok(contest::progress::missing(&log.def, &log.setup, &log.qsos, &state.cty.guard())))
+}
+
 /// The bands each call has been worked on, in every log of the open database.
 #[tauri::command(async)]
 pub fn bands_worked(state: State<AppState>, calls: Vec<String>) -> CmdResult<Vec<Vec<String>>> {

@@ -78,6 +78,10 @@ pub struct Evaluation {
     /// Same order as the QSOs passed to `evaluate`.
     pub results: Vec<QsoResult>,
     pub score: Score,
+    /// Each multiplier worked, as it's counted: its index among the contest's multipliers, its value and the band
+    /// or mode it counts on ("0:Zone 5|20m"). For the multipliers still to work.
+    #[serde(skip)]
+    pub mult_keys: HashSet<String>,
 }
 
 #[derive(Default)]
@@ -1088,7 +1092,8 @@ pub fn evaluate(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], cty: &Cty) -> 
             score: value,
         });
     }
-    Evaluation { results, score }
+    let mult_keys = tallies.iter().flat_map(|t| t.mults.keys().cloned()).collect();
+    Evaluation { results, score, mult_keys }
 }
 
 /// A general log: every contact counts, with no dupes, points or contest rules.
@@ -1106,6 +1111,7 @@ fn evaluate_general(def: &ContestDef, setup: &LogSetup, qsos: &[Qso]) -> Evaluat
         })
         .collect();
     Evaluation {
+        mult_keys: HashSet::new(),
         results,
         score: Score {
             qsos: qsos.len() as u32,
@@ -1155,6 +1161,7 @@ fn evaluate_pota(def: &ContestDef, setup: &LogSetup, qsos: &[Qso]) -> Evaluation
         *by_band.entry(q.band.clone()).or_default() += 1;
     }
     Evaluation {
+        mult_keys: HashSet::new(),
         results,
         score: Score {
             qsos: counted,

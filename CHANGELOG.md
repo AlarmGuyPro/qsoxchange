@@ -21,6 +21,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **The DX cluster in the middle:** ⇤ in its heading moves it beside the log, sharing the middle with it equally, and
   ⇥ moves it back to the side panels. Its grip moves it up or down like the log's, and drag its edge next to the log
   to make it taller or shorter (double-click the edge to share equally again). Where it is, and its height, are kept.
+- **Missing mults, in contest logs:** the multipliers not worked yet (zones, countries, states, sections, shires and
+  the like), on your band where they count per band, with the ones spotted in the last half hour at the top to click
+  and work. As in VK Contest Analyzer.
 - **AUSParks** (from 1 January 2027): AUS-0133 references in park logs, beside POTA and WWFF, for two-fers and
   three-fers. AUSParks' 9,237 parks are built in, named and placed offline, among the parks near you and as the same
   park in another program; a newer list can be loaded in Settings › Code and park lists. Its ten contacts count over

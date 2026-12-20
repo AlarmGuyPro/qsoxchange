@@ -122,6 +122,25 @@ fn cqww_scores_points_by_country_and_continent() {
 }
 
 #[test]
+fn the_multipliers_still_to_work() {
+    let d = def("cqww-ssb");
+    let s = setup("cqww-ssb", "VK3AAA", "30");
+    let q = [qso(1, 10, "JA1ABC", "20m", "PH", "30", "25"), qso(2, 70, "DL1ABC", "20m", "PH", "30", "14"), qso(3, 80, "DL1ABC", "20m", "PH", "30", "14")];
+    let cty = Cty::parse(CTY);
+    let missing = super::progress::missing(&d, &s, &q, &cty);
+    let zones20 = missing.iter().find(|m| m.name == "CQ zones" && m.band.as_deref() == Some("20m")).unwrap();
+    assert_eq!((zones20.worked, zones20.total), (2, 40));
+    assert!(!zones20.missing.iter().any(|(v, _)| v == "Zone 25" || v == "Zone 14"));
+    assert!(zones20.missing.iter().any(|(v, _)| v == "Zone 1"));
+    let zones40 = missing.iter().find(|m| m.name == "CQ zones" && m.band.as_deref() == Some("40m")).unwrap();
+    assert_eq!(zones40.worked, 0);
+    let countries20 = missing.iter().find(|m| m.name == "Countries" && m.band.as_deref() == Some("20m")).unwrap();
+    assert_eq!(countries20.worked, 2);
+    assert!(!countries20.missing.iter().any(|(v, _)| v == "Japan"));
+
+}
+
+#[test]
 fn cqww_north_america_scores_two_within_the_continent() {
     let d = def("cqww-cw");
     let s = setup("cqww-cw", "W1AW", "5");

@@ -483,6 +483,18 @@ export interface Place {
   lon: number;
 }
 
+/** One kind of contest multiplier, on one band or mode where it counts so: the ones still to work. */
+export interface MissingMults {
+  /** "CQ zones", "Countries", "Shires". */
+  name: string;
+  band: string | null;
+  mode: string | null;
+  worked: number;
+  total: number;
+  /** Each still to work: its value as the log shows it ("Zone 5"), and its name where it has one. */
+  missing: [string, string][];
+}
+
 /** What a spotted station would be worth in the open contest, by its rules (the band spectrum's contest view). */
 export interface SpotStatus {
   dupe: boolean;
@@ -1348,6 +1360,8 @@ export const api = {
   ausparksStatus: () => invoke<{ count: number; updated: string | null }>("ausparks_status"),
   /** Load a newer AUSParks list from its directory's Download CSV. */
   ausparksLoad: (path: string) => invoke<{ count: number; updated: string | null }>("ausparks_load", { path }),
+  /** The open contest log's multipliers still to work. */
+  contestMissing: () => invoke<MissingMults[]>("contest_missing"),
   /** The contacts made from a park across every log (each station once per band, mode and UTC day). */
   parkContactsTotal: (reference: string) => invoke<number>("park_contacts_total", { reference }),
   /** Spot yourself for each reference (POTA's to POTA, WWFF's to ParksnPeaks): a sentence for each, ✗ for a failure. */

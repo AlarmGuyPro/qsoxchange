@@ -1,6 +1,7 @@
 pub mod codes;
 pub mod def;
 pub mod engine;
+pub mod progress;
 pub mod rules;
 
 pub use def::ContestDef;

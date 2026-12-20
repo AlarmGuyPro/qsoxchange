@@ -202,10 +202,15 @@ impl Cty {
 
     /// Every current DXCC entity the country file lists (not the WAE-only ones), by prefix.
     pub fn entities(&self) -> Vec<EntityInfo> {
+        self.entities_with(false)
+    }
+
+    /// The entities, with WAE's own countries (Sicily, Shetland) too when `wae`, as CQ WW counts them.
+    pub fn entities_with(&self, wae: bool) -> Vec<EntityInfo> {
         let mut out: Vec<EntityInfo> = self
             .entities
             .iter()
-            .filter(|e| !e.wae_only)
+            .filter(|e| wae || !e.wae_only)
             .map(|e| EntityInfo { dxcc: e.dxcc, name: e.name.clone(), prefix: e.prefix.clone(), cont: e.cont.clone() })
             .collect();
         out.sort_by(|a, b| a.prefix.cmp(&b.prefix));
