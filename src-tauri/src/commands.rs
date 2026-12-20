@@ -1275,6 +1275,15 @@ pub fn contest_worked(state: State<AppState>) -> CmdResult<CountriesWorked> {
     })
 }
 
+/// An earlier year's log, as Pace keeps its run: the database, the log, and how many contacts it has.
+type PastRunKey = (String, i64, usize);
+
+/// Earlier years' runs for Pace, scored once each.
+fn past_runs() -> &'static Mutex<std::collections::HashMap<PastRunKey, contest::progress::Run>> {
+    static RUNS: std::sync::OnceLock<Mutex<std::collections::HashMap<PastRunKey, contest::progress::Run>>> = std::sync::OnceLock::new();
+    RUNS.get_or_init(Default::default)
+}
+
 /// The open contest log's run so far, and the other logs of the same contest in the database (other years), each as
 /// contacts, multipliers and score by minutes since its start: for pace and year-on-year.
 #[tauri::command(async)]
@@ -1289,22 +1298,39 @@ pub fn contest_history(state: State<AppState>) -> CmdResult<Vec<contest::progres
             log.def.clone(),
         ))
     })?;
-    // The other logs read first, with the database held alone; then scored.
+    // The other logs read first, with the database held alone; then scored. Earlier years don't change, so each is
+    // scored once and kept: by database, log and how many contacts it has (one with contacts added or deleted since is
+    // scored again; an edit that keeps the count shows after a restart).
     let this = current.log_id;
-    let past: Vec<(i64, LogSetup, String, Vec<Qso>)> = {
+    let (wanted, unread): (Vec<PastRunKey>, Vec<(PastRunKey, LogSetup, String, Vec<Qso>)>) = {
         let guard = state.database.guard();
         let Some(db) = guard.as_ref() else { return Ok(vec![current]) };
-        db.logs()?
+        let db_path = db.path().display().to_string();
+        let wanted: Vec<PastRunKey> = db
+            .logs()?
             .into_iter()
             .filter(|l| l.contest_id == contest_id && l.id != this && l.qsos > 0)
-            .filter_map(|info| {
-                let (store, setup, name) = db.read_log(info.id).ok()?;
-                Some((info.id, setup, name, store.qsos().ok()?))
+            .map(|l| (db_path.clone(), l.id, l.qsos as usize))
+            .collect();
+        let kept = past_runs().guard();
+        let unread = wanted
+            .iter()
+            .filter(|k| !kept.contains_key(*k))
+            .filter_map(|k| {
+                let (store, setup, name) = db.read_log(k.1).ok()?;
+                Some((k.clone(), setup, name, store.qsos().ok()?))
             })
-            .collect()
+            .collect();
+        (wanted, unread)
     };
     let cty = state.cty.guard();
-    let mut runs: Vec<_> = past.iter().map(|(id, setup, name, qsos)| contest::progress::run(&def, setup, qsos, &cty, *id, name, false)).collect();
+    let scored: Vec<_> =
+        unread.iter().map(|(k, setup, name, qsos)| (k.clone(), contest::progress::run(&def, setup, qsos, &cty, k.1, name, false))).collect();
+    drop(cty);
+    let mut kept = past_runs().guard();
+    kept.extend(scored);
+    let mut runs: Vec<_> = wanted.iter().filter_map(|k| kept.get(k).cloned()).collect();
+    drop(kept);
     // Newest first, after this one.
     runs.sort_by(|a, b| b.start.cmp(&a.start));
     runs.insert(0, current);

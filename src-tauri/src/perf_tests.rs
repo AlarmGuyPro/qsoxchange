@@ -181,3 +181,60 @@ fn perf_real_database() {
     crate::commands::time_view_parts(&state);
     std::fs::remove_dir_all(&base).ok();
 }
+
+/// The contest panels' work after each contact, on a big CQ WW log: the score, Missing mults and the gauges'
+/// countries each score the whole log again.
+#[test]
+#[ignore]
+fn perf_contest_panels() {
+    let Some(real) = real_config() else {
+        println!("no settings folder with cty.csv: skipped");
+        return;
+    };
+    let cty = crate::dxcc::Cty::load(&real.join("cty.csv"));
+    let (defs, _) = crate::contest::load_all(None);
+    let def = defs.into_iter().find(|d| d.id == "cqww-ssb").unwrap();
+    let calls: Vec<String> = std::fs::read_to_string(real.join("MASTER.SCP"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .map(|l| l.trim().to_string())
+        .take(6_000)
+        .collect();
+    assert!(!calls.is_empty(), "MASTER.SCP is needed for callsigns");
+    let start = Utc.with_ymd_and_hms(2026, 10, 24, 0, 0, 0).unwrap();
+    let setup = LogSetup {
+        contest_id: def.id.clone(),
+        start,
+        station: Station { callsign: "VK2YI".into(), locator: "QF56od".into(), ..Default::default() },
+        sent_number: "30".into(),
+        serial_per_band: false,
+        utc_offset_minutes: 600,
+        location: String::new(),
+        categories: Default::default(),
+        bonus_bands: Default::default(),
+        soapbox: String::new(),
+        generic: Default::default(),
+    };
+    let bands = ["40m", "20m", "15m", "10m"];
+    let n: usize = std::env::var("QSOX_PERF_QSOS").ok().and_then(|v| v.parse().ok()).unwrap_or(5_000);
+    let qsos: Vec<Qso> = (0..n)
+        .map(|i| {
+            let mut q: Qso = serde_json::from_value(serde_json::json!({
+                "id": i as i64 + 1,
+                "time": start + Duration::seconds(i as i64 * 30),
+                "call": calls[i % calls.len()],
+                "band": bands[i % bands.len()],
+                "mode": "PH",
+                "sent_rst": "59", "rcvd_rst": "59",
+                "sent_nr": "30", "rcvd_nr": format!("{}", 1 + i % 40),
+            }))
+            .unwrap();
+            q.details.dxcc = None;
+            q
+        })
+        .collect();
+    time(&format!("score {n} contacts (each contact: the log view)"), || crate::contest::engine::evaluate(&def, &setup, &qsos, &cty));
+    time("Missing mults (each contact, twice: the panel and the gauges)", || crate::contest::progress::missing(&def, &setup, &qsos, &cty));
+    time("the run, for Pace (each contact, and each earlier year's log)", || crate::contest::progress::run(&def, &setup, &qsos, &cty, 1, "x", true));
+}
