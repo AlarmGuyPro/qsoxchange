@@ -892,7 +892,7 @@
 >
   {#if strip}
     {#each stripColumns as col (col.join(" "))}
-      <div class="col" class:wide={col.includes("cluster")} style:flex={widths[col[0]] ? `0 0 ${widths[col[0]]}px` : null}>
+      <div class="col" class:wide={col.includes("cluster")} style:flex={widths[col[0]] ? `0 1 ${widths[col[0]]}px` : null}>
         {#each col as id (id)}
           <div class="tile" class:dragged={dragging === id} class:sized={heights[id] != null} style:height={heights[id] != null ? `${within(heights[id], limits[id])}px` : null} data-tile={id}>
             <button
@@ -982,11 +982,14 @@
     display: none;
   }
   /* Under the log: the tiles side by side, wrapping when there isn't room. */
+  /* One line of columns, never wrapping (a column wrapped below would sit far from the rest, out of sight): they
+     share the width, narrower as need be, down to a width each still reads at, and scroll sideways past that. */
   aside.strip {
     flex-direction: row;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: flex-start;
-    overflow: visible;
+    overflow-x: auto;
+    overflow-y: hidden;
   }
   /* Columns of tiles, each as tall as what it shows (scrolling within the row when the row is given less), and a
      compact width, but for the DX cluster's, which takes the width that's left. A width dragged replaces these. */
@@ -1035,6 +1038,10 @@
   }
   aside.strip > .col.wide {
     flex: 1 1 420px;
+    min-width: 300px;
+  }
+  aside.strip > .col:not(.wide) {
+    min-width: 200px;
   }
   aside.strip .col > .tile {
     position: relative;
