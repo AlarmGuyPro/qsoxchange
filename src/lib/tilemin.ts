@@ -59,8 +59,9 @@ export function within(h: number, limits: { min: number; max: number } | undefin
 }
 
 /** Call `measure` whenever what's in `el` changes or it changes size (once a frame at most), until stopped: limits
- * that follow a panel's content as it loads. */
-export function watch(el: HTMLElement, measure: () => void): () => void {
+ * that follow a panel's content as it loads. Changes inside `ignore` (the DX cluster, whose spots come all the time
+ * and whose limits don't follow them) don't count. */
+export function watch(el: HTMLElement, measure: () => void, ignore = '[data-tile="cluster"]'): () => void {
   let frame = 0;
   const soon = () => {
     if (!frame) frame = requestAnimationFrame(() => {
@@ -68,7 +69,10 @@ export function watch(el: HTMLElement, measure: () => void): () => void {
       measure();
     });
   };
-  const mutations = new MutationObserver(soon);
+  const inside = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest(ignore) != null;
+  const mutations = new MutationObserver((records) => {
+    if (records.some((r) => !inside(r.target))) soon();
+  });
   mutations.observe(el, { childList: true, subtree: true, characterData: true });
   const sizes = new ResizeObserver(soon);
   sizes.observe(el);
