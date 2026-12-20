@@ -73,6 +73,8 @@
     only,
     hidden = [],
     onpopout,
+    clusterInMiddle = false,
+    onclustermove,
     chat = null,
     stationCall = "",
     oncall,
@@ -113,6 +115,10 @@
     /** Panels popped out into windows of their own. */
     hidden?: PanelId[];
     onpopout?: (panel: PanelId) => void;
+    /** The DX cluster is in the middle, beside the log: not in the side panels. */
+    clusterInMiddle?: boolean;
+    /** Move the DX cluster to the middle. */
+    onclustermove?: () => void;
     /** The chat settings; no chat panel without them. */
     chat?: ChatConfig | null;
     stationCall?: string;
@@ -352,6 +358,7 @@
         return general && dx.bands.length > 0 && shows("bands");
       // Spots and DXpeditions are for search and pounce in a contest too.
       case "cluster":
+        return !clusterInMiddle && shows(t);
       case "dxped":
         return shows(t);
       // Chasing DX belongs to everyday logging.
@@ -583,6 +590,7 @@
       {alertSpotted}
       myCall={stationCall}
       onpopout={pop("cluster")}
+      onmove={only ? undefined : onclustermove}
       chatOn={!!chat?.enabled}
       assistNote={assistedNote(view)}
       {general}

@@ -72,6 +72,7 @@
   import BandSpectrum from "$lib/components/BandSpectrum.svelte";
   import { PLANS } from "$lib/bandplan";
   import LogTable from "$lib/components/LogTable.svelte";
+  import ClusterPanel from "$lib/components/ClusterPanel.svelte";
   import ScorePanel, { PANEL_TITLES, TILE_ORDER_KEY, type PanelId } from "$lib/components/ScorePanel.svelte";
   import { bandOfKhz } from "$lib/bands";
   import { parkRefs } from "$lib/exchange";
@@ -1835,19 +1836,88 @@
   }
 
   // ---- The left column's blocks (spectrum, entry line, log): reordered by their grips. ----
-  type LeftBlock = "spectrum" | "entry" | "log";
+  type LeftBlock = "spectrum" | "entry" | "log" | "cluster";
   const LEFT_DEFAULT: LeftBlock[] = ["spectrum", "entry", "log"];
   const LEFT_KEY = "qsoxchange.left.order";
   function savedLeftOrder(): LeftBlock[] {
     try {
       const saved = JSON.parse(localStorage.getItem(LEFT_KEY) ?? "[]");
-      const known = Array.isArray(saved) ? saved.filter((b): b is LeftBlock => LEFT_DEFAULT.includes(b)) : [];
+      const known = Array.isArray(saved) ? saved.filter((b): b is LeftBlock => [...LEFT_DEFAULT, "cluster"].includes(b)) : [];
       return [...new Set([...known, ...LEFT_DEFAULT])];
     } catch {
       return [...LEFT_DEFAULT];
     }
   }
   let leftOrder = $state<LeftBlock[]>(savedLeftOrder());
+
+  /** The DX cluster in the middle, beside the log and the same size, instead of in the side panels. Kept. */
+  const CLUSTER_MIDDLE_KEY = "qsoxchange.cluster.middle";
+  let clusterMiddle = $state((() => {
+    try {
+      return localStorage.getItem(CLUSTER_MIDDLE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  })());
+  /** The DX cluster's height in the middle, dragged by its edge next to the log; null shares the room equally. Kept. */
+  const CLUSTER_HEIGHT_KEY = "qsoxchange.cluster.height";
+  let clusterHeight = $state<number | null>((() => {
+    try {
+      const h = Number(localStorage.getItem(CLUSTER_HEIGHT_KEY));
+      return h >= 120 ? h : null;
+    } catch {
+      return null;
+    }
+  })());
+  /** The edge next to the log: the bottom when the cluster is above it, the top when below. */
+  let clusterAbove = $derived(leftOrder.indexOf("cluster") < leftOrder.indexOf("log"));
+  function dragClusterHeight(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const block = (e.currentTarget as HTMLElement).parentElement!;
+    const startY = e.clientY;
+    const startH = block.getBoundingClientRect().height;
+    const col = leftColumn?.getBoundingClientRect().height ?? 800;
+    const move = (ev: PointerEvent) => {
+      const d = (ev.clientY - startY) * (clusterAbove ? 1 : -1);
+      clusterHeight = Math.round(Math.max(120, Math.min(col - 200, startH + d)));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      try {
+        if (clusterHeight != null) localStorage.setItem(CLUSTER_HEIGHT_KEY, String(clusterHeight));
+      } catch {
+        // Lasts until QSOXchange closes.
+      }
+      refocus();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+  function resetClusterHeight() {
+    clusterHeight = null;
+    try {
+      localStorage.removeItem(CLUSTER_HEIGHT_KEY);
+    } catch {
+      // Nothing kept.
+    }
+  }
+
+  function moveCluster() {
+    clusterMiddle = !clusterMiddle;
+    // Into the middle below the log, the first time; where it was dragged to, after that.
+    if (clusterMiddle && !leftOrder.includes("cluster")) leftOrder = [...leftOrder, "cluster"];
+    try {
+      localStorage.setItem(CLUSTER_MIDDLE_KEY, clusterMiddle ? "1" : "0");
+      localStorage.setItem(LEFT_KEY, JSON.stringify(leftOrder));
+    } catch {
+      // Not kept: it lasts until QSOXchange closes.
+    }
+    say(clusterMiddle ? "DX cluster in the middle, beside the log" : "DX cluster back in the side panels");
+  }
   /** Changed to draw the side panel afresh, in its first order. */
   let tilesKey = $state(0);
   /** How many tiles the side column is showing: in Minimal, none means no column at all. */
@@ -1863,6 +1933,14 @@
       // Nothing kept to forget.
     }
     leftOrder = [...LEFT_DEFAULT];
+    clusterMiddle = false;
+    clusterHeight = null;
+    try {
+      localStorage.removeItem(CLUSTER_MIDDLE_KEY);
+      localStorage.removeItem(CLUSTER_HEIGHT_KEY);
+    } catch {
+      // Nothing kept.
+    }
     sideWidth = SIDE_MIN;
     tilesKey++;
     say(`Panels back where they started (the ${currentView.name} view)`);
@@ -2057,11 +2135,27 @@
       <div class="left" class:moving={!!leftDragging} bind:this={leftColumn}>
         <RoleBanner {view} />
         {#each leftOrder as b (b)}
-          {#if b !== "spectrum" || (viewMode.mode === "advanced" && entryBand in PLANS)}
-            <div class="block {b}" class:dragged={leftDragging === b} data-block={b}>
+          {#if b === "cluster" ? clusterMiddle : b !== "spectrum" || (viewMode.mode === "advanced" && entryBand in PLANS)}
+            <div
+              class="block {b}"
+              class:dragged={leftDragging === b}
+              class:sized={b === "cluster" && clusterHeight != null}
+              style:height={b === "cluster" && clusterHeight != null ? `${clusterHeight}px` : null}
+              data-block={b}
+            >
+              {#if b === "cluster"}
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div
+                  class="resize-edge"
+                  class:top={!clusterAbove}
+                  title="Drag to make the DX cluster taller or shorter; double-click to share the room with the log equally"
+                  onpointerdown={dragClusterHeight}
+                  ondblclick={resetClusterHeight}
+                ></div>
+              {/if}
               <button
                 class="grip"
-                aria-label="Move the {b === "spectrum" ? "band spectrum" : b === "entry" ? "entry line" : "log"}: drag it up or down"
+                aria-label="Move the {b === "spectrum" ? "band spectrum" : b === "entry" ? "entry line" : b === "cluster" ? "DX cluster" : "log"}: drag it up or down"
                 title="Drag to move"
                 tabindex="-1"
                 onpointerdown={(e) => grabLeft(e, b)}
@@ -2111,6 +2205,26 @@
                   onlog={logQso}
                   onmove={() => (moveDialog = true)}
                 />
+              {:else if b === "cluster"}
+                <div>
+                  <ClusterPanel
+                    spots={visibleSpots}
+                    status={clusterStatus}
+                    qsos={view.qsos}
+                    onspot={(s) => entry?.workSpot(s)}
+                    onlookup={(s) => (lookupSpot = s)}
+                    onsettings={() => openSettings("cluster")}
+                    onspotbox={openSpotBox}
+                    alertSpotted={settings?.cluster.alert_spotted ?? true}
+                    myCall={myCall()}
+                    onmove={moveCluster}
+                    middle
+                    chatOn={!!settings?.chat.enabled}
+                    assistNote={assistedNote(view)}
+                    general={view.contest.general}
+                    locator={view.setup.station.locator}
+                  />
+                </div>
               {:else}
                 <div>
                   <LogTable
@@ -2166,6 +2280,8 @@
           {range}
           spots={visibleSpots}
           {clusterStatus}
+          clusterInMiddle={clusterMiddle}
+          onclustermove={moveCluster}
           hidden={popped}
           onpopout={joined ? undefined : popOut}
           band={entryBand}
@@ -3206,14 +3322,37 @@
     flex: none;
     min-width: 0;
   }
-  /* The log takes the room the others leave. */
-  .block.log {
+  /* The log takes the room the others leave, shared equally with the DX cluster when it's in the middle. */
+  .block.log,
+  .block.cluster {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
   }
-  .block.log > div {
+  /* Its own height, dragged: the log takes the rest. */
+  .block.cluster.sized {
+    flex: none;
+  }
+  .resize-edge {
+    position: absolute;
+    left: 40px;
+    right: 40px;
+    bottom: -5px;
+    height: 8px;
+    cursor: ns-resize;
+    z-index: 3;
+    border-radius: 4px;
+  }
+  .resize-edge.top {
+    bottom: auto;
+    top: -5px;
+  }
+  .resize-edge:hover {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  .block.log > div,
+  .block.cluster > div {
     flex: 1;
     min-height: 0;
   }

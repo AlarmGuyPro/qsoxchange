@@ -18,6 +18,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **Show missing** on the DXCC countries tile: the countries worked but not confirmed, with the stations worked in each
   (call, band and mode). The DXCC award has it too, as **Worked, not confirmed** ([#29](https://github.com/ezypezy22/qsoxchange/issues/29)).
 - **Report a problem or suggest an idea** in About opens a new GitHub issue in your browser ([#29](https://github.com/ezypezy22/qsoxchange/issues/29)).
+- **The DX cluster in the middle:** ⇤ in its heading moves it beside the log, sharing the middle with it equally, and
+  ⇥ moves it back to the side panels. Its grip moves it up or down like the log's, and drag its edge next to the log
+  to make it taller or shorter (double-click the edge to share equally again). Where it is, and its height, are kept.
 - **AUSParks** (from 1 January 2027): AUS-0133 references in park logs, beside POTA and WWFF, for two-fers and
   three-fers. AUSParks' 9,237 parks are built in, named and placed offline, among the parks near you and as the same
   park in another program; a newer list can be loaded in Settings › Code and park lists. Its ten contacts count over

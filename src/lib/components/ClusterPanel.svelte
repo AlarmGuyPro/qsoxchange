@@ -21,6 +21,8 @@
     myCall = "",
     alertSpotted = true,
     onpopout,
+    onmove,
+    middle = false,
     chatOn = false,
     assistNote = "",
     general = true,
@@ -43,6 +45,10 @@
     alertSpotted?: boolean;
     /** Pop this panel out into its own window; none when it already is. */
     onpopout?: () => void;
+    /** Move it between the side panels and the middle, beside the log; none in a window of its own. */
+    onmove?: () => void;
+    /** It's in the middle: it fills the room it's given, as the log does. */
+    middle?: boolean;
     /** The chat is on: spots can be posted in it. */
     chatOn?: boolean;
     /** In a non-assisted contest entry: a reminder that using spots makes it assisted. */
@@ -264,7 +270,7 @@
   let refreshNote = $state("");
 </script>
 
-<section bind:clientWidth={width}>
+<section bind:clientWidth={width} class:middle>
   <div class="head">
     <h3>DX cluster</h3>
     <span class="dot" class:on={status.connected} title={status.error ?? status.node}></span>
@@ -310,6 +316,14 @@
           />
         </svg>
       </button>
+    {/if}
+    {#if onmove}
+      <button
+        class="move"
+        onclick={onmove}
+        title={middle ? "Move the DX cluster back to the side panels" : "Move the DX cluster to the middle, beside the log, the same size as it"}
+        aria-label={middle ? "Move the DX cluster to the side" : "Move the DX cluster to the middle"}>{middle ? "⇥" : "⇤"}</button
+      >
     {/if}
     {#if onpopout}<PopOutButton onclick={onpopout} />{/if}
   </div>
@@ -488,6 +502,20 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  /* In the middle: the whole height it's given, the list taking what the rest leaves. */
+  section.middle {
+    height: 100%;
+    box-sizing: border-box;
+  }
+  section.middle ul {
+    flex: 1;
+    max-height: none;
+  }
+  .move {
+    padding: 0 6px;
+    line-height: 1.3;
+    font-size: 0.85rem;
   }
   h3 {
     margin: 0;
