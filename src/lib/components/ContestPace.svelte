@@ -93,6 +93,23 @@
     return d ? `${d} L${x(Math.max(0, elapsed)).toFixed(1)},${H} Z` : "";
   });
   const hours = (m: number) => `${Math.round(m / 60)}h`;
+
+  // Hovering over the chart: how it stood at that minute, and the rate then (the hour up to it), this time and then.
+  let hover = $state<number | null>(null);
+  function point(e: PointerEvent) {
+    const box = (e.currentTarget as SVGElement).getBoundingClientRect();
+    hover = Math.round(Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * duration);
+  }
+  /** At a minute: the contacts and multipliers by then, and in the hour up to it. */
+  function then(run: ContestRun | null, m: number) {
+    const a = at(run, m);
+    return { ...a, hour: a.qsos - at(run, m - 60).qsos };
+  }
+  let read = $derived.by(() => {
+    if (hover == null) return null;
+    const m = hover;
+    return { m, mine: m <= elapsed ? then(current, m) : null, theirs: other ? then(other, m) : null };
+  });
 </script>
 
 <section>
@@ -155,19 +172,42 @@
     {/if}
     <div class="chart" data-keep>
       <span class="axis top">{top.toLocaleString()}</span>
-      <svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" role="img" aria-label="Contacts over the contest">
-        <title>Valid contacts over the whole contest: this time (solid){other ? `, and ${year(other)} (dashed)` : ""}. The upright line is now.</title>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <svg
+        viewBox="0 0 {W} {H}"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label="Contacts over the contest: hover for the rate at any time"
+        onpointermove={point}
+        onpointerleave={() => (hover = null)}
+      >
         {#each [0.25, 0.5, 0.75] as f (f)}<line class="grid" x1="0" x2={W} y1={H * f} y2={H * f} />{/each}
         {#if other}<path class="then" d={line(other, duration)} />{/if}
         {#if area}<path class="area" d={area} />{/if}
         <path class="now" d={line(current, Math.max(0, elapsed))} />
         <line class="here" x1={x(Math.max(0, elapsed))} x2={x(Math.max(0, elapsed))} y1="0" y2={H} />
+        {#if read}<line class="hover" x1={x(read.m)} x2={x(read.m)} y1="0" y2={H} />{/if}
       </svg>
+      {#if read}
+        {@const left = read.m / duration > 0.55}
+        <div class="readout" class:left style:left={left ? null : `calc(${(read.m / duration) * 100}% + 8px)`} style:right={left ? `calc(${(1 - read.m / duration) * 100}% + 8px)` : null}>
+          <b>{hm(read.m)} in</b>
+          {#if read.mine}
+            <span class="now"><b>{read.mine.hour}</b>/hr · {read.mine.qsos.toLocaleString()} QSOs · {read.mine.mults} mults</span>
+          {:else}
+            <span class="muted">Not there yet</span>
+          {/if}
+          {#if read.theirs && other}
+            <span class="then">{year(other)}: <b>{read.theirs.hour}</b>/hr · {read.theirs.qsos.toLocaleString()} QSOs · {read.theirs.mults} mults</span>
+          {/if}
+        </div>
+      {/if}
       <span class="axis left">0h</span>
       <span class="axis right">{hours(duration)}</span>
     </div>
     <p class="legend small">
       <span><i class="key now"></i>This time</span>
+      <span class="muted">Hover the chart for the rate at any time</span>
       {#if other}<span><i class="key then"></i>{year(other)}</span>{:else}<span class="muted"
           >No earlier year of this contest in your database to compare with (Log › Import one).</span
         >{/if}
@@ -281,6 +321,35 @@
     stroke: var(--label);
     stroke-width: 1;
     stroke-dasharray: 2 3;
+  }
+  .chart svg {
+    cursor: crosshair;
+  }
+  .chart .hover {
+    stroke: var(--fg);
+    stroke-width: 1;
+  }
+  /* The figures at the minute hovered, beside its line. */
+  .readout {
+    position: absolute;
+    top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 4px 7px;
+    font-size: 0.75rem;
+    white-space: nowrap;
+    pointer-events: none;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+  }
+  .readout .now b {
+    color: var(--accent);
+  }
+  .readout .then {
+    color: var(--muted);
   }
   .axis {
     position: absolute;
