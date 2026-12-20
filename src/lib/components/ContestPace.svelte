@@ -65,17 +65,34 @@
   const pct = (a: number, b: number) => (b > 0 ? Math.round(((a - b) / b) * 100) : null);
   const hm = (m: number) => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
 
-  // The chart: contacts over the contest, this time and the other year's.
-  const W = 260;
-  const H = 70;
-  let top = $derived(Math.max(10, theirsEnd.qsos, projected ?? 0, mine.qsos));
+  /** Contacts an hour: over the last hour, and on average so far. */
+  let rateAvg = $derived(elapsed > 0 ? Math.round((mine.qsos / elapsed) * 60) : 0);
+
+  // The chart: contacts over the contest, this time and the other year's. Drawn to fill the panel's width.
+  const W = 300;
+  const H = 100;
+  let top = $derived(scaleTop(Math.max(10, theirsEnd.qsos, projected ?? 0, mine.qsos)));
+  /** A round top for the chart's scale. */
+  function scaleTop(v: number): number {
+    for (let m = 10; ; m *= 10) for (const k of [1, 2, 5]) if (m * k >= v) return m * k;
+  }
+  const x = (m: number) => (Math.max(0, Math.min(duration, m)) / duration) * W;
+  const y = (n: number) => H - (n / top) * H;
   function line(run: ContestRun | null, upTo: number): string {
     if (!run?.points.length) return "";
-    const x = (m: number) => ((Math.max(0, Math.min(duration, m)) / duration) * W).toFixed(1);
-    const y = (n: number) => (H - (n / top) * H).toFixed(1);
     const pts = run.points.filter((p) => p[0] <= upTo);
-    return `M0,${H} ` + pts.map((p) => `L${x(p[0])},${y(p[1])}`).join(" ") + (pts.length ? ` L${x(upTo)},${y(pts[pts.length - 1][1])}` : "");
+    if (!pts.length) return "";
+    // A step for each contact: flat until it, then up.
+    let d = `M0,${H}`;
+    for (const p of pts) d += ` L${x(p[0]).toFixed(1)},${y(p[1] - 1).toFixed(1)} L${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`;
+    return d + ` L${x(upTo).toFixed(1)},${y(pts[pts.length - 1][1]).toFixed(1)}`;
   }
+  /** The area under this time's line. */
+  let area = $derived.by(() => {
+    const d = line(current, Math.max(0, elapsed));
+    return d ? `${d} L${x(Math.max(0, elapsed)).toFixed(1)},${H} Z` : "";
+  });
+  const hours = (m: number) => `${Math.round(m / 60)}h`;
 </script>
 
 <section>
@@ -87,41 +104,73 @@
   {:else if elapsed < 0}
     <p class="muted">The contest hasn't started.</p>
   {:else}
-    <p class="muted small">{hm(Math.max(0, elapsed))} in · {mine.qsos.toLocaleString()} QSOs · {mine.mults} mults</p>
+    {@const dq = other ? mine.qsos - theirs.qsos : null}
+    {@const dm = other ? mine.mults - theirs.mults : null}
+    {@const dh = other ? hourMine - hourTheirs : null}
+    <div class="stats">
+      <div class="stat" title="Your valid contacts so far{other ? `, against ${theirs.qsos.toLocaleString()} at this point in ${year(other)}` : ''}">
+        <b>{mine.qsos.toLocaleString()}</b><span>QSOs</span>
+        {#if dq != null}<i class:ahead={dq > 0} class:behind={dq < 0}>{signed(dq)}</i>{/if}
+      </div>
+      <div class="stat" title="Your multipliers so far{other ? `, against ${theirs.mults} at this point in ${year(other)}` : ''}">
+        <b>{mine.mults.toLocaleString()}</b><span>Mults</span>
+        {#if dm != null}<i class:ahead={dm > 0} class:behind={dm < 0}>{signed(dm)}</i>{/if}
+      </div>
+      <div class="stat" title="Valid contacts in the last 60 minutes of the contest{other ? `, against ${hourTheirs} in the same hour in ${year(other)}` : ''}">
+        <b>{hourMine}</b><span>Last hour</span>
+        {#if dh != null}<i class:ahead={dh > 0} class:behind={dh < 0}>{signed(dh)}</i>{/if}
+      </div>
+      <div class="stat" title="Valid contacts an hour, on average, since the contest started">
+        <b>{rateAvg}</b><span>Avg / hour</span>
+      </div>
+    </div>
+    <p class="small" title="How long since the contest started (up to its end)">
+      <span class="muted">{hm(Math.max(0, elapsed))} of {hm(duration)}</span>
+      {#if projected != null && elapsed < duration}
+        · <span title="Your contacts so far, at the same rate per minute to the end of the contest">at this pace, about <b>{projected.toLocaleString()}</b> QSOs by the end</span>
+      {/if}
+    </p>
     {#if other}
-      {@const dq = mine.qsos - theirs.qsos}
-      {@const dm = mine.mults - theirs.mults}
       {@const ds = pct(mine.score, theirs.score)}
-      <p class="vs">
-        <span class:ahead={dq > 0} class:behind={dq < 0}>{signed(dq)} QSOs</span>
-        <span class:ahead={dm > 0} class:behind={dm < 0}>{signed(dm)} mults</span>
-        {#if ds != null}<span class:ahead={ds > 0} class:behind={ds < 0}>{ds > 0 ? "+" : ""}{ds}% score</span>{/if}
-      </p>
-      <p class="muted small">
-        against
+      <p class="small">
+        <span class="muted">Against</span>
         {#if others.length > 1}
           <select bind:value={chosen} aria-label="Compare with">
             {#each others as r (r.log_id)}<option value={r.log_id}>{year(r)} · {r.name}</option>{/each}
           </select>
         {:else}
-          {year(other)} ({other.name})
+          <b>{year(other)}</b> <span class="muted">({other.name})</span>
         {/if}
-        at this point · this hour {hourMine} against {hourTheirs}
-      </p>
-    {:else}
-      <p class="muted small">
-        No other year of this contest in your database yet. Import an earlier log of it (Log › Import) to see how you're
-        going against it.
+        {#if ds != null}
+          ·
+          <span
+            class:ahead={ds > 0}
+            class:behind={ds < 0}
+            title="The score against {year(other)}'s at this point: {Math.round(mine.score).toLocaleString()} now, {Math.round(theirs.score).toLocaleString()} then (points times multipliers along the way, close to the contest's own)"
+            >{ds > 0 ? "+" : ""}{ds}% score</span
+          >
+        {/if}
+        · <span class="muted" title="Where {year(other)}'s log of this contest ended up">finished on {theirsEnd.qsos.toLocaleString()} QSOs, {theirsEnd.mults} mults</span>
       </p>
     {/if}
-    <svg viewBox="0 0 {W} {H}" class="chart" data-keep role="img" aria-label="Contacts over the contest, against the other year">
-      {#if other}<path class="then" d={line(other, duration)} />{/if}
-      <path class="now" d={line(current, elapsed)} />
-      <line class="here" x1={(Math.max(0, elapsed) / duration) * W} x2={(Math.max(0, elapsed) / duration) * W} y1="0" y2={H} />
-    </svg>
-    <p class="muted small">
-      {#if projected != null}At this pace: about {projected.toLocaleString()} QSOs by the end.{/if}
-      {#if other}{year(other)} finished on {theirsEnd.qsos.toLocaleString()} QSOs, {theirsEnd.mults} mults.{/if}
+    <div class="chart" data-keep>
+      <span class="axis top">{top.toLocaleString()}</span>
+      <svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" role="img" aria-label="Contacts over the contest">
+        <title>Valid contacts over the whole contest: this time (solid){other ? `, and ${year(other)} (dashed)` : ""}. The upright line is now.</title>
+        {#each [0.25, 0.5, 0.75] as f (f)}<line class="grid" x1="0" x2={W} y1={H * f} y2={H * f} />{/each}
+        {#if other}<path class="then" d={line(other, duration)} />{/if}
+        {#if area}<path class="area" d={area} />{/if}
+        <path class="now" d={line(current, Math.max(0, elapsed))} />
+        <line class="here" x1={x(Math.max(0, elapsed))} x2={x(Math.max(0, elapsed))} y1="0" y2={H} />
+      </svg>
+      <span class="axis left">0h</span>
+      <span class="axis right">{hours(duration)}</span>
+    </div>
+    <p class="legend small">
+      <span><i class="key now"></i>This time</span>
+      {#if other}<span><i class="key then"></i>{year(other)}</span>{:else}<span class="muted"
+          >No earlier year of this contest in your database to compare with (Log › Import one).</span
+        >{/if}
     </p>
   {/if}
 </section>
@@ -150,12 +199,34 @@
   p {
     margin: 0;
   }
-  .vs {
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(70px, 1fr));
+    gap: 6px;
+  }
+  .stat {
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px 12px;
+    flex-direction: column;
+    align-items: center;
+    padding: 5px 4px;
+    background: color-mix(in srgb, var(--panel-2) 70%, transparent);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+  }
+  .stat b {
+    font: 700 1.35rem ui-monospace, Menlo, monospace;
+    color: var(--accent);
+  }
+  .stat span {
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  .stat i {
+    font-style: normal;
     font-weight: 700;
-    font-size: 1.05rem;
+    font-size: 0.8rem;
   }
   .ahead {
     color: var(--ok);
@@ -169,25 +240,80 @@
   select {
     font-size: 0.8rem;
   }
+  /* The chart fills the width, with its scale at the corners. */
   .chart {
-    width: 100%;
-    height: 70px;
+    position: relative;
+    padding: 12px 0 14px;
     background: color-mix(in srgb, var(--panel-2) 70%, transparent);
-    border-radius: 3px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+  }
+  .chart svg {
+    display: block;
+    width: 100%;
+    height: 100px;
+  }
+  .chart path,
+  .chart line {
+    vector-effect: non-scaling-stroke;
   }
   .chart path {
     fill: none;
-    stroke-width: 1.6;
   }
   .chart .now {
     stroke: var(--accent);
+    stroke-width: 2.5;
+  }
+  .chart .area {
+    fill: color-mix(in srgb, var(--accent) 18%, transparent);
+    stroke: none;
   }
   .chart .then {
     stroke: var(--muted);
-    stroke-dasharray: 3 3;
+    stroke-width: 1.8;
+    stroke-dasharray: 5 4;
+  }
+  .chart .grid {
+    stroke: color-mix(in srgb, var(--muted) 20%, transparent);
+    stroke-width: 1;
   }
   .chart .here {
-    stroke: var(--border);
+    stroke: var(--label);
     stroke-width: 1;
+    stroke-dasharray: 2 3;
+  }
+  .axis {
+    position: absolute;
+    font: 0.68rem ui-monospace, Menlo, monospace;
+    color: var(--muted);
+  }
+  .axis.top {
+    top: 0;
+    left: 4px;
+  }
+  .axis.left {
+    bottom: 0;
+    left: 4px;
+  }
+  .axis.right {
+    bottom: 0;
+    right: 4px;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    align-items: center;
+  }
+  .key {
+    display: inline-block;
+    width: 16px;
+    height: 0;
+    margin-right: 5px;
+    vertical-align: middle;
+    border-top: 2.5px solid var(--accent);
+  }
+  .key.then {
+    border-top: 2px dashed var(--muted);
   }
 </style>
