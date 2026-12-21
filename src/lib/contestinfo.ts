@@ -272,3 +272,37 @@ export function fatigue(times: number[], now: number, breakMin = 30): Fatigue | 
     long: since >= 4 * 60 * MIN,
   };
 }
+
+/** Where a contest run in operating periods or time blocks is at `now`: the period or block you're in and the time left
+ * in it, or, between periods, the next one and when it starts. Null for a contest without either, or outside it. */
+export interface Period {
+  kind: "session" | "block" | "break";
+  /** 1-based, and how many there are. */
+  index: number;
+  count: number;
+  /** When the period or block ends, or (on a break) when the next period starts (ms). */
+  until: number;
+}
+
+export function periodAt(
+  contest: { duration_minutes: number; blocks: { minutes: number } | null; sessions: { start_minute: number; minutes: number }[] },
+  start: number,
+  now: number,
+): Period | null {
+  const m = (now - start) / MIN;
+  if (contest.sessions.length) {
+    const list = [...contest.sessions].sort((a, b) => a.start_minute - b.start_minute);
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (m < s.start_minute) return i === 0 ? null : { kind: "break", index: i + 1, count: list.length, until: start + s.start_minute * MIN };
+      if (m < s.start_minute + s.minutes) return { kind: "session", index: i + 1, count: list.length, until: start + (s.start_minute + s.minutes) * MIN };
+    }
+    return null;
+  }
+  if (contest.blocks && contest.blocks.minutes > 0 && m >= 0 && m < contest.duration_minutes) {
+    const b = contest.blocks.minutes;
+    const i = Math.floor(m / b);
+    return { kind: "block", index: i + 1, count: Math.ceil(contest.duration_minutes / b), until: start + Math.min((i + 1) * b, contest.duration_minutes) * MIN };
+  }
+  return null;
+}

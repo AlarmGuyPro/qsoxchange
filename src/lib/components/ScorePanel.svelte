@@ -54,6 +54,7 @@
   import ContestsPanel from "./ContestsPanel.svelte";
   import OnOffPanel from "./OnOffPanel.svelte";
   import QsoValuePanel from "./QsoValuePanel.svelte";
+  import PeriodCountdown from "./PeriodCountdown.svelte";
   import ChasePanel from "./ChasePanel.svelte";
   import PopOutButton from "./PopOutButton.svelte";
   import ActivationPanel from "./ActivationPanel.svelte";
@@ -857,6 +858,7 @@
     <section>
       <h3>Contest time</h3>
       <ContestTiming startIso={view.setup.start} contest={view.contest} />
+      <PeriodCountdown contest={view.contest} startIso={view.setup.start} />
       {#if sessions.length}
         {#each sessions as s, i (i)}
           <p class="muted">

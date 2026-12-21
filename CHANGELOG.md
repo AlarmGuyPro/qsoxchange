@@ -54,6 +54,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **The 10-minute rule, multi-operator single transmitter:** in a MULTI-OP entry with one transmitter, the entry line
   shows how long the station must stay on its band (10 minutes from its first contact there), and turns red when
   the entry line is on another band too soon.
+- **Periods and blocks:** in contests run in operating periods or time blocks (the NZART and WIA field days,
+  Trans-Tasman, the Memorial and Sangster), Contest time shows the period or block you're in and the time left, or
+  the break and when the next period starts, and when each station can be worked again.
 - **9A DX Contest** (Croatian DX Contest, the third full weekend of December): CW and SSB on 160 to 10 m, each
   station once per band and mode. Everyone outside Croatia sends their ITU zone; 9A stations send their county, as
   its number-plate letters (ZG for Zagreb), checked against the 34 in the rules. Points by band and by who's in 9A,
