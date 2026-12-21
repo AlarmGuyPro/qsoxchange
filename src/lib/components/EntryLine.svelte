@@ -1036,7 +1036,7 @@
           bind:this={exchInput}
           bind:value={rcvdExch}
           oninput={(e) => (coded || structured) && upper(e.currentTarget, (v) => (rcvdExch = v))}
-          data-text={["sweepstakes", "field_day", "cwt", "naqp", "alara", "cq_ww_rtty"].includes(contest.number_rules) ? "1" : undefined}
+          data-text={["sweepstakes", "field_day", "cwt", "naqp", "alara", "cq_ww_rtty", "name"].includes(contest.number_rules) ? "1" : undefined}
           onkeydown={(e) => exchSuggest?.key(e)}
           onfocus={() => (exchFocused = true)}
           onblur={() => (exchFocused = false)}

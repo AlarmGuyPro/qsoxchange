@@ -341,6 +341,8 @@ pub enum NumberRules {
     FieldDay,
     /// CWops CWT: a name, then a member number (or, for a non-member, state, province or prefix).
     Cwt,
+    /// A name alone (ICWC MST: the name, with a serial number in its own box).
+    Name,
     /// RSGB IOTA: an island station's IOTA reference (OC-001); world stations send none.
     Iota,
     /// YUDX: a YU or YT station sends its county (SBB); everyone else sends a serial number.

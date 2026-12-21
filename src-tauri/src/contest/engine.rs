@@ -369,6 +369,7 @@ fn structured_problem(def: &ContestDef, q: &Qso, places: &Places) -> Option<Stri
         NumberRules::Cwt => rules::cwt(x)
             .is_none()
             .then(|| "received name and number missing, like BOB 1234".to_string()),
+        NumberRules::Name => rules::name(x).is_none().then(|| "received name missing, like BOB".to_string()),
         NumberRules::Alara => rules::alara(x)
             .is_none()
             .then(|| "received name, and ALARA, YL or OM, missing, like JENNY YL".to_string()),

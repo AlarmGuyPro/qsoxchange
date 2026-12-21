@@ -839,7 +839,7 @@ export interface KeyerInfo {
 }
 
 /** What the number field holds, for contests whose exchange has a fixed shape. */
-export type NumberRules = "plain" | "cq_zone" | "arrl_dx" | "sweepstakes" | "jidx" | "age" | "cq160" | "iaru" | "arrl10" | "field_day" | "cwt" | "iota" | "yudx" | "pota" | "sota" | "cq_ww_rtty" | "home" | "naqp" | "alara";
+export type NumberRules = "plain" | "cq_zone" | "arrl_dx" | "sweepstakes" | "jidx" | "age" | "cq160" | "iaru" | "arrl10" | "field_day" | "cwt" | "iota" | "yudx" | "pota" | "sota" | "cq_ww_rtty" | "home" | "naqp" | "alara" | "name";
 
 /** A POTA park or WWFF reference: what and where it is. */
 export interface ParkInfo {

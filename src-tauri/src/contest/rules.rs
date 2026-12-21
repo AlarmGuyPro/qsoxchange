@@ -281,6 +281,12 @@ pub fn cwt(s: &str) -> Option<(String, String)> {
     ok.then(|| (name.clone(), other.clone()))
 }
 
+/// A name alone, as ICWC's MST sends with its serial number: letters (and a hyphen).
+pub fn name(s: &str) -> Option<String> {
+    let n = s.trim().to_ascii_uppercase();
+    (!n.is_empty() && n.chars().all(|c| c.is_ascii_alphabetic() || c == '-')).then_some(n)
+}
+
 /// An NAQP exchange: the name, and the location a North American station sends (a state, province or prefix;
 /// none, or "DX", from outside North America).
 pub fn naqp(s: &str) -> Option<(String, Option<String>)> {

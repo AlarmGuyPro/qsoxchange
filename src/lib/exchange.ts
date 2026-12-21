@@ -132,6 +132,8 @@ export function sentNumberProblem(contest: ContestDef, value: string): string | 
       return /^[A-Z-]+( [A-Z0-9]{1,4})?$/.test(v)
         ? null
         : "Enter your name, and your state, province or prefix after it if you're in North America, like TREY CA.";
+    case "name":
+      return /^[A-Z-]+$/.test(v) ? null : "Enter your name, like BOB.";
     case "cwt":
       return /^[A-Z-]+ [A-Z0-9]+$/.test(v) ? null : "Enter your name and CWops member number, like BOB 1234.";
     case "age":
