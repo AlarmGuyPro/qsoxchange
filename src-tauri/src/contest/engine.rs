@@ -514,18 +514,23 @@ fn basic_points(def: &ContestDef, setup: &LogSetup, q: &Qso, places: &Places) ->
             home_points,
             continent_points,
             band_factor,
+            home_to_home,
+            home_other_continent,
         } => {
             let (Some(me), Some(them)) = (&places.me, places.of(&q.call)) else {
                 return (0.0, None);
             };
+            let me_home = def.home_dxcc().contains(&me.dxcc);
             let p = if me.dxcc == them.dxcc {
                 *same_country
-            } else if *home_points > 0.0 && def.home_dxcc().contains(&them.dxcc) && !def.home_dxcc().contains(&me.dxcc) {
-                // YU and YT stations score 10 for everyone outside Serbia.
+            } else if *home_points > 0.0 && def.home_dxcc().contains(&them.dxcc) && (!me_home || *home_to_home) {
+                // YU and YT stations score 10 for everyone outside Serbia (and, in the EU DX, EU stations for each other).
                 *home_points
             } else {
                 let p = if me.cont == them.cont {
                     continent_points.get(&me.cont).copied().unwrap_or(*same_continent)
+                } else if me_home {
+                    home_other_continent.unwrap_or(*other_continent)
                 } else {
                     *other_continent
                 };

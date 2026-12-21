@@ -614,6 +614,14 @@ pub enum Points {
         /// e.g. x2 on 40, 80 and 160 m in CQ WPX.
         #[serde(default)]
         band_factor: BTreeMap<String, f64>,
+        /// A home station scores `home_points` with another home country too (the EU DX Contest: 10 between two EU
+        /// countries), not only stations outside the home countries.
+        #[serde(default)]
+        home_to_home: bool,
+        /// What a home station scores with another continent, where it differs from `other_continent` (Holyland: an
+        /// Israeli station scores 8 for DX, everyone else 4).
+        #[serde(default)]
+        home_other_continent: Option<f64>,
     },
     /// IARU HF: by ITU zone. The same zone as yours is one point, another zone on your continent
     /// three, another continent five, and a headquarters station one.
