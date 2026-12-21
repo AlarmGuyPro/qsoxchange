@@ -1526,13 +1526,12 @@ fn log_from_records(
             .as_deref()
             .and_then(|s| s.split_whitespace().find_map(contest::rules::iota_ref))
             .unwrap_or_default(),
-        // The ITU zone of your callsign, for IARU HF.
-        contest::def::NumberRules::Iaru => state
-            .cty
-            .guard()
-            .lookup(&station.callsign)
-            .map(|c| c.ituz.to_string())
-            .unwrap_or_default(),
+        // The ITU zone the log sent (N1MM keeps it in the sent exchange), or else your callsign's, for IARU HF.
+        contest::def::NumberRules::Iaru => sent_exchange
+            .as_deref()
+            .and_then(|s| s.split_whitespace().find(|w| w.parse::<u8>().is_ok_and(|z| (1..=90).contains(&z))))
+            .map(str::to_string)
+            .unwrap_or_else(|| state.cty.guard().lookup(&station.callsign).map(|c| c.ituz.to_string()).unwrap_or_default()),
         _ => String::new(),
     };
     let setup = LogSetup {
