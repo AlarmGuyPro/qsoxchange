@@ -713,6 +713,142 @@ pub async fn send_handoff(paired: &handoff::PairedWith, device_id: &str, text: S
     }
 }
 
+/// One step of checking the connection to a main logger: what was tried, whether it worked (None for a note, not a
+/// test), and what it means.
+#[derive(Serialize, Debug)]
+pub struct Check {
+    pub step: String,
+    pub ok: Option<bool>,
+    pub detail: String,
+}
+
+fn step(out: &mut Vec<Check>, step: &str, ok: Option<bool>, detail: impl Into<String>) {
+    out.push(Check { step: step.into(), ok, detail: detail.into() });
+}
+
+/// The host and port in an address typed or remembered ("192.168.1.20", "shack-pc:7400", "[fd00::1]:7374").
+fn host_port(address: &str) -> (String, u16) {
+    let a = address.trim().trim_start_matches("ws://").trim_end_matches('/');
+    if let Some((h, p)) = a.rsplit_once(':')
+        && let Ok(p) = p.parse::<u16>()
+        && (!h.contains(':') || h.ends_with(']'))
+    {
+        return (h.trim_matches(['[', ']']).to_string(), p);
+    }
+    (a.trim_matches(['[', ']']).to_string(), PORT)
+}
+
+/// On a field computer: check, step by step, whether the main logger at `address` (or the one this computer is
+/// paired with) can be reached, and say what's wrong if not. Stops at the first step that fails.
+pub async fn check(state: &AppState, address: Option<String>) -> Vec<Check> {
+    let mut out = Vec::new();
+    let paired = state.database.guard().as_ref().and_then(|db| handoff::paired_with(db).ok().flatten());
+    let address = address.filter(|a| !a.trim().is_empty()).or_else(|| paired.as_ref().map(|p| p.address.clone()));
+    let Some(address) = address.filter(|a| !a.trim().is_empty()) else {
+        step(&mut out, "Which main logger", Some(false), "Type the main logger's address (it shows it under Settings › Other devices), such as 192.168.1.20.");
+        return out;
+    };
+    let (host, port) = host_port(&address);
+
+    // 1. This computer on a network.
+    let mine = addresses(PORT).into_iter().next();
+    match &mine {
+        Some(ip) => step(&mut out, "This computer is on a network", Some(true), format!("Its address is {ip}.")),
+        None => {
+            step(&mut out, "This computer is on a network", Some(false), "It doesn't seem to be on any network. Connect to Wi-Fi or a cable (the same network as the main logger, or a VPN such as Tailscale that reaches it), then check again.");
+            return out;
+        }
+    }
+
+    // 2. The address.
+    let target = match tokio::time::timeout(Duration::from_secs(5), tokio::net::lookup_host((host.as_str(), port))).await {
+        Ok(Ok(mut found)) => found.next(),
+        _ => None,
+    };
+    let Some(target) = target else {
+        step(&mut out, &format!("Find {host}"), Some(false), format!("This computer can't find “{host}”. Check the spelling, or use the main logger's number address (Settings › Other devices on the main logger shows it, such as 192.168.1.20)."));
+        return out;
+    };
+    step(&mut out, &format!("Find {host}"), Some(true), format!("It's at {}.", target.ip()));
+
+    // 3. The same network or not: a note, for why Find may not have found it.
+    if let (Some(mine), std::net::IpAddr::V4(theirs)) = (mine.as_ref().and_then(|m| m.parse::<std::net::Ipv4Addr>().ok()), target.ip()) {
+        let same = mine.octets()[..3] == theirs.octets()[..3];
+        let note = if theirs.is_loopback() {
+            "That's this computer itself.".to_string()
+        } else if same {
+            "Both look to be on the same network, so Find my main logger should find it too.".to_string()
+        } else {
+            format!("This computer ({mine}) and the main logger ({theirs}) look to be on different networks (such as separate VLANs, or over a VPN). That's fine, but Find my main logger can't see across networks: type the address, as here. A router or firewall between the networks must let TCP port {port} through to the main logger.")
+        };
+        step(&mut out, "Same network?", None, note);
+    }
+
+    // 4. TCP to the port.
+    match tokio::time::timeout(Duration::from_secs(6), tokio::net::TcpStream::connect(target)).await {
+        Ok(Ok(_)) => step(&mut out, &format!("Connect to port {port} (TCP)"), Some(true), "The main logger's port is open."),
+        Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+            step(&mut out, &format!("Connect to port {port} (TCP)"), Some(false), format!("The computer at {} answered, but nothing is listening on port {port}. On the main logger: is QSOXchange running, with your database open? In Settings › Other devices, is “Let my field computers pair and send here” ticked, and is its port {port}?", target.ip()));
+            return out;
+        }
+        Ok(Err(e)) => {
+            step(&mut out, &format!("Connect to port {port} (TCP)"), Some(false), format!("This computer couldn't get there ({e}). Check that both are on a network that reaches the other, and the address is right."));
+            return out;
+        }
+        Err(_) => {
+            step(&mut out, &format!("Connect to port {port} (TCP)"), Some(false), format!("No answer at all from {}. Either the address is wrong, the main logger is off or asleep, or a firewall is quietly dropping port {port}: the main logger's own firewall (most often), or a router between networks. See “Firewall help” below.", target.ip()));
+            return out;
+        }
+    }
+
+    // 5. QSOXchange, and the one paired with.
+    let url_address = format!("{}:{port}", if target.is_ipv6() { format!("[{}]", target.ip()) } else { target.ip().to_string() });
+    let about = match connect(&url_address).await {
+        Ok(mut ws) => {
+            send(&mut ws, json!({ "type": "about" })).await;
+            let a = next_json(&mut ws, Duration::from_secs(5)).await;
+            let _ = ws.close(None).await;
+            a
+        }
+        Err(_) => None,
+    };
+    match about.filter(|a| a["type"] == "about") {
+        Some(a) => {
+            let name = a["name"].as_str().unwrap_or("Main logger");
+            let id = a["id"].as_str().unwrap_or_default();
+            match paired.as_ref().filter(|p| !p.desktop_id.is_empty()) {
+                Some(p) if p.desktop_id != id => {
+                    step(&mut out, "It's your main logger", Some(false), format!("“{name}” answered, but it isn't the main logger this computer paired with (“{}”): it has another database open, or it's another computer. Open the right database there, or pair again.", p.desktop_name));
+                    return out;
+                }
+                Some(_) => step(&mut out, "It's your main logger", Some(true), format!("“{name}” answered: the one this computer is paired with.")),
+                None => step(&mut out, "It's QSOXchange", Some(true), format!("“{name}” answered. You can pair with it.")),
+            }
+        }
+        None => {
+            step(&mut out, "It's QSOXchange", Some(false), format!("Something answered on port {port}, but not QSOXchange. Another program may use that port: on the main logger, choose another port in Settings › Other devices, and use it here (address:port)."));
+            return out;
+        }
+    }
+
+    // 6. Find (UDP): only matters for finding it by name.
+    let udp_ok = async {
+        let udp = tokio::net::UdpSocket::bind(if target.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" }).await.ok()?;
+        udp.send_to(FIND, target).await.ok()?;
+        let mut buf = [0u8; 512];
+        tokio::time::timeout(Duration::from_secs(2), udp.recv_from(&mut buf)).await.ok()?.ok()
+    }
+    .await
+    .is_some();
+    if udp_ok {
+        step(&mut out, &format!("Find on port {port} (UDP)"), Some(true), "Find my main logger can hear it too, on the same network.");
+    } else {
+        step(&mut out, &format!("Find on port {port} (UDP)"), None, format!("Find didn't get an answer over UDP port {port}. Sending works without it; only finding the main logger by name needs it. To fix, allow UDP {port} as well as TCP on the main logger's firewall."));
+    }
+    step(&mut out, "All set", Some(true), "Pairing and sending should work.");
+    out
+}
+
 /// The sealed connection for a hand-off: one-off X25519 keys, and ChaCha20-Poly1305 with a key from both.
 mod seal {
     use base64::Engine;
@@ -850,5 +986,13 @@ mod tests {
         assert_eq!(url("192.168.1.20"), "ws://192.168.1.20:7374");
         assert_eq!(url("shack-pc:9000"), "ws://shack-pc:9000");
         assert_eq!(url(" shack-pc.tail1234.ts.net "), "ws://shack-pc.tail1234.ts.net:7374");
+    }
+
+    #[test]
+    fn an_address_splits_into_host_and_port() {
+        assert_eq!(host_port("192.168.1.20"), ("192.168.1.20".into(), 7374));
+        assert_eq!(host_port(" shack-pc:7400 "), ("shack-pc".into(), 7400));
+        assert_eq!(host_port("[fd00::1]:7400"), ("fd00::1".into(), 7400));
+        assert_eq!(host_port("fd00::1"), ("fd00::1".into(), 7374));
     }
 }

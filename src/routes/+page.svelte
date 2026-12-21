@@ -332,6 +332,8 @@
   let pairAsks = $state<PairRequest[]>([]);
   /** On the main logger: what a field computer just sent, to say so and offer its log. */
   let received = $state<HandoffReceived | null>(null);
+  /** On a field computer: sending failed, so check the connection step by step. */
+  let sendFailed = $state("");
   let joinDialog = $state(false);
   /** Who has joined the log this computer is sharing. */
   let sharedOperators = $state<string[]>([]);
@@ -1705,7 +1707,8 @@
       const n = r.added === 1 ? "1 new contact" : `${r.added.toLocaleString()} new contacts`;
       say(`Sent: the main logger took ${n} into “${r.log_name}”${r.repeats ? `; ${r.repeats.toLocaleString()} it had already` : ""}`);
     } catch (e) {
-      say(`${errorText(e)}. No network? Use Log › Save a hand-off file… instead.`, true);
+      say(errorText(e), true);
+      sendFailed = errorText(e);
     }
   }
 
@@ -2738,6 +2741,26 @@
     />
   {/await}
 {/if}
+{#if sendFailed}
+  <Modal title="Couldn't send to the main logger" onclose={() => (sendFailed = "")}>
+    <div class="send-failed">
+      <p class="bad">{sendFailed}</p>
+      {#await import("$lib/components/ConnectionCheck.svelte") then { default: ConnectionCheck }}
+        <ConnectionCheck address={devices?.paired_with?.address ?? ""} />
+      {/await}
+      <p class="muted">No network where you are? Log › Save a hand-off file… saves the log to carry to the main logger instead.</p>
+    </div>
+    {#snippet footer()}
+      <button
+        onclick={() => {
+          sendFailed = "";
+          sendToDesktop();
+        }}>Save a hand-off file…</button
+      >
+      <button class="primary" onclick={() => (sendFailed = "")}>Close</button>
+    {/snippet}
+  </Modal>
+{/if}
 {#if received}
   {@const r = received}
   <Modal title="Contacts from the field" top onclose={() => (received = null)}>
@@ -3276,6 +3299,20 @@
 {/if}
 
 <style>
+  .send-failed {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(560px, 88vw);
+    max-height: 70vh;
+    overflow: auto;
+  }
+  .send-failed p {
+    margin: 0;
+  }
+  .send-failed .bad {
+    color: var(--bad);
+  }
   .pair-ask {
     display: flex;
     flex-direction: column;

@@ -2948,6 +2948,12 @@ pub async fn handoff_pair_start(
     crate::handoff_net::pair_start(&state, &address, &device_name).await
 }
 
+/// On a field computer: check step by step that the main logger at `address` (or the paired one) can be reached.
+#[tauri::command]
+pub async fn handoff_check(state: State<'_, AppState>, address: Option<String>) -> CmdResult<Vec<crate::handoff_net::Check>> {
+    Ok(crate::handoff_net::check(&state, address).await)
+}
+
 /// On a field computer: accept (or refuse) the code; once both ends accept, it's paired.
 #[tauri::command]
 pub async fn handoff_pair_finish(state: State<'_, AppState>, accept: bool) -> CmdResult<DeviceStatus> {

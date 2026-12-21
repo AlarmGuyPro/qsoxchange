@@ -698,6 +698,13 @@ export interface ListenStatus {
   addresses: string[];
 }
 
+/** One step of checking the connection to the main logger. `ok` is null for a note rather than a test. */
+export interface ConnectionStep {
+  step: string;
+  ok: boolean | null;
+  detail: string;
+}
+
 /** A main logger that answered on the network. */
 export interface FoundLogger {
   name: string;
@@ -1448,6 +1455,7 @@ export const api = {
   handoffPairStart: (address: string, deviceName: string) =>
     invoke<{ code: string; desktop_name: string }>("handoff_pair_start", { address, deviceName }),
   handoffPairFinish: (accept: boolean) => invoke<DeviceStatus>("handoff_pair_finish", { accept }),
+  handoffCheck: (address: string | null) => invoke<ConnectionStep[]>("handoff_check", { address }),
   /** Say a QTC line (or header) over the radio with the computer's own speech, through the voice keyer. */
   qtcSpeak: (text: string) => invoke<void>("qtc_speak", { text }),
   /** Sharing the open log with other computers (the host's side). */

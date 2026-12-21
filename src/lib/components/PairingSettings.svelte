@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import { open, save } from "@tauri-apps/plugin-dialog";
   import { listen } from "@tauri-apps/api/event";
+  import ConnectionCheck from "./ConnectionCheck.svelte";
+  import FirewallHelp from "./FirewallHelp.svelte";
   import { api, errorText, PAIR_CLOSED_EVENT, type DeviceStatus, type FoundLogger, type ListenStatus } from "$lib/api";
 
   let status = $state<DeviceStatus | null>(null);
@@ -18,6 +20,8 @@
   let pairing = $state<{ code: string; desktop_name: string; accepted: boolean } | null>(null);
   let error = $state("");
   let said = $state("");
+  /** The connection check, open, and the address it checks ("" for the paired main logger). */
+  let checking = $state<{ address: string } | null>(null);
   let busy = $state(false);
 
   onMount(() => {
@@ -103,9 +107,16 @@
   }
 
   function pairWith(address: string) {
+    checking = null;
     act(async () => {
-      const p = await api.handoffPairStart(address, deviceName);
-      pairing = { ...p, accepted: false };
+      try {
+        const p = await api.handoffPairStart(address, deviceName);
+        pairing = { ...p, accepted: false };
+      } catch (e) {
+        // Couldn't get there: check why, step by step.
+        checking = { address };
+        throw e;
+      }
     });
   }
 
@@ -189,6 +200,10 @@
         Field computers find it by that name{listening.addresses.length ? `, or at ${listening.addresses.join(" or ")}` : ""}. Your firewall may ask
         whether to allow QSOXchange: allow it on private networks.
       </p>
+      <details>
+        <summary class="small">Field computers can't connect? Firewall help</summary>
+        <FirewallHelp port={listening.port} address={listening.addresses[0]?.split(":")[0] ?? ""} />
+      </details>
     {:else}
       <p class="muted small">Off: this computer opens no port. Turn it on to pair a field computer, and leave it on to take what they send.</p>
     {/if}
@@ -225,7 +240,12 @@
         Paired as <strong>{status.paired_with.device_name}</strong>{status.paired_with.desktop_name ? ` with ${status.paired_with.desktop_name}` : ""}
         <span class="muted small">on {date(status.paired_with.paired)}</span>.
       </p>
-      <p class="muted small">Send a log home with Log › Send to main logger.</p>
+      <p class="muted small">
+        Send a log home with Log › Send to main logger.{status.paired_with.address ? ` It's at ${status.paired_with.address}.` : ""}
+      </p>
+      {#if status.paired_with.address && !checking}
+        <div class="row"><button class="small" onclick={() => (checking = { address: "" })}>Check the connection</button></div>
+      {/if}
       <details>
         <summary class="small">Pair again</summary>
         <div class="row">
@@ -263,7 +283,17 @@
       <div class="row">
         <input bind:value={typed} placeholder="192.168.1.20" maxlength="120" />
         <button onclick={() => pairWith(typed)} disabled={busy || !typed.trim()}>Pair at this address</button>
+        <button class="small" onclick={() => (checking = { address: typed })} disabled={busy || !typed.trim()}>Check the connection</button>
       </div>
+    {/if}
+    {#if checking && !pairing}
+      {#key checking}
+        <div class="checking">
+          <h4>Checking the connection{checking.address ? ` to ${checking.address}` : ""}</h4>
+          <ConnectionCheck address={checking.address || status?.paired_with?.address || ""} />
+          <div class="row"><button class="small" onclick={() => (checking = null)}>Close</button></div>
+        </div>
+      {/key}
     {/if}
   {/snippet}
 
@@ -400,6 +430,14 @@
     align-items: center;
     gap: 8px;
     max-width: 420px;
+  }
+  .checking {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
   }
   .code-box {
     display: flex;
