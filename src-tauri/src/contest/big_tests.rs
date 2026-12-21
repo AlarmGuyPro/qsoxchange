@@ -2019,3 +2019,15 @@ fn holyland() {
     let e = run(&d, &setup("holyland", "4X1ABC", "F15RH"), &q);
     assert_eq!(e.results.iter().map(|r| r.points).collect::<Vec<_>>(), [8.0, 2.0, 1.0]);
 }
+
+#[test]
+fn lz_dx() {
+    let d = def("lzdx");
+    // From outside Bulgaria: a Bulgarian station 10 (its ITU zone from the country file, and its district), another
+    // continent 3 (its zone).
+    let e = run(&d, &setup("lzdx", "VK2YI", "59"), &[qso(1, 1, "LZ1ABC", "20m", "CW", "", "SO"), qso(2, 2, "JA1ABC", "20m", "CW", "", "45")]);
+    assert_eq!(e.results.iter().map(|r| (r.points, r.new_mults)).collect::<Vec<_>>(), [(10.0, 2), (3.0, 1)]);
+    // From Bulgaria: your continent 1, with the zone and the country.
+    let e = run(&d, &setup("lzdx", "LZ1XYZ", "SO"), &[qso(1, 1, "DL1ABC", "20m", "CW", "", "28")]);
+    assert_eq!((e.results[0].points, e.results[0].new_mults), (1.0, 2));
+}

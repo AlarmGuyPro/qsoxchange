@@ -51,6 +51,7 @@ const BUILTIN: &[(&str, &str)] = &[
     ("hadx.toml", include_str!("../../contests/hadx.toml")),
     ("eudx.toml", include_str!("../../contests/eudx.toml")),
     ("holyland.toml", include_str!("../../contests/holyland.toml")),
+    ("lzdx.toml", include_str!("../../contests/lzdx.toml")),
     ("cqww-cw.toml", include_str!("../../contests/cqww-cw.toml")),
     ("cqww-ssb.toml", include_str!("../../contests/cqww-ssb.toml")),
     ("ww-digi.toml", include_str!("../../contests/ww-digi.toml")),

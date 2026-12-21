@@ -1,0 +1,92 @@
+# LZ DX Contest, of the Bulgarian Federation of Radio Amateurs
+# https://lzdx.bfra.bg/rulesen.html
+#
+# The weekend before CQ WW CW (the weekend before the last full weekend of November), 1200 UTC Saturday to 1159 UTC
+# Sunday (24 hours). CW and SSB on 80 to 10 m; each station once per band and mode. Exchange: Bulgarian stations
+# send RS(T) and their district (two letters); everyone else RS(T) and their ITU zone. Points: 10 for a Bulgarian
+# station, 3 for another continent, 1 for your own continent (your own country too), and 1 between two Bulgarian
+# stations. Multipliers, on each band whatever the mode: the ITU zones, and for stations outside Bulgaria the LZ
+# districts, for Bulgarian stations the DXCC countries. Score: the points times the multipliers. Cabrillo logs within
+# 15 days. Rules checked against the 2026 rules. The districts aren't listed in the rules, so any two letters count.
+id = "lzdx"
+name = "LZ DX Contest"
+region = "Europe"
+cabrillo_name = "LZ-DX"
+aliases = ["LZDX", "LZ-DX-CONTEST"]
+rules_url = "https://lzdx.bfra.bg/rulesen.html"
+duration_minutes = 1440
+default_start_utc = "12:00"
+bands = ["80m", "40m", "20m", "15m", "10m"]
+modes = ["CW", "PH"]
+exchange = ["rst", "number"]
+number_label = "Your ITU zone (in Bulgaria: your district)"
+number_rules = "home"
+trade = "any"
+
+[home]
+dxcc = [212]
+label = "District"
+name = "Bulgarian"
+others_send_itu_zone = true
+
+# Each station once per band and mode.
+[rework]
+kind = "never"
+per = ["band", "mode"]
+
+[scoring]
+formula = "points_times_mults"
+
+[scoring.points]
+kind = "region"
+same_country = 1
+same_continent = 1
+other_continent = 3
+home_points = 10
+
+[multiplier]
+kind = "itu_zone"
+per = ["band"]
+
+# Outside Bulgaria: the districts.
+[[multipliers]]
+kind = "home_area"
+per = ["band"]
+when_home = false
+
+# In Bulgaria: the countries.
+[[multipliers]]
+kind = "country"
+per = ["band"]
+when_home = true
+
+[[categories]]
+key = "CATEGORY-OPERATOR"
+label = "Operator"
+options = ["SINGLE-OP", "MULTI-OP", "CHECKLOG"]
+default = "SINGLE-OP"
+
+[[categories]]
+key = "CATEGORY-BAND"
+label = "Band"
+options = ["ALL", "80M", "40M", "20M", "15M", "10M"]
+default = "ALL"
+
+[[categories]]
+key = "CATEGORY-POWER"
+label = "Power (HIGH, LOW 100 W, QRP 5 W)"
+options = ["HIGH", "LOW", "QRP"]
+default = "HIGH"
+
+[[categories]]
+key = "CATEGORY-MODE"
+label = "Mode"
+options = ["MIXED", "CW", "SSB"]
+default = "MIXED"
+
+# When it runs, for the contests on now and coming up: the weekend before the last full weekend of November.
+[[schedule]]
+month = 11
+weekend = "last"
+offset_days = -7
+at = ["12:00"]
