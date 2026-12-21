@@ -311,7 +311,8 @@ fn n1mm_exchange(rec: &Record, def: &ContestDef) -> String {
                 .collect::<Vec<_>>()
                 .join(" ")
         }
-        NumberRules::Plain => String::new(),
+        // A contest's own code or number (a VK shire, years licensed in the Remembrance Day): N1MM's Exchange1.
+        NumberRules::Plain => get(rec, "APP_N1MM_EXCHANGE1"),
     }
 }
 
