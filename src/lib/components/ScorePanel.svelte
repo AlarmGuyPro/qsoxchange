@@ -56,6 +56,7 @@
   import QsoValuePanel from "./QsoValuePanel.svelte";
   import PeriodCountdown from "./PeriodCountdown.svelte";
   import GrayLinePanel from "./GrayLinePanel.svelte";
+  import NeedPlanDialog from "./NeedPlanDialog.svelte";
   import ChasePanel from "./ChasePanel.svelte";
   import PopOutButton from "./PopOutButton.svelte";
   import ActivationPanel from "./ActivationPanel.svelte";
@@ -503,6 +504,9 @@
   );
   /** The hidden tiles that would be here otherwise: what can be brought back. */
   let restorable = $derived(only || strip ? [] : order.filter((t) => available(t) && off.includes(t) && !middle.includes(t)));
+  /** What you need, country by country, in its own window. */
+  let needPlanOpen = $state(false);
+
   /** The multipliers first worked on each band: the contacts that were a new multiplier. Empty in a contest without. */
   function bandMults(v: LogView): Map<string, number> {
     const m = new Map<string, number>();
@@ -734,6 +738,7 @@
       {#if onaward}
         <p>
           <button class="award" onclick={() => onaward()} title="Every country, by band and mode, against the DXCC awards">Award progress</button>
+          <button class="award" onclick={() => (needPlanOpen = true)} title="The bands each country is still missing, and when each band opens to it in your log: when to look">What you need</button>
           {#if ontimelapse}<button class="award" onclick={ontimelapse} title="Replay your whole log on a world map, and save it as a video">▶ Time-lapse</button>{/if}
           {#if onyear}<button class="award" onclick={onyear} title="Your year on the air, as story cards to share">Year in review</button>{/if}
         </p>
@@ -932,6 +937,10 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <svelte:window {onkeydown} />
+
+{#if needPlanOpen && !strip}
+  <NeedPlanDialog {view} onclose={() => (needPlanOpen = false)} />
+{/if}
 
 <aside
   class:collapsed={collapsed && !strip}
