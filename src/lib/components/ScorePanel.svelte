@@ -52,6 +52,7 @@
   import ContestGauges from "./ContestGauges.svelte";
   import DxpeditionPanel from "./DxpeditionPanel.svelte";
   import ContestsPanel from "./ContestsPanel.svelte";
+  import OnOffPanel from "./OnOffPanel.svelte";
   import ChasePanel from "./ChasePanel.svelte";
   import PopOutButton from "./PopOutButton.svelte";
   import ActivationPanel from "./ActivationPanel.svelte";
@@ -297,6 +298,7 @@
     | "score"
     | "time"
     | "contestBands"
+    | "onoff"
     | "pace"
     | "missing"
     | "gauges"
@@ -308,7 +310,7 @@
     | "rotator"
     | "previous";
   /** The order they come in until they're moved: general logs' tiles and contest logs' in one list. */
-  const DEFAULT_ORDER: TileId[] = ["pota", "sota", "park", "parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "pace", "missing", "gauges", "contestBands", "cluster", "dxped", "contests", "chase", "chat", "previous"];
+  const DEFAULT_ORDER: TileId[] = ["pota", "sota", "park", "parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "pace", "missing", "gauges", "contestBands", "onoff", "cluster", "dxped", "contests", "chase", "chat", "previous"];
 
   function savedOrder(): TileId[] {
     try {
@@ -336,6 +338,7 @@
     score: "Contacts",
     time: "Contest time",
     contestBands: "By band (contest)",
+    onoff: "On and off time",
     pace: "Pace",
     missing: "Missing mults",
     gauges: "Gauges",
@@ -424,6 +427,8 @@
         return !general && !only;
       case "contestBands":
         return !general && !only && view.score.by_band.length > 0;
+      case "onoff":
+        return !general && !only;
       // How the contest is going: for contests only, not park or summit activations.
       case "pace":
       case "missing":
@@ -486,7 +491,7 @@
   /** The hidden tiles that would be here otherwise: what can be brought back. */
   let restorable = $derived(only || strip ? [] : order.filter((t) => available(t) && off.includes(t) && !middle.includes(t)));
   /** The tiles that can go in the middle, under the log. */
-  const MIDDLE_OK: TileId[] = ["pace", "missing", "gauges", "contestBands", "cluster"];
+  const MIDDLE_OK: TileId[] = ["pace", "missing", "gauges", "contestBands", "onoff", "cluster"];
 
   let column = $state<HTMLElement>();
   /** The tile being dragged, and where it would go (an index in `tiles`). */
@@ -864,6 +869,8 @@
         {/each}
       </div>
     </section>
+  {:else if id === "onoff"}
+    <OnOffPanel {view} />
   {:else if id === "rotator"}
     <RotatorPanel call={entryCall} locator={check?.known_locator ?? null} {place} onopen={onrotator} />
   {:else if id === "chat" && chat}

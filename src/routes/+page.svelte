@@ -1894,7 +1894,7 @@
    *  and the DX cluster, to start with): moved there and back by the buttons on each. Kept. */
   const MIDDLE_TILES_KEY = "qsoxchange.tiles.middleColumns";
   /** In columns, top to bottom: Pace above the bands, then Missing mults, the gauges, and the DX cluster. */
-  const MIDDLE_DEFAULT = () => [["pace", "contestBands"], ["missing"], ["gauges"], ["cluster"]];
+  const MIDDLE_DEFAULT = () => [["pace", "contestBands", "onoff"], ["missing"], ["gauges"], ["cluster"]];
   let middleColumns = $state<string[][]>((() => {
     try {
       const saved = JSON.parse(localStorage.getItem(MIDDLE_TILES_KEY) ?? "null");
@@ -1906,6 +1906,16 @@
         if (!cols.flat().includes("gauges")) {
           const at = cols.findIndex((c) => c.includes("cluster"));
           cols.splice(at < 0 ? cols.length : at, 0, ["gauges"]);
+          localStorage.setItem(MIDDLE_TILES_KEY, JSON.stringify(cols));
+        }
+      }
+      // On and off time came out of Contest info later: put once under By band, wherever that is.
+      if (!localStorage.getItem("qsoxchange.tiles.onoffPlaced")) {
+        localStorage.setItem("qsoxchange.tiles.onoffPlaced", "1");
+        if (!cols.flat().includes("onoff")) {
+          const col = cols.find((c) => c.includes("contestBands"));
+          if (col) col.splice(col.indexOf("contestBands") + 1, 0, "onoff");
+          else cols.unshift(["onoff"]);
           localStorage.setItem(MIDDLE_TILES_KEY, JSON.stringify(cols));
         }
       }
