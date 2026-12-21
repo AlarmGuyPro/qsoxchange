@@ -41,6 +41,11 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   against the busiest; Contest info no longer has it.
 - **On and off time, under the log:** a panel of its own, under QSOs by band, with breaks, the single-operator limit
   and fatigue; Contest info keeps the score, rate, gray line and spots. It can go back to the side panels with ⇥.
+- **QSO value, in contest logs:** what the next contact adds to the score: a plain one, a new multiplier and (where
+  a contact can be both a new zone and a new country) two, worked from your score now and your latest contacts'
+  points on the band you're on; and so how many plain contacts a new multiplier is worth, which grows through the
+  contest: the time to go hunting multipliers. Under the log, under On and off time, in contests scored as points
+  times multipliers. As in VK Contest Analyzer.
 - **Multipliers in QSOs by band:** beside each band's contacts, the multipliers first worked on it.
 - **9A DX Contest** (Croatian DX Contest, the third full weekend of December): CW and SSB on 160 to 10 m, each
   station once per band and mode. Everyone outside Croatia sends their ITU zone; 9A stations send their county, as

@@ -1894,7 +1894,7 @@
    *  and the DX cluster, to start with): moved there and back by the buttons on each. Kept. */
   const MIDDLE_TILES_KEY = "qsoxchange.tiles.middleColumns";
   /** In columns, top to bottom: Pace above the bands, then Missing mults, the gauges, and the DX cluster. */
-  const MIDDLE_DEFAULT = () => [["pace", "contestBands", "onoff"], ["missing"], ["gauges"], ["cluster"]];
+  const MIDDLE_DEFAULT = () => [["pace", "contestBands", "onoff", "qsovalue"], ["missing"], ["gauges"], ["cluster"]];
   let middleColumns = $state<string[][]>((() => {
     try {
       const saved = JSON.parse(localStorage.getItem(MIDDLE_TILES_KEY) ?? "null");
@@ -1916,6 +1916,17 @@
           const col = cols.find((c) => c.includes("contestBands"));
           if (col) col.splice(col.indexOf("contestBands") + 1, 0, "onoff");
           else cols.unshift(["onoff"]);
+          localStorage.setItem(MIDDLE_TILES_KEY, JSON.stringify(cols));
+        }
+      }
+      // QSO value came later: put once under On and off time, or By band, wherever that is.
+      if (!localStorage.getItem("qsoxchange.tiles.qsovaluePlaced")) {
+        localStorage.setItem("qsoxchange.tiles.qsovaluePlaced", "1");
+        if (!cols.flat().includes("qsovalue")) {
+          const after = cols.flat().includes("onoff") ? "onoff" : "contestBands";
+          const col = cols.find((c) => c.includes(after));
+          if (col) col.splice(col.indexOf(after) + 1, 0, "qsovalue");
+          else cols.unshift(["qsovalue"]);
           localStorage.setItem(MIDDLE_TILES_KEY, JSON.stringify(cols));
         }
       }

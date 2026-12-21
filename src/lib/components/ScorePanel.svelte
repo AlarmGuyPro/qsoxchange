@@ -53,6 +53,7 @@
   import DxpeditionPanel from "./DxpeditionPanel.svelte";
   import ContestsPanel from "./ContestsPanel.svelte";
   import OnOffPanel from "./OnOffPanel.svelte";
+  import QsoValuePanel from "./QsoValuePanel.svelte";
   import ChasePanel from "./ChasePanel.svelte";
   import PopOutButton from "./PopOutButton.svelte";
   import ActivationPanel from "./ActivationPanel.svelte";
@@ -299,6 +300,7 @@
     | "time"
     | "contestBands"
     | "onoff"
+    | "qsovalue"
     | "pace"
     | "missing"
     | "gauges"
@@ -310,7 +312,7 @@
     | "rotator"
     | "previous";
   /** The order they come in until they're moved: general logs' tiles and contest logs' in one list. */
-  const DEFAULT_ORDER: TileId[] = ["pota", "sota", "park", "parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "pace", "missing", "gauges", "contestBands", "onoff", "cluster", "dxped", "contests", "chase", "chat", "previous"];
+  const DEFAULT_ORDER: TileId[] = ["pota", "sota", "park", "parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "pace", "missing", "gauges", "contestBands", "onoff", "qsovalue", "cluster", "dxped", "contests", "chase", "chat", "previous"];
 
   function savedOrder(): TileId[] {
     try {
@@ -339,6 +341,7 @@
     time: "Contest time",
     contestBands: "By band (contest)",
     onoff: "On and off time",
+    qsovalue: "QSO value",
     pace: "Pace",
     missing: "Missing mults",
     gauges: "Gauges",
@@ -429,6 +432,9 @@
         return !general && !only && view.score.by_band.length > 0;
       case "onoff":
         return !general && !only;
+      // What a new multiplier is worth: where the score is the points times the multipliers.
+      case "qsovalue":
+        return !general && !only && !pota && !sota && view.contest.scoring.formula === "points_times_mults";
       // How the contest is going: for contests only, not park or summit activations.
       case "pace":
       case "missing":
@@ -498,7 +504,7 @@
     return m;
   }
   /** The tiles that can go in the middle, under the log. */
-  const MIDDLE_OK: TileId[] = ["pace", "missing", "gauges", "contestBands", "onoff", "cluster"];
+  const MIDDLE_OK: TileId[] = ["pace", "missing", "gauges", "contestBands", "onoff", "qsovalue", "cluster"];
 
   let column = $state<HTMLElement>();
   /** The tile being dragged, and where it would go (an index in `tiles`). */
@@ -883,6 +889,8 @@
     </section>
   {:else if id === "onoff"}
     <OnOffPanel {view} />
+  {:else if id === "qsovalue"}
+    <QsoValuePanel {view} {band} />
   {:else if id === "rotator"}
     <RotatorPanel call={entryCall} locator={check?.known_locator ?? null} {place} onopen={onrotator} />
   {:else if id === "chat" && chat}

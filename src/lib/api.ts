@@ -71,6 +71,8 @@ export interface ContestDef {
   workable: string[];
   blocks: { minutes: number } | null;
   sessions: { start_minute: number; minutes: number }[];
+  /** Further kinds of multiplier, counted with `multiplier` (CQ WW: zones and countries). */
+  multipliers?: { kind: string; per: string[] }[];
   multiplier: {
     kind: "prefix" | "number";
     per: string[];
@@ -89,6 +91,8 @@ export interface ContestDef {
   /** Stations that move between areas (e.g. VK Shires rovers), chosen by a category. */
   rover: { category: string; value: string; move_minutes: number } | null;
   scoring: {
+    /** How the score is worked out: the points, the points times the multipliers, or that in each block. */
+    formula?: "sum_points" | "points_times_mults" | "block_points_times_mults";
     bonus: Bonus[];
     /** Only "fixed" points have `local_time`: a points factor between two local times (e.g. RD's 01:00-06:00 x3). */
     points: { kind: string; local_time?: { from: string; to: string; factor: number } | null };
