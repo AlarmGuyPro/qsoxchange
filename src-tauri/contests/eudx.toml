@@ -1,0 +1,110 @@
+# EU DX Contest (European Union DX Contest), of the EUDXCC
+# https://www.eudx-contest.com/rules/
+#
+# First full weekend of February, 1200 UTC Saturday to 1200 UTC Sunday (24 hours). CW and SSB on 160 to 10 m (no WARC
+# bands); anyone works anyone, each station once per band and mode. Exchange: stations in the European Union send
+# RS(T) and their region (two letters and two digits, DE01, IT16...); everyone else RS(T) and their ITU zone. Points,
+# for an EU station: your own country 2, another EU country 10, a country outside the EU on your continent 3, another
+# continent 5; for everyone else: an EU station 10, your own country 2, your continent 3, another continent 5.
+# Multipliers, on each band whatever the mode: the EU regions, and the DXCC and WAE countries (IG9 and IH9 too).
+# Score: the points times the multipliers. Rules checked against the 2027 rules. The EU countries include their
+# outermost regions: the Canaries, Madeira, the Azores, Ceuta and Melilla, and France's overseas departments.
+id = "eudx"
+name = "EU DX Contest"
+region = "Europe"
+cabrillo_name = "EUDX"
+aliases = ["EU-DX", "EUDXCONTEST"]
+rules_url = "https://www.eudx-contest.com/rules/"
+duration_minutes = 1440
+default_start_utc = "12:00"
+bands = ["160m", "80m", "40m", "20m", "15m", "10m"]
+modes = ["CW", "PH"]
+exchange = ["rst", "number"]
+number_label = "Your ITU zone (in the EU: your region, like DE01)"
+number_rules = "home"
+trade = "any"
+
+[home]
+# The 27 EU countries as DXCC entities, their islands and outermost regions with them.
+dxcc = [206, 209, 212, 503, 215, 497, 221, 52, 224, 5, 167, 227, 214, 79, 84, 169, 453, 213, 63, 230, 236, 40, 45, 180,
+  239, 245, 248, 225, 145, 146, 254, 257, 263, 269, 272, 149, 256, 275, 504, 499, 281, 21, 29, 32, 284]
+label = "Region"
+name = "EU"
+others_send_itu_zone = true
+codes = [
+  "AT01", "AT02", "AT03", "AT04", "AT05", "AT06", "AT07", "AT08", "AT09", "BE01", "BE02", "BE03", "BE04", "BE05",
+  "BE06", "BE07", "BE08", "BE09", "BE10", "BE11", "BG01", "BG02", "BG03", "BG04", "BG05", "BG06", "CZ01", "CZ02",
+  "CZ03", "CZ04", "CZ05", "CZ06", "CZ07", "CZ08", "CZ09", "CZ10", "CZ11", "CZ12", "CZ13", "CZ14", "CY01", "CY02",
+  "CY03", "CY04", "CY05", "HR01", "HR02", "HR03", "HR04", "HR05", "DK01", "DK02", "DK03", "DK04", "DK05", "EE01",
+  "EE02", "EE03", "EE04", "EE05", "FI01", "FI02", "FI03", "FI04", "FI05", "FI06", "FI07", "FI08", "FI09", "FI10",
+  "FI11", "FI12", "FI13", "FI14", "FI15", "FI16", "FI17", "FI18", "FI19", "FR01", "FR02", "FR03", "FR04", "FR05",
+  "FR06", "FR07", "FR08", "FR09", "FR10", "FR11", "FR12", "FR13", "FR14", "FR15", "FR16", "FR17", "FR18", "FR19",
+  "FR20", "DE01", "DE02", "DE03", "DE04", "DE05", "DE06", "DE07", "DE08", "DE09", "DE10", "DE11", "DE12", "DE13",
+  "DE14", "DE15", "DE16", "GR01", "GR02", "GR03", "GR04", "GR05", "GR06", "GR07", "GR08", "GR09", "GR10", "GR11",
+  "GR12", "GR13", "HU01", "HU02", "HU03", "HU04", "HU05", "HU06", "HU07", "IE01", "IE02", "IE03", "IE04", "IT01",
+  "IT02", "IT03", "IT04", "IT05", "IT06", "IT07", "IT08", "IT09", "IT10", "IT11", "IT12", "IT13", "IT14", "IT15",
+  "IT16", "IT17", "IT18", "IT19", "IT20", "IT21", "LV01", "LV02", "LV03", "LV04", "LV05", "LV06", "LT01", "LT02",
+  "LT03", "LT04", "LT05", "LX01", "MT01", "MT02", "MT03", "MT04", "MT05", "NL01", "NL02", "NL03", "NL04", "NL05",
+  "NL06", "NL07", "NL08", "NL09", "NL10", "NL11", "NL12", "NL13", "PL01", "PL02", "PL03", "PL04", "PL05", "PL06",
+  "PL07", "PL08", "PL09", "PL10", "PL11", "PL12", "PL13", "PL14", "PL15", "PL16", "PT01", "PT02", "PT03", "PT04",
+  "PT05", "PT06", "PT07", "RO01", "RO02", "RO03", "RO04", "RO05", "RO06", "RO07", "RO08", "SK01", "SK02", "SK03",
+  "SK04", "SK05", "SK06", "SK07", "SK08", "SI01", "SI02", "SI03", "SI04", "SI05", "SI06", "ES01", "ES02", "ES03",
+  "ES04", "ES05", "ES06", "ES07", "ES08", "ES09", "ES10", "ES11", "ES12", "ES13", "ES14", "ES15", "ES16", "ES17",
+  "ES18", "ES19", "SE01", "SE02", "SE03", "SE04", "SE05", "SE06", "SE07", "SE08", "SE09", "SE10", "SE11", "SE12",
+  "SE13", "SE14", "SE15", "SE16", "SE17", "SE18", "SE19", "SE20", "SE21",
+]
+
+# Each station once per band and mode.
+[rework]
+kind = "never"
+per = ["band", "mode"]
+
+[scoring]
+formula = "points_times_mults"
+
+[scoring.points]
+kind = "region"
+same_country = 2
+same_continent = 3
+other_continent = 5
+home_points = 10
+home_to_home = true
+
+[multiplier]
+kind = "home_area"
+per = ["band"]
+
+[[multipliers]]
+kind = "country"
+per = ["band"]
+wae = true
+
+[[categories]]
+key = "CATEGORY-OPERATOR"
+label = "Operator"
+options = ["SINGLE-OP", "MULTI-OP", "CHECKLOG"]
+default = "SINGLE-OP"
+
+[[categories]]
+key = "CATEGORY-BAND"
+label = "Band"
+options = ["ALL", "160M", "80M", "40M", "20M", "15M", "10M"]
+default = "ALL"
+
+[[categories]]
+key = "CATEGORY-POWER"
+label = "Power (HIGH, LOW 100 W, QRP 5 W)"
+options = ["HIGH", "LOW", "QRP"]
+default = "HIGH"
+
+[[categories]]
+key = "CATEGORY-MODE"
+label = "Mode"
+options = ["MIXED", "CW", "SSB"]
+default = "MIXED"
+
+# When it runs, for the contests on now and coming up.
+[[schedule]]
+month = 2
+weekend = "first"
+at = ["12:00"]

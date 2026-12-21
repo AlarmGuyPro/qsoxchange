@@ -1973,3 +1973,26 @@ fn ha_dx() {
     // station on SSB is points again, but its county counted on 20 m already.
     assert_eq!(e.results.iter().map(|r| (r.points, r.new_mults)).collect::<Vec<_>>(), [(10.0, 1), (5.0, 1), (2.0, 1), (10.0, 0)]);
 }
+
+#[test]
+fn eu_dx() {
+    let d = def("eudx");
+    // From outside the EU: an EU station 10, with its region and country; another continent 5; your own country 2.
+    let e = run(&d, &setup("eudx", "VK2YI", "59"), &[
+        qso(1, 1, "DL1ABC", "20m", "CW", "", "DE01"),
+        qso(2, 2, "JA1ABC", "20m", "CW", "", "45"),
+        qso(3, 3, "VK3ABC", "20m", "CW", "", "59"),
+    ]);
+    assert_eq!(e.results.iter().map(|r| (r.points, r.new_mults)).collect::<Vec<_>>(), [(10.0, 2), (5.0, 1), (2.0, 1)]);
+    // From the EU: another EU country 10, your own 2, Europe outside the EU 3, another continent 5.
+    let e = run(&d, &setup("eudx", "DL1XYZ", "DE01"), &[
+        qso(1, 1, "F1ABC", "20m", "CW", "", "FR08"),
+        qso(2, 2, "DL2ABC", "20m", "CW", "", "DE02"),
+        qso(3, 3, "G3ABC", "20m", "CW", "", "27"),
+        qso(4, 4, "VK3ABC", "20m", "CW", "", "59"),
+    ]);
+    assert_eq!(e.results.iter().map(|r| r.points).collect::<Vec<_>>(), [10.0, 2.0, 3.0, 5.0]);
+    // A region that isn't one is flagged.
+    let e = run(&d, &setup("eudx", "VK2YI", "59"), &[qso(1, 1, "DL1ABC", "20m", "CW", "", "XX99")]);
+    assert!(e.results[0].warning.is_some());
+}
