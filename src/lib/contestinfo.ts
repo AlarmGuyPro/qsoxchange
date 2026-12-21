@@ -222,3 +222,53 @@ export function isMyCall(spotCall: string, mine: string): boolean {
   const m = mine.trim();
   return !!m && base(spotCall) === base(m);
 }
+
+/** Signs of tiredness while operating, as VK Contest Analyzer's fatigue tracking has them: how long since the last
+ * break, and whether the last hour, spent operating, went well under your usual rate. */
+export interface Fatigue {
+  /** Time on the air since the last break (a gap of `breakMin` or more), or since the first contact. */
+  since: number;
+  /** Contacts in the last 60 minutes. */
+  lastHour: number;
+  /** Minutes of the last hour spent operating. */
+  onLastHour: number;
+  /** Your rate an hour over your time on the air before the last hour; 0 until there are 2 hours of it. */
+  usual: number;
+  /** On the air most of the last hour (45 minutes or more), at under 60% of `usual`. */
+  slow: boolean;
+  /** Four hours or more without a break. */
+  long: boolean;
+}
+
+/** Tiredness at `now`, from the contact times (ms, in order); null on a break or before the first contact. */
+export function fatigue(times: number[], now: number, breakMin = 30): Fatigue | null {
+  const limit = breakMin * MIN;
+  const inside = times.filter((t) => t <= now);
+  const last = inside.at(-1);
+  if (last == null || now - last >= limit) return null;
+  let first = inside.length - 1;
+  while (first > 0 && inside[first] - inside[first - 1] < limit) first--;
+  const since = now - inside[first];
+  const hourAgo = now - 60 * MIN;
+  const lastHour = inside.filter((t) => t > hourAgo).length;
+  // Time operating in the last hour: the gaps shorter than a break, the part of each inside the hour, and the time
+  // since the last contact.
+  let on = 0;
+  const marks = [...inside, now];
+  for (let i = 1; i < marks.length; i++) {
+    if (marks[i] - marks[i - 1] >= limit) continue;
+    on += Math.max(0, marks[i] - Math.max(marks[i - 1], hourAgo));
+  }
+  const before = inside.filter((t) => t <= hourAgo);
+  const earlier = onOff(before, hourAgo, breakMin).on;
+  const usual = earlier >= 2 * 60 * MIN ? before.length / (earlier / (60 * MIN)) : 0;
+  const onLastHour = Math.round(on / MIN);
+  return {
+    since,
+    lastHour,
+    onLastHour,
+    usual,
+    slow: usual > 0 && onLastHour >= 45 && lastHour < usual * 0.6,
+    long: since >= 4 * 60 * MIN,
+  };
+}

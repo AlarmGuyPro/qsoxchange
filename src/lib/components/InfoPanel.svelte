@@ -5,6 +5,7 @@
   import type { LogView, Place, Spot } from "$lib/api";
   import {
     clockZ,
+    fatigue,
     gray,
     hm,
     locatorToLatLon,
@@ -58,6 +59,8 @@
   /** Single operators' limit on time on the air, if the contest has one, and how close to it: past 90% amber, over red. */
   let limitMs = $derived((view.contest.max_on_minutes ?? 0) * 60_000);
   let limitState = $derived(!limitMs ? "" : breaks.on > limitMs ? "over" : breaks.on >= limitMs * 0.9 ? "near" : "");
+  /** Signs of tiredness while the contest is on: long without a break, or an hour on the air well under your rate. */
+  let tired = $derived(!timed || (now >= start && now < end) ? fatigue(times, now, offMin) : null);
 
   const fmt = (n: number) => (n % 1 ? n.toFixed(1) : n.toLocaleString("en-AU"));
   let points = $derived(view.score.groups.reduce((a, g) => a + g.points, 0));
@@ -193,6 +196,24 @@
           ? `: ${hm(limitMs - breaks.on)} left`
           : ""}
     </p>
+  {/if}
+  {#if tired}
+    <p
+      class="small"
+      class:muted={!tired.long}
+      class:tiredwarn={tired.long}
+      title="Time on the air since your last break of {offMin} minutes or more{tired.long ? ': four hours or more. A short break helps the rest of the contest' : ''}"
+    >
+      On for {hm(tired.since)} since your last break{tired.long ? ": time for a short one?" : ""}
+    </p>
+    {#if tired.slow}
+      <p
+        class="small tiredwarn"
+        title="You've been on the air {tired.onLastHour} minutes of the last hour, but worked {tired.lastHour}, against your usual {Math.round(tired.usual)} an hour over your time on the air before that. Tired, a band closing, or a run gone quiet: a break, a band change or a cup of tea may help."
+      >
+        Rate down: {tired.lastHour} in the last hour against your usual {Math.round(tired.usual)}
+      </p>
+    {/if}
   {/if}
   {#if breaks.onBreak != null}
     <p class="note warn">On a break for {hm(breaks.onBreak * 60_000)}</p>
@@ -385,6 +406,11 @@
     justify-content: space-between;
     font-size: 0.65rem;
     color: var(--muted);
+  }
+  /* Fatigue: worth a look, not an alarm. */
+  .tiredwarn {
+    color: var(--warn, #f0b040);
+    font-weight: 600;
   }
   .rategraph {
     font-size: 0.68rem;

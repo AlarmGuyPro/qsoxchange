@@ -24,6 +24,10 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   operator's contacts and time on; the dupes and why contacts didn't count; and the year before, from your earlier
   log of the contest. **Copy as text** for a soapbox, a reflector or a club newsletter. As in VK Contest Analyzer's
   breakdowns.
+- **Fatigue, while you operate:** Contest info shows how long you've been on the air since your last break, and after
+  four hours suggests a short one. When you've been on the air most of the last hour but worked well under your usual
+  rate (under 60% of it, over your time on the air before), it says so: tired, a band closing, or a run gone quiet.
+  As in VK Contest Analyzer's fatigue tracking.
 - **9A DX Contest** (Croatian DX Contest, the third full weekend of December): CW and SSB on 160 to 10 m, each
   station once per band and mode. Everyone outside Croatia sends their ITU zone; 9A stations send their county, as
   its number-plate letters (ZG for Zagreb), checked against the 34 in the rules. Points by band and by who's in 9A,
