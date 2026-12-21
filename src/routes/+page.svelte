@@ -67,6 +67,8 @@
     type ClusterStatus,
     type Spot,
     type CabrilloFinding,
+    type DeviceStatus,
+    type HandoffPreview,
   } from "$lib/api";
   import RoleBanner from "$lib/components/RoleBanner.svelte";
   import EntryLine from "$lib/components/EntryLine.svelte";
@@ -316,7 +318,10 @@
   let replayDialog = $state(false);
   /** The windows for sharing this computer's log, and for joining another's. */
   let shareDialog = $state(false);
-  let devicesDialog = $state(false);
+  /** Paired field computers and this computer's own pairing, for the Log menu's hand-off items. */
+  let devices = $state<DeviceStatus | null>(null);
+  /** A hand-off file checked and waiting to be taken. */
+  let handoff = $state<{ path: string; preview: HandoffPreview } | null>(null);
   let joinDialog = $state(false);
   /** Who has joined the log this computer is sharing. */
   let sharedOperators = $state<string[]>([]);
@@ -1658,6 +1663,41 @@
     if (file) adifDialog = { kind: "import", file };
   }
 
+  // Whether this computer is paired as a field computer, or has field computers paired with it: read again when the
+  // database changes and when Settings (where pairing is done) closes.
+  $effect(() => {
+    if (!database?.path || setupDialog) return;
+    api.deviceStatus().then((s) => (devices = s)).catch(() => (devices = null));
+  });
+
+  /** On a field computer: the open log as a signed file for the desktop. */
+  async function sendToDesktop() {
+    const safe = (view?.name ?? "log").replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "log";
+    const path = await save({
+      title: "Save the hand-off for your desktop",
+      defaultPath: `${safe}-handoff.adi`,
+      filters: [{ name: "ADIF hand-off", extensions: ["adi"] }],
+    });
+    if (!path) return;
+    try {
+      const n = await api.handoffWrite(withExt(path, "adi"));
+      say(`Saved ${n === 1 ? "1 contact" : `${n.toLocaleString()} contacts`} for the desktop: open the file there with Log › Take a hand-off…`);
+    } catch (e) {
+      say(errorText(e), true);
+    }
+  }
+
+  /** On the desktop: check a hand-off file a field computer sent, then say where its contacts go. */
+  async function takeHandoff() {
+    const path = await open({ title: "Open a hand-off file", multiple: false, filters: [{ name: "ADIF hand-off", extensions: ["adi", "adif"] }] });
+    if (typeof path !== "string") return;
+    try {
+      handoff = { path, preview: await api.handoffInspect(path) };
+    } catch (e) {
+      say(errorText(e), true);
+    }
+  }
+
   async function importAdif(r: DateRange) {
     const result = await api.importAdif(adifDialog?.file ?? "", dayBound(r.from), dayBound(r.to, true));
     setView(result.view);
@@ -2634,17 +2674,20 @@
   {/if}
 </div>
 
-{#if devicesDialog}
-  {#await import("$lib/components/DevicesDialog.svelte") then { default: DevicesDialog }}
-    <DevicesDialog
-      logOpen={!!view}
+{#if handoff && database}
+  {#await import("$lib/components/HandoffDialog.svelte") then { default: HandoffDialog }}
+    <HandoffDialog
+      path={handoff.path}
+      preview={handoff.preview}
+      logs={database.logs}
       onview={(v) => setView(v)}
       onopenlog={(id) => {
-        devicesDialog = false;
+        handoff = null;
         openLogById(id);
       }}
       onclose={() => {
-        devicesDialog = false;
+        handoff = null;
+        refreshDatabase().catch(() => {});
         refocus();
       }}
     />
@@ -3016,6 +3059,12 @@
       <hr />
       <button role="menuitem" onclick={() => menuDo(chooseAdifImport)} disabled={!view || joined} title={joined ? "The host imports contacts" : "Add contacts from an ADIF file to this log"}>Import ADIF…</button>
       <button role="menuitem" onclick={() => menuDo(() => (adifDialog = { kind: "export" }))} disabled={!view || joined} title={joined ? "The host exports the log" : ""}>Export ADIF…</button>
+      {#if devices?.paired_with}
+        <button role="menuitem" onclick={() => menuDo(sendToDesktop)} disabled={!view || joined} title="Save this log's contacts as a signed file for your desktop (Settings › Other devices pairs it)">Send to desktop…</button>
+      {/if}
+      {#if devices?.devices.some((d) => !d.unpaired)}
+        <button role="menuitem" onclick={() => menuDo(takeHandoff)} disabled={joined} title="Add the contacts a paired field computer sent">Take a hand-off…</button>
+      {/if}
       {#if view?.contest.number_rules === "pota"}
         <hr />
         <button
@@ -3051,9 +3100,6 @@
         <button role="menuitem" onclick={() => menuDo(() => (joinDialog = true))} title="Log into a log another computer is sharing, as in a multi-operator station">Join shared log…</button>
         <button role="menuitem" onclick={() => menuDo(() => (shareDialog = true))} disabled={!view} title="Let other computers log into this log">
           {sharedOperators.length ? `Sharing (${sharedOperators.length})…` : "Share this log…"}
-        </button>
-        <button role="menuitem" onclick={() => menuDo(() => (devicesDialog = true))} title="Log in the field on another device and hand the contacts to this one">
-          Other devices…
         </button>
       {/if}
     {/if}

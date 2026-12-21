@@ -2,6 +2,7 @@
   import { untrack, type Snippet } from "svelte";
   import Modal from "./Modal.svelte";
   import LogSetupForm from "./LogSetupForm.svelte";
+  import PairingSettings from "./PairingSettings.svelte";
   import LookupSettings, {
     INTEGRATIONS,
     SECTIONS,
@@ -166,7 +167,10 @@
       {#if isDevice(tab)}
         {@render device?.(tab)}
       {/if}
-      <div hidden={tab === "log" || isDevice(tab)}>
+      {#if tab === "devices"}
+        <PairingSettings />
+      {/if}
+      <div hidden={tab === "log" || isDevice(tab) || tab === "devices"}>
         {#if tab === "integrations"}
           <div class="subtabs" role="tablist" aria-label="Integrations">
             {#each INTEGRATIONS as [id, label] (id)}
