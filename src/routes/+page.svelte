@@ -1222,6 +1222,8 @@
       if (database?.last_path) return openDatabase(database.last_path, false);
       return pickDatabase();
     }
+    // Read afresh: a hand-off, or another window, may have added a log since.
+    await refreshDatabase().catch(() => {});
     chooserDialog = true;
   }
 
