@@ -1,0 +1,57 @@
+# Not for the pull request: test installers of this branch for Windows, Mac and Linux, for trying the hand-off
+# between two computers. Unsigned, without updater files (they need the release signing key, which a fork doesn't have).
+name: Hand-off test build
+
+on:
+  push:
+    branches: [handoff-testbuild]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: windows-latest, name: windows, args: "--bundles nsis", files: "src-tauri/target/release/bundle/nsis/*.exe" }
+          - { platform: macos-latest, name: mac, args: "--target universal-apple-darwin --bundles dmg", files: "src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg" }
+          - { platform: ubuntu-22.04, name: linux, args: "--bundles deb,appimage", files: "src-tauri/target/release/bundle/deb/*.deb\nsrc-tauri/target/release/bundle/appimage/*.AppImage" }
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Linux libraries
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.name == 'mac' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: "./src-tauri -> target"
+      - run: npm ci
+      - name: Bundle Hamlib (Windows)
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          $v = "4.7.2"
+          Invoke-WebRequest "https://github.com/Hamlib/Hamlib/releases/download/$v/hamlib-w64-$v.zip" -OutFile hamlib.zip
+          if ((Get-FileHash hamlib.zip -Algorithm SHA256).Hash -ne "8553bc6c5c6032e8debf99c017e98f58fed7e07e7c25d04815dc3e8bbe3304c7") {
+            throw "Hamlib download doesn't match its published SHA-256"
+          }
+          Expand-Archive hamlib.zip -DestinationPath hamlib-zip
+          $src = "hamlib-zip/hamlib-w64-$v"
+          New-Item -ItemType Directory -Force src-tauri/hamlib | Out-Null
+          Copy-Item "$src/bin/rigctld.exe", "$src/bin/rotctld.exe", "$src/bin/*.dll", "$src/COPYING*.txt", "$src/LICENSE.txt" src-tauri/hamlib/
+      - run: npx tauri build ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        shell: bash
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: QSOXchange-handoff-test-${{ matrix.name }}
+          path: ${{ matrix.files }}
