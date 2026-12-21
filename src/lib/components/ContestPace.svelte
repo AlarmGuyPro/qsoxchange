@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, type ContestRun, type LogView } from "$lib/api";
+  import { BEHIND, FOR_MINUTES, targetStatus, type Target } from "$lib/pacetarget";
 
   /** Pace, as VK Contest Analyzer has it: this contest so far against the same contest in another year (the other
    * logs of it in this database), at the same point in the contest, and where this pace would finish. */
@@ -64,6 +65,34 @@
   const signed = (n: number) => (n > 0 ? `+${n.toLocaleString()}` : n.toLocaleString());
   const pct = (a: number, b: number) => (b > 0 ? Math.round(((a - b) / b) * 100) : null);
   const hm = (m: number) => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
+
+  // A target: a score or QSOs to aim for, kept for each contest (next year's log of it starts with it too).
+  const TARGET_KEY = "qsoxchange.pace.target";
+  let targetKind = $state<"" | "score" | "qsos">("");
+  let targetValue = $state<number | null>(null);
+  $effect(() => {
+    const id = view.contest.id;
+    try {
+      const t = (JSON.parse(localStorage.getItem(TARGET_KEY) ?? "{}") as Record<string, Target>)[id];
+      targetKind = t?.kind ?? "";
+      targetValue = t?.value ?? null;
+    } catch {
+      targetKind = "";
+    }
+  });
+  function keepTarget() {
+    try {
+      const all = JSON.parse(localStorage.getItem(TARGET_KEY) ?? "{}") as Record<string, Target>;
+      if (targetKind && targetValue && targetValue > 0) all[view.contest.id] = { kind: targetKind, value: targetValue };
+      else delete all[view.contest.id];
+      localStorage.setItem(TARGET_KEY, JSON.stringify(all));
+    } catch {
+      // Not kept: set again next time.
+    }
+  }
+  let target = $derived<Target | null>(targetKind && targetValue && targetValue > 0 ? { kind: targetKind, value: targetValue } : null);
+  let status = $derived(target ? targetStatus(target, current, elapsed, duration, other) : null);
+  const amount = (n: number) => Math.round(n).toLocaleString();
 
   /** Contacts an hour: over the last hour, and on average so far. */
   let rateAvg = $derived(elapsed > 0 ? Math.round((mine.qsos / elapsed) * 60) : 0);
@@ -141,6 +170,44 @@
         <b>{rateAvg}</b><span>Avg / hour</span>
       </div>
     </div>
+    <div class="target small">
+      <span class="muted">Target</span>
+      <select
+        bind:value={targetKind}
+        onchange={keepTarget}
+        aria-label="Target"
+        title="A score or a number of QSOs to aim for: expected through the contest along the other year's run where there is one, otherwise evenly"
+      >
+        <option value="">None</option>
+        <option value="score">Score</option>
+        <option value="qsos">QSOs</option>
+      </select>
+      {#if targetKind}
+        <input class="mono" type="number" min="1" step="1" bind:value={targetValue} onchange={keepTarget} aria-label="Target {targetKind === 'score' ? 'score' : 'QSOs'}" />
+        {#if other}
+          <button
+            onclick={() => {
+              targetValue = Math.round(theirsEnd[targetKind as "score" | "qsos"] * 1.05);
+              keepTarget();
+            }}
+            title="5% more than {year(other)} finished on">Beat {year(other)}</button
+          >
+        {/if}
+      {/if}
+    </div>
+    {#if status && target}
+      <p class="small" title="Where the target expects you by now: along {other ? `${year(other)}'s run` : 'the contest, evenly'}">
+        Expected {amount(status.expected)} by now:
+        <b class:ahead={status.diff >= 0} class:behind={status.diff < 0}
+          >{status.diff >= 0 ? "+" : ""}{amount(status.diff)} ({status.share >= 0 ? "+" : ""}{Math.round(status.share * 100)}%)</b
+        >
+      </p>
+      {#if status.alarm}
+        <p class="alarm" role="status" title="More than {Math.round(BEHIND * 100)}% under the target now, and {FOR_MINUTES} minutes ago too">
+          Behind your target for {FOR_MINUTES} minutes or more: {Math.round(-status.share * 100)}% under it
+        </p>
+      {/if}
+    {/if}
     <p class="small" title="How long since the contest started (up to its end)">
       <span class="muted">{hm(Math.max(0, elapsed))} of {hm(duration)}</span>
       {#if projected != null && elapsed < duration}
@@ -280,6 +347,29 @@
   }
   select {
     font-size: 0.8rem;
+  }
+  .target {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .target input {
+    width: 8em;
+    font-size: 0.8rem;
+  }
+  .target button {
+    font-size: 0.75rem;
+    padding: 1px 8px;
+  }
+  .alarm {
+    padding: 3px 7px;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
   }
   /* The chart fills the width, with its scale at the corners. */
   .chart {

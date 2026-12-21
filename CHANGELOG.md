@@ -47,6 +47,10 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   contest: the time to go hunting multipliers. Under the log, under On and off time, in contests scored as points
   times multipliers. As in VK Contest Analyzer.
 - **Multipliers in QSOs by band:** beside each band's contacts, the multipliers first worked on it.
+- **Pace targets:** set a score or a number of QSOs to aim for in Pace (or **Beat 2025**, 5% over last year's
+  finish), kept for each contest. Pace shows where the target expects you by now, along last year's run where there
+  is one (contests go faster some hours than others), otherwise evenly, and how far ahead or behind you are; more
+  than 10% behind for half an hour, and it says so.
 - **9A DX Contest** (Croatian DX Contest, the third full weekend of December): CW and SSB on 160 to 10 m, each
   station once per band and mode. Everyone outside Croatia sends their ITU zone; 9A stations send their county, as
   its number-plate letters (ZG for Zagreb), checked against the 34 in the rules. Points by band and by who's in 9A,
