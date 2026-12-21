@@ -45,7 +45,7 @@ jobs:
       - name: Test build version
         shell: bash
         env:
-          TEST_TAG: handoff2
+          TEST_TAG: handoff3
         run: |
           node -e '
             const fs = require("fs");
