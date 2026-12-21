@@ -1925,3 +1925,16 @@ fn k1usn_sst() {
     assert!(e.results[4].dupe);
     assert!(e.results[5].warning.as_deref().unwrap_or("").contains("state"));
 }
+
+#[test]
+fn icwc_mst() {
+    let d = def("icwc-mst");
+    let s = setup("icwc-mst", "VK2YI", "TOM");
+    let mut q = [qso(1, 1, "W1ABC", "20m", "CW", "", "BOB"), qso(2, 2, "W1ABC", "40m", "CW", "", "BOB"), qso(3, 3, "DL1ABC", "40m", "CW", "", "")];
+    for (i, x) in q.iter_mut().enumerate() {
+        x.rcvd_nr = (i + 1).to_string();
+    }
+    let e = run(&d, &s, &q);
+    assert_eq!(e.results.iter().map(|r| (r.points, r.new_mults)).collect::<Vec<_>>(), [(1.0, 1), (1.0, 0), (1.0, 1)]);
+    assert!(e.results[2].warning.as_deref().unwrap_or("").contains("name"));
+}
