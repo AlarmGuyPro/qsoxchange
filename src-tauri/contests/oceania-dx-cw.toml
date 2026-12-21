@@ -1,12 +1,11 @@
 # Oceania DX Contest, CW
 # https://www.oceaniadxcontest.com/
 #
-# Second full weekend of October, 0800 UTC Saturday to 0800 UTC Sunday (24 hours). Oceania stations work
-# everyone and everyone else works Oceania stations only. Exchange: RST and a serial
-# number. A contact with another Oceania country is 1 point, with a station in your
-# own country 0, and with a station outside Oceania 3. The multiplier is the CQ zone of the
-# other station (from the country file, as it isn't sent), once per band, your own
-# zone included.
+# Second full weekend of October, 0600 UTC Saturday to 0600 UTC Sunday (24 hours). Oceania stations work
+# everyone and everyone else works Oceania stations only (contacts between two stations outside Oceania score
+# nothing). Exchange: RS(T) and a serial number. Each contact scores by band: 20 points on 160 m, 10 on 80 m, 5 on
+# 40 m, 1 on 20 m, 2 on 15 m and 3 on 10 m. The multiplier is the WPX prefix, once per band. Score: the points
+# times the prefixes. Rules checked against the 2026 rules (ocdx26-rules-0.pdf), and the scoring against N1MM+.
 # Needs the country file (cty.csv).
 id = "oceania-dx-cw"
 name = "Oceania DX CW"
@@ -15,7 +14,7 @@ cabrillo_name = "OCEANIA-DX-CW"
 aliases = ["OCEANIACW"]
 rules_url = "https://www.oceaniadxcontest.com/"
 duration_minutes = 1440
-default_start_utc = "08:00"
+default_start_utc = "06:00"
 bands = ["160m", "80m", "40m", "20m", "15m", "10m"]
 modes = ["CW"]
 exchange = ["rst", "serial"]
@@ -30,13 +29,13 @@ per = ["band"]
 formula = "points_times_mults"
 
 [scoring.points]
-kind = "region"
-same_country = 0
-same_continent = 1
-other_continent = 3
+kind = "fixed"
+base = 1
+band = { "160m" = 20, "80m" = 10, "40m" = 5, "20m" = 1, "15m" = 2, "10m" = 3 }
 
+# Each WPX prefix, once per band.
 [multiplier]
-kind = "cq_zone"
+kind = "prefix"
 per = ["band"]
 
 [[categories]]
@@ -73,4 +72,4 @@ default = "ONE"
 [[schedule]]
 month = 10
 weekend = "second"
-at = ["08:00"]
+at = ["06:00"]

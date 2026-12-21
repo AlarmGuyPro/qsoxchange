@@ -402,26 +402,29 @@ fn n1mm_cqww() {
 }
 
 #[test]
-fn oceania_dx_points_zones_and_who_can_work_whom() {
+fn oceania_dx_points_by_band_prefixes_and_who_can_work_whom() {
+    // The 2026 rules, and N1MM+'s scoring of a real log: points by band, WPX prefixes once per band.
     let d = def("oceania-dx-ssb");
     let s = setup("oceania-dx-ssb", "VK3AAA", "");
     let q = [
-        qso(1, 1, "VK2XYZ", "40m", "PH", "", ""),  // own country: 0 points, but its zone counts
-        qso(2, 2, "ZL1ABC", "40m", "PH", "", ""),  // another Oceania country: 1
-        qso(3, 3, "DL1ABC", "40m", "PH", "", ""),  // outside Oceania: 3, zone 14
-        qso(4, 4, "G3ABC", "40m", "PH", "", ""),   // zone 14 again on 40m: no new multiplier
-        qso(5, 5, "G3ABC", "20m", "PH", "", ""),   // zone 14 on another band counts
+        qso(1, 1, "VK2XYZ", "40m", "PH", "", ""),  // Oceania too: 5 on 40 m, prefix VK2
+        qso(2, 2, "ZL1ABC", "40m", "PH", "", ""),  // 5, ZL1
+        qso(3, 3, "DL1ABC", "20m", "PH", "", ""),  // 1 on 20 m, DL1
+        qso(4, 4, "DL1XYZ", "20m", "PH", "", ""),  // DL1 again on 20 m: no new multiplier
+        qso(5, 5, "DL1XYZ", "10m", "PH", "", ""),  // 3 on 10 m, DL1 on another band counts
+        qso(6, 6, "G3ABC", "160m", "PH", "", ""),  // 20 on 160 m
+        qso(7, 7, "G3ABC", "80m", "PH", "", ""),   // 10 on 80 m
+        qso(8, 8, "G3ABC", "15m", "PH", "", ""),   // 2 on 15 m
     ];
     let e = run(&d, &s, &q);
     let points: Vec<f64> = e.results.iter().map(|r| r.points).collect();
-    assert_eq!(points, [0.0, 1.0, 3.0, 3.0, 3.0]);
-    // 40m: zones 30, 32, 14; 20m: zone 14.
-    assert_eq!(e.score.groups[0].mults, 4);
+    assert_eq!(points, [5.0, 5.0, 1.0, 1.0, 3.0, 20.0, 10.0, 2.0]);
+    assert_eq!(e.results.iter().map(|r| r.new_mults).sum::<u32>(), 7);
     // Outside Oceania, only Oceania can be worked.
     let outside = setup("oceania-dx-ssb", "DL9AAA", "");
     let e = run(&d, &outside, &[qso(1, 1, "G3ABC", "20m", "PH", "", ""), qso(2, 2, "ZL1ABC", "20m", "PH", "", "")]);
     assert!(e.results[0].invalid.as_deref().unwrap().contains("Oceania"));
-    assert_eq!(e.results[1].points, 3.0);
+    assert_eq!(e.results[1].points, 1.0);
 }
 
 /// The ADIF import as the "Import log file" button does it: contest and start from the
