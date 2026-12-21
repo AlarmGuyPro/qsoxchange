@@ -57,6 +57,8 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **Periods and blocks:** in contests run in operating periods or time blocks (the NZART and WIA field days,
   Trans-Tasman, the Memorial and Sangster), Contest time shows the period or block you're in and the time left, or
   the break and when the next period starts, and when each station can be worked again.
+- **When bands were open, in the contest report:** a grid of each band hour by hour, the brighter the more contacts,
+  to everywhere or one continent.
 - **9A DX Contest** (Croatian DX Contest, the third full weekend of December): CW and SSB on 160 to 10 m, each
   station once per band and mode. Everyone outside Croatia sends their ITU zone; 9A stations send their county, as
   its number-plate letters (ZG for Zagreb), checked against the 34 in the rules. Points by band and by who's in 9A,

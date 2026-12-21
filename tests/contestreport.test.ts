@@ -1,7 +1,7 @@
 // The end-of-contest report: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bestWindow, contestReport, reportText } from "../src/lib/contestreport.ts";
+import { bestWindow, contestReport, openings, reportText } from "../src/lib/contestreport.ts";
 import type { QsoRow, Score } from "../src/lib/api.ts";
 
 const START = Date.parse("2026-10-24T00:00:00Z");
@@ -94,4 +94,20 @@ test("operators, and the year before", () => {
   assert.match(text, /CQ WW DX SSB: VK2YI/);
   assert.match(text, /Against 2025: -35 QSOs, -17 mults/);
   assert.match(text, /Operators: VK2ABC 2/);
+});
+
+test("openings: each band's contacts hour by hour, on one continent or all", () => {
+  const rows = [
+    q(5, "JA1AAA", "20m"),
+    q(70, "DL1AAA", "40m", { cont: "EU" }),
+    q(75, "DL2AAA", "40m", { cont: "EU" }),
+    q(130, "JA2AAA", "20m"),
+    q(135, "XX9ZZZ", "20m", { invalid: "x" }),
+  ];
+  const all = openings(rows, START, 3, ["40m", "20m"]);
+  assert.deepEqual(all, [
+    { band: "40m", counts: [0, 2, 0] },
+    { band: "20m", counts: [1, 0, 1] },
+  ]);
+  assert.deepEqual(openings(rows, START, 3, ["40m", "20m"], "EU"), [{ band: "40m", counts: [0, 2, 0] }]);
 });

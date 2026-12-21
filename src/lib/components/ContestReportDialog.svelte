@@ -2,7 +2,7 @@
   import Modal from "./Modal.svelte";
   import { api, type ContestRun, type LogView } from "$lib/api";
   import { hm } from "$lib/contestinfo";
-  import { contestReport, reportText } from "$lib/contestreport";
+  import { contestReport, openings, reportText } from "$lib/contestreport";
 
   /** How the contest went, after it (or so far, during it): the score, each band, the rate hour by hour, time on
    * and off, the slow hours, the operators, where the contacts were, dupes, and the year before. As text, to paste
@@ -40,6 +40,12 @@
   const local = (t: number) => new Date(t).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
   const z = (t: number) => `${new Date(t).toISOString().slice(11, 16)}Z`;
   const signed = (n: number) => (n > 0 ? `+${n.toLocaleString()}` : n.toLocaleString());
+
+  // When each band was open: band by hour, to all continents or one.
+  let cont = $state("");
+  let grid = $derived(openings(view.qsos, r.start, r.hours.length, view.contest.bands, cont));
+  let gridTop = $derived(Math.max(1, ...grid.flatMap((g) => g.counts)));
+  const CONTINENTS: Record<string, string> = { EU: "Europe", NA: "North America", SA: "South America", AS: "Asia", AF: "Africa", OC: "Oceania" };
 
   let copied = $state(false);
   async function copy() {
@@ -113,6 +119,32 @@
       {#each r.bands as b (b.band)}<span><i style:background={bandColour[b.band]}></i>{b.band}</span>{/each}
     </p>
   </div>
+
+  <h4>
+    When bands were open
+    <select bind:value={cont} aria-label="Contacts with" title="Contacts with every continent, or one: when each band was open to it">
+      <option value="">to everywhere</option>
+      {#each r.continents as [c] (c)}<option value={c}>to {CONTINENTS[c] ?? c}</option>{/each}
+    </select>
+  </h4>
+  {#if grid.length}
+    <div class="open" style:grid-template-columns="3.5em repeat({r.hours.length}, 1fr)">
+      {#each grid as g (g.band)}
+        <span class="ob mono">{g.band}</span>
+        {#each g.counts as n, i (i)}
+          <span
+            class="oc"
+            style:opacity={n ? 0.18 + 0.82 * (n / gridTop) : 1}
+            class:none={!n}
+            title="{g.band}, {z(r.start + i * 3_600_000)}: {n} QSO{n === 1 ? '' : 's'}{cont ? ` with ${CONTINENTS[cont] ?? cont}` : ''}"
+          ></span>
+        {/each}
+      {/each}
+    </div>
+    <div class="axis"><span>{z(r.start)}</span><span>each square an hour; the brighter, the more contacts</span><span>{z(r.end)}</span></div>
+  {:else}
+    <p class="small muted">No contacts{cont ? ` with ${CONTINENTS[cont] ?? cont}` : ""}.</p>
+  {/if}
 
   <div class="cols">
     <section>
@@ -284,6 +316,28 @@
     border-radius: 2px;
     margin-right: 4px;
     vertical-align: middle;
+  }
+  .open {
+    display: grid;
+    gap: 2px;
+    align-items: center;
+  }
+  .ob {
+    font-size: 0.75rem;
+  }
+  .oc {
+    height: 14px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  .oc.none {
+    background: color-mix(in srgb, var(--muted) 12%, transparent);
+  }
+  h4 select {
+    margin-left: 8px;
+    font-size: 0.75rem;
+    text-transform: none;
+    letter-spacing: 0;
   }
   .cols {
     display: grid;

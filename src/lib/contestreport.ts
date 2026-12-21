@@ -224,3 +224,19 @@ export function reportText(r: Report): string {
   lines.push("", "73 de " + r.call);
   return lines.join("\n");
 }
+
+/** When each band was open, from the log: valid contacts on each band in each hour of the contest, with stations on
+ * one continent or on all. For the report's grid of band by hour. */
+export function openings(qsos: QsoRow[], start: number, hours: number, bands: string[], cont = ""): { band: string; counts: number[] }[] {
+  const rows = new Map<string, number[]>();
+  for (const q of qsos) {
+    if (q.qtc || q.dupe || q.invalid || (cont && q.cont !== cont)) continue;
+    const h = Math.floor((Date.parse(q.time) - start) / HOUR);
+    if (h < 0 || h >= hours) continue;
+    const row = rows.get(q.band) ?? Array<number>(hours).fill(0);
+    row[h]++;
+    rows.set(q.band, row);
+  }
+  const rank = (b: string) => bands.indexOf(b) + 1 || 99;
+  return [...rows].sort((a, b) => rank(a[0]) - rank(b[0])).map(([band, counts]) => ({ band, counts }));
+}
