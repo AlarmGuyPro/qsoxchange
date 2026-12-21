@@ -4597,4 +4597,101 @@ mod tests {
         assert!(hunted_parks(&adif).is_empty() && !adif.contains_key("SIG"));
         assert!(set_places(&mut adif, &PlaceEdit { park: "park".into(), ..Default::default() }).unwrap_err().starts_with("Park"));
     }
+
+    /// Every contest in real N1MM+ databases, imported as Log › Import does and scored, against N1MM's own points and
+    /// multipliers, contact by contact. Run by hand:
+    /// `QSOX_S3DB=folder QSOX_CTY=cty.csv cargo test n1mm_databases -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn n1mm_databases() {
+        let (Ok(folder), Ok(cty)) = (std::env::var("QSOX_S3DB"), std::env::var("QSOX_CTY")) else {
+            println!("QSOX_S3DB and QSOX_CTY are needed");
+            return;
+        };
+        let mut files: Vec<_> = std::fs::read_dir(&folder).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("s3db"))).collect();
+        files.sort();
+        for file in files {
+            let contests = match crate::n1mm::read(&file, &std::env::temp_dir()) {
+                Ok(c) => c,
+                Err(e) => {
+                    println!("{}: {e}", file.display());
+                    continue;
+                }
+            };
+            for c in contests.into_iter().filter(|c| !c.records.is_empty()) {
+                let dir = std::env::temp_dir().join(format!("qsox-n1mm-{}-{}", std::process::id(), rand_suffix()));
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::copy(&cty, dir.join("cty.csv")).unwrap();
+                let state = AppState::new(&dir, &dir);
+                *state.database.guard() = Some(Database::create(&dir.join("t.qsodb")).unwrap());
+                let label = format!("{} / {} ({} contacts)", file.file_name().unwrap().to_string_lossy(), c.name, c.records.len());
+                let done = match log_from_records(&state, b"", &c.records, c.station_call.clone(), c.cq_zone.clone(), c.sent_exchange.clone()) {
+                    Ok(d) => d,
+                    Err(e) => {
+                        println!("\n{label}\n  not imported: {e}");
+                        std::fs::remove_dir_all(&dir).ok();
+                        continue;
+                    }
+                };
+                let guard = state.log.guard();
+                let log = guard.as_ref().unwrap();
+                let eval = contest::engine::evaluate(&log.def, &log.setup, &log.qsos, &state.cty.guard());
+                // N1MM's figures for each contact, by call and time to the second.
+                let key = |call: &str, t: &str| format!("{}|{}", call.to_ascii_uppercase(), t);
+                let theirs: std::collections::HashMap<String, (f64, u32)> = c
+                    .records
+                    .iter()
+                    .filter(|r| !r.contains_key("APP_QSOX_QTC"))
+                    .map(|r| {
+                        let g = |k: &str| r.get(k).cloned().unwrap_or_default();
+                        let m = |k: &str| u32::from(g(k).parse::<i64>().unwrap_or(0) > 0);
+                        (key(&g("CALL"), &format!("{}{}", g("QSO_DATE"), g("TIME_ON"))), (g("APP_N1MM_POINTS").parse().unwrap_or(0.0), m("APP_N1MM_MULT1") + m("APP_N1MM_MULT2")))
+                    })
+                    .collect();
+                let (mut n1_points, mut n1_mults, mut our_points, mut our_mults, mut matched) = (0.0, 0u32, 0.0, 0u32, 0usize);
+                let mut differ = Vec::new();
+                for (q, r) in log.qsos.iter().zip(&eval.results) {
+                    if crate::contest::engine::qtc_series(q).is_some() {
+                        continue;
+                    }
+                    let Some(&(p, m)) = theirs.get(&key(&q.call, &q.time.format("%Y%m%d%H%M%S").to_string())) else { continue };
+                    matched += 1;
+                    n1_points += p;
+                    n1_mults += m;
+                    let ours = if r.dupe || r.invalid.is_some() { 0.0 } else { r.points };
+                    our_points += ours;
+                    our_mults += r.new_mults;
+                    if (ours - p).abs() > 0.001 || r.new_mults != m {
+                        differ.push(format!(
+                            "{} {} {} {}: N1MM {p} pts {m} mult, ours {ours} pts {} mult{}",
+                            q.time.format("%m-%d %H:%M"),
+                            q.band,
+                            q.call,
+                            q.rcvd_exch,
+                            r.new_mults,
+                            r.invalid.as_ref().or(r.warning.as_ref()).map_or(String::new(), |w| format!(" ({w})"))
+                        ));
+                    }
+                }
+                println!("\n{label} -> {} ({}), sent {:?}, {:?}", done.contest, log.def.id, log.setup.sent_number, done.summary);
+                println!(
+                    "  {} imported, {matched} matched. Points: N1MM {n1_points}, ours {our_points}. Mults: N1MM {n1_mults}, ours {our_mults}. Score ours {}. {} differ",
+                    log.qsos.len(),
+                    eval.score.total,
+                    differ.len()
+                );
+                for d in differ.iter().take(8) {
+                    println!("    {d}");
+                }
+                drop(guard);
+                std::fs::remove_dir_all(&dir).ok();
+            }
+        }
+    }
+
+    fn rand_suffix() -> u64 {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static N: AtomicU64 = AtomicU64::new(0);
+        N.fetch_add(1, Ordering::Relaxed)
+    }
 }
