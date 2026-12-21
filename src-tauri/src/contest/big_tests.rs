@@ -1996,3 +1996,26 @@ fn eu_dx() {
     let e = run(&d, &setup("eudx", "VK2YI", "59"), &[qso(1, 1, "DL1ABC", "20m", "CW", "", "XX99")]);
     assert!(e.results[0].warning.is_some());
 }
+
+#[test]
+fn holyland() {
+    let d = def("holyland");
+    let mut q = [
+        qso(1, 1, "4X1ABC", "20m", "CW", "", "F15RH"),
+        qso(2, 2, "JA1ABC", "20m", "CW", "", ""),
+        qso(3, 3, "VK3ABC", "20m", "CW", "", ""),
+    ];
+    for (i, x) in q.iter_mut().enumerate() {
+        x.rcvd_nr = (i + 1).to_string();
+    }
+    // From outside Israel: an Israeli station 8 (its Area and Israel multipliers), another continent 4, own country 1.
+    let e = run(&d, &setup("holyland", "VK2YI", ""), &q);
+    assert_eq!(e.results.iter().map(|r| (r.points, r.new_mults)).collect::<Vec<_>>(), [(8.0, 2), (4.0, 1), (1.0, 1)]);
+    // From Israel: DX 8, Asia 2, another Israeli station 1.
+    let mut q = [qso(1, 1, "DL1ABC", "20m", "CW", "", ""), qso(2, 2, "JA1ABC", "20m", "CW", "", ""), qso(3, 3, "4X1XYZ", "20m", "CW", "", "E14TA")];
+    for (i, x) in q.iter_mut().enumerate() {
+        x.rcvd_nr = (i + 1).to_string();
+    }
+    let e = run(&d, &setup("holyland", "4X1ABC", "F15RH"), &q);
+    assert_eq!(e.results.iter().map(|r| r.points).collect::<Vec<_>>(), [8.0, 2.0, 1.0]);
+}
