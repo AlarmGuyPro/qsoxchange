@@ -46,16 +46,16 @@ export const hiddenKey = (mode: ViewMode) => (mode === "advanced" ? OLD_HIDDEN_K
 /** The side panels each view hides until you change it: Minimal keeps only a contest's score and time. Park spots
  * are for an activation (the POTA view) and shown in an everyday log only when you bring them back. */
 export const VIEW_PRESET_HIDDEN: Record<ViewMode, string[]> = {
-  minimal: ["parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "contestBands", "onoff", "qsovalue", "pace", "missing", "gauges", "cluster", "dxped", "contests", "chase", "chat", "previous"],
+  minimal: ["parkspots", "dxcc", "bands", "info", "conditions", "grayline", "map", "rotator", "contestBands", "onoff", "qsovalue", "pace", "missing", "gauges", "cluster", "dxped", "contests", "chase", "chat", "previous"],
   standard: ["parkspots", "conditions", "rotator", "dxped", "chat"],
   advanced: ["parkspots"],
   // An activation: its progress and who's been worked before, and nothing to scroll past in a pile-up.
-  pota: ["dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "contestBands", "cluster", "dxped", "chase", "chat", "contests"],
+  pota: ["dxcc", "bands", "info", "conditions", "grayline", "map", "rotator", "score", "time", "contestBands", "cluster", "dxped", "chase", "chat", "contests"],
 };
 
 /** Panels a view came to hide after its list could already be saved: each is added to a saved list once, so
  * someone who brings it back keeps it. */
-const LATER_HIDDEN: Record<ViewMode, string[]> = { minimal: ["parkspots", "pace", "missing", "gauges", "contests", "onoff", "qsovalue"], standard: ["parkspots"], advanced: ["parkspots"], pota: ["contests"] };
+const LATER_HIDDEN: Record<ViewMode, string[]> = { minimal: ["parkspots", "pace", "missing", "gauges", "contests", "onoff", "qsovalue", "grayline"], standard: ["parkspots"], advanced: ["parkspots"], pota: ["contests", "grayline"] };
 
 /** A view's saved hidden list with the panels it has come to hide since added, once each. */
 export function withLaterHidden(mode: ViewMode, saved: string[]): string[] {

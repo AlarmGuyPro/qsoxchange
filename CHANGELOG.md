@@ -59,6 +59,8 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   the break and when the next period starts, and when each station can be worked again.
 - **When bands were open, in the contest report:** a grid of each band hour by hour, the brighter the more contacts,
   to everywhere or one continent.
+- **Gray line, for DX:** a panel in everyday logs with the countries you need (never worked, or not confirmed) in
+  the gray line with you now, and at your next sunset and sunrise: the times for a long-path or low-band contact.
 - **9A DX Contest** (Croatian DX Contest, the third full weekend of December): CW and SSB on 160 to 10 m, each
   station once per band and mode. Everyone outside Croatia sends their ITU zone; 9A stations send their county, as
   its number-plate letters (ZG for Zagreb), checked against the 34 in the rules. Points by band and by who's in 9A,

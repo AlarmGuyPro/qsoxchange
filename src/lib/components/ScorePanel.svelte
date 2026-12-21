@@ -55,6 +55,7 @@
   import OnOffPanel from "./OnOffPanel.svelte";
   import QsoValuePanel from "./QsoValuePanel.svelte";
   import PeriodCountdown from "./PeriodCountdown.svelte";
+  import GrayLinePanel from "./GrayLinePanel.svelte";
   import ChasePanel from "./ChasePanel.svelte";
   import PopOutButton from "./PopOutButton.svelte";
   import ActivationPanel from "./ActivationPanel.svelte";
@@ -308,12 +309,13 @@
     | "cluster"
     | "dxped"
     | "contests"
+    | "grayline"
     | "chase"
     | "chat"
     | "rotator"
     | "previous";
   /** The order they come in until they're moved: general logs' tiles and contest logs' in one list. */
-  const DEFAULT_ORDER: TileId[] = ["pota", "sota", "park", "parkspots", "dxcc", "bands", "info", "conditions", "map", "rotator", "score", "time", "pace", "missing", "gauges", "contestBands", "onoff", "qsovalue", "cluster", "dxped", "contests", "chase", "chat", "previous"];
+  const DEFAULT_ORDER: TileId[] = ["pota", "sota", "park", "parkspots", "dxcc", "bands", "info", "conditions", "grayline", "map", "rotator", "score", "time", "pace", "missing", "gauges", "contestBands", "onoff", "qsovalue", "cluster", "dxped", "contests", "chase", "chat", "previous"];
 
   function savedOrder(): TileId[] {
     try {
@@ -349,6 +351,7 @@
     cluster: "DX cluster",
     dxped: "DXpeditions",
     contests: "Contests",
+    grayline: "Gray line",
     chase: "Chase list",
     chat: "Chat",
     rotator: "Rotator",
@@ -415,6 +418,9 @@
         return !clusterInMiddle && shows(t);
       case "dxped":
         return shows(t);
+      // The gray line with the countries you need: for DX, in an everyday log.
+      case "grayline":
+        return general && !only && !pota && !sota;
       // What's on, in any log: a contest heard on the air, or one to plan for.
       case "contests":
         return contests.some((c) => c.schedule?.length) && !only;
@@ -801,6 +807,8 @@
       {general}
       locator={view.setup.station.locator}
     />
+  {:else if id === "grayline"}
+    <GrayLinePanel {view} />
   {:else if id === "contests"}
     <ContestsPanel {contests} onstart={onstartcontest} />
   {:else if id === "dxped"}
