@@ -56,6 +56,9 @@ pub struct PairedWith {
     /// Where the desktop was reached, for sending straight to it (empty if paired by file).
     #[serde(default)]
     pub address: String,
+    /// The desktop's own public key (base64), for knowing it's the desktop that answers (empty if paired by file).
+    #[serde(default)]
+    pub desktop_key: String,
     pub paired: String,
 }
 
@@ -79,6 +82,41 @@ pub fn new_key() -> Result<(String, String), String> {
 fn key_pair(key: &str) -> Result<Ed25519KeyPair, String> {
     let pkcs8 = B64.decode(key).map_err(|_| "This device's key is damaged: pair it again".to_string())?;
     Ed25519KeyPair::from_pkcs8(&pkcs8).map_err(|_| "This device's key is damaged: pair it again".to_string())
+}
+
+/// Where the desktop keeps its own signing key, made the first time a device pairs with it over the network.
+const DESKTOP_KEY: &str = "handoff_desktop_key";
+
+/// On the desktop: its own signing key (PKCS#8, base64) and the public half (base64), made the first time.
+pub fn desktop_key(db: &Database) -> Result<(String, String), String> {
+    if let Some(key) = db.meta(DESKTOP_KEY)?.filter(|k| !k.is_empty()) {
+        let public = B64.encode(key_pair(&key)?.public_key().as_ref());
+        return Ok((key, public));
+    }
+    let (key, public) = new_key()?;
+    db.set_meta(DESKTOP_KEY, &key)?;
+    Ok((key, public))
+}
+
+/// Sign `message` with a key from `new_key` (base64 signature).
+pub fn sign(key: &str, message: &[u8]) -> Result<String, String> {
+    Ok(B64.encode(key_pair(key)?.sign(message).as_ref()))
+}
+
+/// Whether `signature` (base64) is `public_key`'s (base64) over `message`.
+pub fn verify(public_key: &str, message: &[u8], signature: &str) -> bool {
+    match (B64.decode(public_key.trim()), B64.decode(signature.trim())) {
+        (Ok(k), Ok(sig)) => UnparsedPublicKey::new(&ED25519, &k).verify(message, &sig).is_ok(),
+        _ => false,
+    }
+}
+
+/// On the desktop: a paired (not unpaired) device's public key.
+pub fn device_key(db: &Database, id: &str) -> Result<Option<String>, String> {
+    db.conn()
+        .query_row("SELECT public_key FROM paired_device WHERE id = ?1 AND unpaired IS NULL", [id], |r| r.get(0))
+        .optional()
+        .map_err(err)
 }
 
 /// On the remote: who it's paired with, if anyone.
@@ -194,6 +232,12 @@ pub struct Incoming {
 }
 
 /// On the desktop: check a hand-off file and say what's in it.
+/// The sending device's name from a hand-off's header, unchecked; for
+/// telling the person who a refused hand-off claimed to be from.
+pub fn inspect_device_name(text: &str) -> String {
+    header_fields(text).get(DEVICE_NAME).cloned().unwrap_or_default()
+}
+
 pub fn inspect(db: &Database, text: &str) -> Result<Incoming, String> {
     let head = header_fields(text);
     let get = |k: &str| head.get(k).cloned().unwrap_or_default();
@@ -353,6 +397,7 @@ mod tests {
                 device_name: "Field laptop".into(),
                 key,
                 address: String::new(),
+                desktop_key: String::new(),
                 paired: now(),
             },
         )

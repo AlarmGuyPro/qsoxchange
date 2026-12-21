@@ -69,6 +69,12 @@
     type CabrilloFinding,
     type DeviceStatus,
     type HandoffPreview,
+    type PairRequest,
+    type HandoffReceived,
+    PAIR_REQUEST_EVENT,
+    PAIR_CLOSED_EVENT,
+    HANDOFF_RECEIVED_EVENT,
+    fillView,
   } from "$lib/api";
   import RoleBanner from "$lib/components/RoleBanner.svelte";
   import EntryLine from "$lib/components/EntryLine.svelte";
@@ -322,6 +328,10 @@
   let devices = $state<DeviceStatus | null>(null);
   /** A hand-off file checked and waiting to be taken. */
   let handoff = $state<{ path: string; preview: HandoffPreview } | null>(null);
+  /** On the main logger: field computers asking to pair, each with the code its screen shows. */
+  let pairAsks = $state<PairRequest[]>([]);
+  /** On the main logger: what a field computer just sent, to say so and offer its log. */
+  let received = $state<HandoffReceived | null>(null);
   let joinDialog = $state(false);
   /** Who has joined the log this computer is sharing. */
   let sharedOperators = $state<string[]>([]);
@@ -791,6 +801,18 @@
     const unlisten = listen<RigStatus>(RIG_STATUS_EVENT, (e) => (rig = e.payload));
     // A log double-clicked while QSOXchange is open.
     const unlistenClose = listen<string>(CONFIRM_CLOSE_EVENT, (e) => (closeAsk = e.payload));
+    // On the main logger: a field computer asking to pair, the ask ending, and what one sent.
+    const unlistenPairAsk = listen<PairRequest>(PAIR_REQUEST_EVENT, (e) => (pairAsks = [...pairAsks, e.payload]));
+    const unlistenPairClosed = listen<{ id: number }>(PAIR_CLOSED_EVENT, (e) => (pairAsks = pairAsks.filter((a) => a.id !== e.payload.id)));
+    const unlistenReceived = listen<HandoffReceived>(HANDOFF_RECEIVED_EVENT, (e) => {
+      const r = e.payload;
+      if (r.view) setView(fillView(r.view));
+      const n = r.added === 1 ? "1 new contact" : `${r.added.toLocaleString()} new contacts`;
+      say(`${r.device_name || "A field computer"} sent ${n}`);
+      // Said in a window too, with the log to open, unless they went into the log that's open.
+      if (!r.view && r.added > 0) received = r;
+      refreshDatabase().catch(() => {});
+    });
     const unlistenOpen = listen(OPEN_FILE_EVENT, async () => {
       const path = await api.takePendingOpen();
       if (path) await openPath(path);
@@ -935,6 +957,9 @@
       unlisten.then((f) => f());
       unlistenClose.then((f) => f());
       unlistenOpen.then((f) => f());
+      unlistenPairAsk.then((f) => f());
+      unlistenPairClosed.then((f) => f());
+      unlistenReceived.then((f) => f());
       unlistenSpots.then((f) => f());
       unlistenCluster.then((f) => f());
       unlistenClubLog.then((f) => f());
@@ -1672,18 +1697,36 @@
     api.deviceStatus().then((s) => (devices = s)).catch(() => (devices = null));
   });
 
-  /** On a field computer: the open log as a signed file for the desktop. */
+  /** On a field computer: send the open log to the main logger, over the network. */
+  async function sendToMainLogger() {
+    say("Sending to the main logger…");
+    try {
+      const r = await api.handoffSend();
+      const n = r.added === 1 ? "1 new contact" : `${r.added.toLocaleString()} new contacts`;
+      say(`Sent: the main logger took ${n} into “${r.log_name}”${r.repeats ? `; ${r.repeats.toLocaleString()} it had already` : ""}`);
+    } catch (e) {
+      say(`${errorText(e)}. No network? Use Log › Save a hand-off file… instead.`, true);
+    }
+  }
+
+  function answerPairing(id: number, accept: boolean) {
+    pairAsks = pairAsks.filter((a) => a.id !== id);
+    api.handoffPairAnswer(id, accept).catch(() => {});
+    if (accept) say("Accepted: they're paired once the field computer accepts too");
+  }
+
+  /** On a field computer: the open log as a signed file for the main logger, for when there's no network. */
   async function sendToDesktop() {
     const safe = (view?.name ?? "log").replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "log";
     const path = await save({
-      title: "Save the hand-off for your desktop",
+      title: "Save a hand-off file for your main logger",
       defaultPath: `${safe}-handoff.adi`,
       filters: [{ name: "ADIF hand-off", extensions: ["adi"] }],
     });
     if (!path) return;
     try {
       const n = await api.handoffWrite(withExt(path, "adi"));
-      say(`Saved ${n === 1 ? "1 contact" : `${n.toLocaleString()} contacts`} for the desktop: open the file there with Log › Take a hand-off…`);
+      say(`Saved ${n === 1 ? "1 contact" : `${n.toLocaleString()} contacts`}: open the file on the main logger with Log › Take a hand-off file…`);
     } catch (e) {
       say(errorText(e), true);
     }
@@ -2695,6 +2738,41 @@
     />
   {/await}
 {/if}
+{#if received}
+  {@const r = received}
+  <Modal title="Contacts from the field" top onclose={() => (received = null)}>
+    <div class="pair-ask">
+      <p>
+        <strong>{r.device_name || "A field computer"}</strong> sent {r.added === 1 ? "1 new contact" : `${r.added.toLocaleString()} new contacts`}
+        into {r.new_log ? "a new log," : ""} “{r.log_name}”{r.repeats ? `; ${r.repeats.toLocaleString()} ${r.repeats === 1 ? "was" : "were"} here already` : ""}.
+      </p>
+    </div>
+    {#snippet footer()}
+      <button onclick={() => (received = null)}>OK</button>
+      <button
+        class="primary"
+        onclick={() => {
+          const id = r.log_id;
+          received = null;
+          openLogById(id);
+        }}>Open that log</button
+      >
+    {/snippet}
+  </Modal>
+{/if}
+{#each pairAsks.slice(0, 1) as ask (ask.id)}
+  <Modal title="Pair a field computer?" top onclose={() => answerPairing(ask.id, false)}>
+    <div class="pair-ask">
+      <p><strong>{ask.device_name}</strong> wants to pair with this computer and send it contacts.</p>
+      <p class="pair-code">{ask.code}</p>
+      <p class="muted">Accept only if the field computer shows the same code.</p>
+    </div>
+    {#snippet footer()}
+      <button onclick={() => answerPairing(ask.id, false)}>Refuse</button>
+      <button class="primary" onclick={() => answerPairing(ask.id, true)}>Accept</button>
+    {/snippet}
+  </Modal>
+{/each}
 {#if shareDialog}
   {#await import("$lib/components/ShareDialog.svelte") then { default: ShareDialog }}
     <ShareDialog
@@ -3062,10 +3140,14 @@
       <button role="menuitem" onclick={() => menuDo(chooseAdifImport)} disabled={!view || joined} title={joined ? "The host imports contacts" : "Add contacts from an ADIF file to this log"}>Import ADIF…</button>
       <button role="menuitem" onclick={() => menuDo(() => (adifDialog = { kind: "export" }))} disabled={!view || joined} title={joined ? "The host exports the log" : ""}>Export ADIF…</button>
       {#if devices?.paired_with}
-        <button role="menuitem" onclick={() => menuDo(sendToDesktop)} disabled={!view || joined} title="Save this log's contacts as a signed file for your desktop (Settings › Other devices pairs it)">Send to desktop…</button>
+        <hr />
+        {#if devices.paired_with.address}
+          <button role="menuitem" onclick={() => menuDo(sendToMainLogger)} disabled={!view || joined} title="Send this log's new contacts to {devices.paired_with.desktop_name || 'your main logger'} over the network">Send to main logger</button>
+        {/if}
+        <button role="menuitem" onclick={() => menuDo(sendToDesktop)} disabled={!view || joined} title="No network? Save this log as a signed file to carry to your main logger">Save a hand-off file…</button>
       {/if}
       {#if devices?.devices.some((d) => !d.unpaired)}
-        <button role="menuitem" onclick={() => menuDo(takeHandoff)} disabled={joined} title="Add the contacts a paired field computer sent">Take a hand-off…</button>
+        <button role="menuitem" onclick={() => menuDo(takeHandoff)} disabled={joined} title="Add the contacts in a hand-off file a paired field computer saved">Take a hand-off file…</button>
       {/if}
       {#if view?.contest.number_rules === "pota"}
         <hr />
@@ -3194,6 +3276,22 @@
 {/if}
 
 <style>
+  .pair-ask {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(380px, 85vw);
+  }
+  .pair-ask p {
+    margin: 0;
+  }
+  .pair-code {
+    font-size: 2rem;
+    font-family: var(--mono, monospace);
+    letter-spacing: 0.1em;
+    text-align: center;
+    color: var(--accent);
+  }
   .app {
     display: grid;
     grid-template-rows: auto auto 1fr;

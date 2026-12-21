@@ -375,7 +375,7 @@ export function fillRow(r: Partial<QsoRow>): QsoRow {
   return { ...ROW_DEFAULTS, ...RESULT_DEFAULTS, ...r } as QsoRow;
 }
 
-function fillView(v: LogView): LogView {
+export function fillView(v: LogView): LogView {
   return { ...v, qsos: v.qsos.map(fillRow) };
 }
 
@@ -658,7 +658,7 @@ export interface DeviceStatus {
   /** This database's own ID: the start of every record ID made here. */
   this_id: string;
   /** The desktop this computer hands its contacts to, if it's paired as a remote. */
-  paired_with: { device_name: string; desktop_name: string; paired: string } | null;
+  paired_with: { device_name: string; desktop_name: string; paired: string; address: string } | null;
   /** The devices paired with this computer, if it's the desktop. */
   devices: PairedDevice[];
 }
@@ -686,6 +686,45 @@ export interface HandoffResult {
   /** The open log, if the contacts went into it. */
   view: LogView | null;
 }
+
+/** The main logger's listening for its field computers. */
+export interface ListenStatus {
+  on: boolean;
+  /** The name field computers find it by. */
+  name: string;
+  /** The one port it listens on, TCP and UDP: 7374 unless chosen otherwise. */
+  port: number;
+  /** Its addresses on the network, to type on a field computer if finding it doesn't work. */
+  addresses: string[];
+}
+
+/** A main logger that answered on the network. */
+export interface FoundLogger {
+  name: string;
+  address: string;
+}
+
+/** A field computer asking the main logger to pair: the code its screen shows too. */
+export interface PairRequest {
+  id: number;
+  device_name: string;
+  code: string;
+}
+
+/** A hand-off a field computer sent over the network, taken. */
+export interface HandoffReceived {
+  device_name: string;
+  log_id: number;
+  log_name: string;
+  added: number;
+  repeats: number;
+  new_log: boolean;
+  view: LogView | null;
+}
+
+export const PAIR_REQUEST_EVENT = "handoff-pair-request";
+export const PAIR_CLOSED_EVENT = "handoff-pair-closed";
+export const HANDOFF_RECEIVED_EVENT = "handoff-received";
 
 export interface ImportResult {
   summary: ImportSummary;
@@ -1400,6 +1439,15 @@ export const api = {
   handoffInspect: (path: string) => invoke<HandoffPreview>("handoff_inspect", { path }),
   handoffReceive: (path: string, into: HandoffInto | null) =>
     invoke<HandoffResult>("handoff_receive", { path, into }).then((r) => ({ ...r, view: r.view ? fillView(r.view) : null })),
+  handoffSend: () => invoke<{ added: number; repeats: number; log_name: string }>("handoff_send"),
+  handoffListenStatus: () => invoke<ListenStatus>("handoff_listen_status"),
+  handoffSetListening: (on: boolean, name: string | null, port: number | null = null) =>
+    invoke<ListenStatus>("handoff_set_listening", { on, name, port }),
+  handoffPairAnswer: (id: number, accept: boolean) => invoke<void>("handoff_pair_answer", { id, accept }),
+  handoffFind: () => invoke<FoundLogger[]>("handoff_find"),
+  handoffPairStart: (address: string, deviceName: string) =>
+    invoke<{ code: string; desktop_name: string }>("handoff_pair_start", { address, deviceName }),
+  handoffPairFinish: (accept: boolean) => invoke<DeviceStatus>("handoff_pair_finish", { accept }),
   /** Say a QTC line (or header) over the radio with the computer's own speech, through the voice keyer. */
   qtcSpeak: (text: string) => invoke<void>("qtc_speak", { text }),
   /** Sharing the open log with other computers (the host's side). */

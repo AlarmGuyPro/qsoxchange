@@ -1090,13 +1090,14 @@ pub fn database_status(state: State<AppState>) -> CmdResult<DatabaseState> {
 // These do real work (files, the database, scoring a whole log), so they run off the window's
 // main thread: it stays responsive while a big log opens, imports or exports.
 #[tauri::command(async)]
-pub fn database_open(state: State<AppState>, path: Option<String>, create: bool) -> CmdResult<DatabaseState> {
+pub fn database_open(app: AppHandle, state: State<AppState>, path: Option<String>, create: bool) -> CmdResult<DatabaseState> {
     let path = path.map(PathBuf::from).unwrap_or_else(|| default_database_path(&state));
     let db = if create && !path.exists() { Database::create(&path)? } else { Database::open(&path)? };
     *state.log.guard() = None;
     *state.database.guard() = Some(db);
     state.remember_database(&path);
     state.back_up_soon(false);
+    crate::handoff_net::autostart(&app);
     database_state_of(&state)
 }
 
@@ -2794,6 +2795,8 @@ pub struct PairedWithView {
     device_name: String,
     desktop_name: String,
     paired: String,
+    /// The main logger's address, if it was paired over the network: empty if paired with a file.
+    address: String,
 }
 
 fn device_status_of(db: &Database) -> CmdResult<DeviceStatus> {
@@ -2803,6 +2806,7 @@ fn device_status_of(db: &Database) -> CmdResult<DeviceStatus> {
             device_name: p.device_name,
             desktop_name: p.desktop_name,
             paired: p.paired,
+            address: p.address,
         }),
         devices: crate::handoff::paired_devices(db)?,
     })
@@ -2848,6 +2852,7 @@ pub fn device_pairing_file(state: State<AppState>, path: String, device_name: St
                 device_name: name.into(),
                 key,
                 address: String::new(),
+                desktop_key: String::new(),
                 paired: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             },
         )?;
@@ -2891,6 +2896,65 @@ pub fn handoff_write(state: State<AppState>, path: String) -> CmdResult<usize> {
     Ok(qsos.len())
 }
 
+/// On a field computer: send the open log to the main logger it's paired with, over the network.
+#[tauri::command]
+pub async fn handoff_send(state: State<'_, AppState>) -> CmdResult<crate::handoff_net::Sent> {
+    let (log_id, name, def, setup, qsos) =
+        with_log(&state, |log| Ok((log.log_id, log.name.clone(), log.def.clone(), log.setup.clone(), log.qsos.clone())))?;
+    let (text, paired, device_id) = with_database(&state, |db| {
+        let paired = crate::handoff::paired_with(db)?.ok_or("This computer isn't paired with a main logger")?;
+        let text = crate::handoff::write(db, log_id, &name, &def, &setup, &qsos, &state.cty.guard(), VERSION)?;
+        Ok((text, paired, db.origin().to_string()))
+    })?;
+    crate::handoff_net::send_handoff(&paired, &device_id, text).await
+}
+
+/// On the main logger: whether it's listening for field computers, its name, port and addresses.
+#[tauri::command]
+pub fn handoff_listen_status(state: State<AppState>) -> CmdResult<crate::handoff_net::ListenStatus> {
+    Ok(crate::handoff_net::listen_status(&state))
+}
+
+/// On the main logger: start or stop listening for field computers, and its name and port (remembered with the database).
+#[tauri::command]
+pub fn handoff_set_listening(
+    app: AppHandle,
+    on: bool,
+    name: Option<String>,
+    port: Option<u16>,
+) -> CmdResult<crate::handoff_net::ListenStatus> {
+    crate::handoff_net::set_listening(&app, on, name, port)
+}
+
+/// On the main logger: the person's answer to a field computer asking to pair.
+#[tauri::command]
+pub fn handoff_pair_answer(id: u64, accept: bool) {
+    crate::handoff_net::answer(id, accept)
+}
+
+/// On a field computer: the main loggers listening on the home network.
+#[tauri::command]
+pub async fn handoff_find() -> CmdResult<Vec<crate::handoff_net::Found>> {
+    crate::handoff_net::find().await
+}
+
+/// On a field computer: ask the main logger at `address` to pair; returns the code to compare.
+#[tauri::command]
+pub async fn handoff_pair_start(
+    state: State<'_, AppState>,
+    address: String,
+    device_name: String,
+) -> CmdResult<crate::handoff_net::PairCode> {
+    crate::handoff_net::pair_start(&state, &address, &device_name).await
+}
+
+/// On a field computer: accept (or refuse) the code; once both ends accept, it's paired.
+#[tauri::command]
+pub async fn handoff_pair_finish(state: State<'_, AppState>, accept: bool) -> CmdResult<DeviceStatus> {
+    crate::handoff_net::pair_finish(&state, accept).await?;
+    with_database(&state, |db| device_status_of(db))
+}
+
 /// What a hand-off file holds, checked: from which device and log, and where it would go.
 #[derive(Serialize)]
 pub struct HandoffPreview {
@@ -2918,8 +2982,8 @@ pub fn handoff_inspect(state: State<AppState>, path: String) -> CmdResult<Handof
 #[derive(Serialize)]
 pub struct HandoffResult {
     #[serde(flatten)]
-    received: crate::handoff::Received,
-    view: Option<LogView>,
+    pub(crate) received: crate::handoff::Received,
+    pub(crate) view: Option<LogView>,
 }
 
 /// On the desktop: take a hand-off file's new contacts, into the log its log went to before or else `into`.
@@ -2930,12 +2994,21 @@ pub fn handoff_receive(
     into: Option<crate::handoff::Destination>,
 ) -> CmdResult<HandoffResult> {
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+    take_handoff(&state, &text, into)
+}
+
+/// Take a hand-off's new contacts (from a file, or sent over the network), and the open log's view if they went into it.
+pub(crate) fn take_handoff(
+    state: &AppState,
+    text: &str,
+    into: Option<crate::handoff::Destination>,
+) -> CmdResult<HandoffResult> {
     let defs = state.contests.guard().clone();
-    let received = with_database(&state, |db| {
+    let received = with_database(state, |db| {
         let cty = state.cty.guard();
         let (received, store) = crate::handoff::receive(
             db,
-            &text,
+            text,
             into,
             |id| defs.iter().find(|d| d.id == id).cloned(),
             Some(&cty),
