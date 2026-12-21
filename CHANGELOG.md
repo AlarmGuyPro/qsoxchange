@@ -51,6 +51,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   finish), kept for each contest. Pace shows where the target expects you by now, along last year's run where there
   is one (contests go faster some hours than others), otherwise evenly, and how far ahead or behind you are; more
   than 10% behind for half an hour, and it says so.
+- **The 10-minute rule, multi-operator single transmitter:** in a MULTI-OP entry with one transmitter, the entry line
+  shows how long the station must stay on its band (10 minutes from its first contact there), and turns red when
+  the entry line is on another band too soon.
 - **9A DX Contest** (Croatian DX Contest, the third full weekend of December): CW and SSB on 160 to 10 m, each
   station once per band and mode. Everyone outside Croatia sends their ITU zone; 9A stations send their county, as
   its number-plate letters (ZG for Zagreb), checked against the 34 in the rules. Points by band and by who's in 9A,

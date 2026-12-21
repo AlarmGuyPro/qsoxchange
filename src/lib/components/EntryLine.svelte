@@ -43,6 +43,7 @@
     contest,
     operators = [],
     operator = $bindable(""),
+    bandLock = null,
     setup,
     rig,
     logVersion,
@@ -70,6 +71,8 @@
     operators?: string[];
     /** Who's at the radio: logged with each contact. "" for the station itself. */
     operator?: string;
+    /** Multi-operator, single-transmitter: the band the 10-minute rule holds the station on, and until when. */
+    bandLock?: { band: string; until: number } | null;
     setup: LogSetup;
     rig: RigStatus;
     /** Changes whenever the log changes, so dupe checks are refreshed. */
@@ -306,6 +309,15 @@
       .then((infos) => current && (theirParks = refs.map((reference, i) => ({ reference, name: infos[i]?.name ?? "" }))))
       .catch(() => {});
     return () => (current = false);
+  });
+
+  // The 10-minute rule's countdown: ticks while it holds the station on a band.
+  let lockNow = $state(Date.now());
+  $effect(() => {
+    if (!bandLock) return;
+    lockNow = Date.now();
+    const t = setInterval(() => (lockNow = Date.now()), 10_000);
+    return () => clearInterval(t);
   });
 
   /** A park spot clicked in a log that isn't a park activation: the park the station's in, logged with it. */
@@ -827,6 +839,17 @@
       </button>
     {/each}
     <span class="rowend">
+      {#if bandLock && lockNow < bandLock.until}
+        {@const left = Math.ceil((bandLock.until - lockNow) / 60_000)}
+        <span
+          class="bandlock"
+          class:bad={band !== bandLock.band}
+          role="status"
+          title="Multi-operator, single transmitter: the station stays on a band 10 minutes from its first contact there. {band !== bandLock.band ? `A contact on ${band} now breaks the rule (the contest's multiplier station aside).` : ''}"
+        >
+          {band !== bandLock.band ? `Too soon: ${left} min more on ${bandLock.band}` : `${bandLock.band} ${left} min`}
+        </span>
+      {/if}
       {#if operators.length}
         <select
           class="oppick mono"
@@ -1472,6 +1495,19 @@
   .modepick {
     font-size: 0.82rem;
     padding: 3px 6px;
+  }
+  .bandlock {
+    font: 600 0.78rem ui-monospace, Menlo, monospace;
+    padding: 2px 7px;
+    border-radius: 4px;
+    color: var(--warn);
+    border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+    white-space: nowrap;
+  }
+  .bandlock.bad {
+    color: var(--bad);
+    border-color: var(--bad);
+    background: color-mix(in srgb, var(--bad) 14%, transparent);
   }
   .oppick {
     font-size: 0.82rem;

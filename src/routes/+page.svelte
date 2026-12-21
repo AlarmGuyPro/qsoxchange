@@ -111,6 +111,7 @@
   import { isMyCall, assistedNote } from "$lib/contestinfo";
   import { spotAllowed } from "$lib/spotfilter";
   import { rowMax, rowMin, watch, within } from "$lib/tilemin";
+  import { bandLock, multiSingle } from "$lib/bandrule";
   import { checkForUpdate, reviewUpdate, updates } from "$lib/updates.svelte";
 
   /** The operator's database and the logs in it: the start screen and the chooser show these. */
@@ -2443,6 +2444,7 @@
                 </div>
               {:else if b === "entry"}
                 <EntryLine
+                  bandLock={view && !view.contest.general && multiSingle(view.setup.categories) ? bandLock(view.qsos) : null}
                   {operators}
                   bind:operator
                   bind:this={entry}
