@@ -490,6 +490,13 @@
   );
   /** The hidden tiles that would be here otherwise: what can be brought back. */
   let restorable = $derived(only || strip ? [] : order.filter((t) => available(t) && off.includes(t) && !middle.includes(t)));
+  /** The multipliers first worked on each band: the contacts that were a new multiplier. Empty in a contest without. */
+  function bandMults(v: LogView): Map<string, number> {
+    const m = new Map<string, number>();
+    if (!v.contest.multiplier) return m;
+    for (const q of v.qsos) if (q.new_mult && !q.dupe && !q.invalid) m.set(q.band, (m.get(q.band) ?? 0) + 1);
+    return m;
+  }
   /** The tiles that can go in the middle, under the log. */
   const MIDDLE_OK: TileId[] = ["pace", "missing", "gauges", "contestBands", "onoff", "cluster"];
 
@@ -859,13 +866,18 @@
     </section>
   {:else if id === "contestBands"}
     {@const most = Math.max(1, ...view.score.by_band.map(([, n]) => n))}
+    {@const multsOn = bandMults(view)}
     <section>
       <h3>QSOs by band</h3>
-      <div class="byband">
-        {#each view.score.by_band as [band, n] (band)}
-          <span class="b">{band}</span>
+      <div class="byband" class:withmults={multsOn.size > 0}>
+        {#if multsOn.size}
+          <span></span><span></span><span class="head">QSOs</span><span class="head" title="Multipliers first worked on each band">Mults</span>
+        {/if}
+        {#each view.score.by_band as [b, n] (b)}
+          <span class="b">{b}</span>
           <span class="track"><span class="fill" style:width="{(n / most) * 100}%"></span></span>
           <span class="n mono">{n}</span>
+          {#if multsOn.size}<span class="n mono m" title="Multipliers first worked on {b}">{multsOn.get(b) ?? 0}</span>{/if}
         {/each}
       </div>
     </section>
@@ -1022,6 +1034,20 @@
   }
   .byband .n {
     text-align: right;
+  }
+  .byband.withmults {
+    grid-template-columns: auto 1fr auto auto;
+  }
+  .byband .m {
+    min-width: 2.2em;
+    color: var(--accent);
+  }
+  .byband .head {
+    text-align: right;
+    font-size: 0.6rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
   aside.collapsed {
     display: none;
