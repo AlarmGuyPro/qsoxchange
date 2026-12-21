@@ -1938,3 +1938,16 @@ fn icwc_mst() {
     assert_eq!(e.results.iter().map(|r| (r.points, r.new_mults)).collect::<Vec<_>>(), [(1.0, 1), (1.0, 0), (1.0, 1)]);
     assert!(e.results[2].warning.as_deref().unwrap_or("").contains("name"));
 }
+
+#[test]
+fn nccc_sprint() {
+    let d = def("nccc-sprint");
+    let s = setup("nccc-sprint", "VK2YI", "TOM DX");
+    let mut q = [qso(1, 1, "W1ABC", "20m", "CW", "", "BOB MA"), qso(2, 2, "DL1ABC", "20m", "CW", "", "JOE DX")];
+    q[0].rcvd_nr = "1".into();
+    q[1].rcvd_nr = "2".into();
+    let e = run(&d, &s, &q);
+    assert_eq!((e.results[0].points, e.results[0].new_mults), (1.0, 1));
+    // Outside North America, only North America.
+    assert!(e.results[1].invalid.is_some());
+}
