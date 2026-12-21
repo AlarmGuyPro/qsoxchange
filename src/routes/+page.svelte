@@ -1270,9 +1270,42 @@
     mapBurst = { dxcc: r.dxcc, big: country };
   }
 
+  /** A multi-operator log's operators, from its setup: who's at the radio is picked from them at the entry line. None on
+   * a joined log, where who you are is the callsign you joined with. */
+  let operators = $derived(
+    view && !joined ? [...new Set(view.setup.station.operators.toUpperCase().split(/[\s,;]+/).filter(Boolean))] : [],
+  );
+  /** Who's at the radio: logged with each contact. Kept for each log on this computer. */
+  let operator = $state("");
+  const OPERATOR_KEY = "qsoxchange.operator";
+  let operatorLog = $derived(view ? `${view.setup.contest_id}|${view.setup.start}|${view.setup.station.callsign}` : "");
+  $effect(() => {
+    const log = operatorLog;
+    try {
+      const kept = JSON.parse(localStorage.getItem(OPERATOR_KEY) ?? "{}") as Record<string, string>;
+      operator = kept[log] ?? "";
+    } catch {
+      operator = "";
+    }
+  });
+  $effect(() => {
+    const log = operatorLog;
+    const op = operator;
+    if (!log) return;
+    try {
+      const kept = JSON.parse(localStorage.getItem(OPERATOR_KEY) ?? "{}") as Record<string, string>;
+      if ((kept[log] ?? "") === op) return;
+      if (op) kept[log] = op;
+      else delete kept[log];
+      localStorage.setItem(OPERATOR_KEY, JSON.stringify(kept));
+    } catch {
+      // Not kept: picked again next time.
+    }
+  });
+
   async function logQso(input: QsoInput) {
     const before = view?.qsos ?? [];
-    const logged = await api.logQso(input);
+    const logged = await api.logQso({ ...input, operator: operators.includes(operator) ? operator : "" });
     if (logged.kind === "view") {
       setView(logged.view);
     } else if (view) {
@@ -2389,6 +2422,8 @@
                 </div>
               {:else if b === "entry"}
                 <EntryLine
+                  {operators}
+                  bind:operator
                   bind:this={entry}
                   bind:check
                   bind:call={typedCall}

@@ -477,6 +477,8 @@ export interface QsoInput {
   iota?: string;
   /** The other station's park(s), from a park spot clicked: kept for hunting awards. */
   park?: string;
+  /** Who made it, picked at the entry line in a multi-operator log. */
+  operator?: string;
 }
 
 /** A contact's state, IOTA reference, park(s) and summit as typed in the edit window: blank clears one. */

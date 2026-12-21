@@ -184,6 +184,8 @@ pub struct QsoInput {
     /// Logged while running (calling CQ), not searching and pouncing: it isn't spotted on the
     /// SDR's band display, where it would only pile up on your own frequency.
     pub run: bool,
+    /// Who made it, picked at the entry line in a multi-operator log. A shared log's host goes by who joined.
+    pub operator: String,
 }
 
 #[cfg(test)]

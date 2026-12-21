@@ -2061,8 +2061,10 @@ pub fn check_qso_inner(state: &AppState, input: QsoInput) -> CmdResult<CheckResu
 
 #[tauri::command(async)]
 pub fn log_qso(app: AppHandle, state: State<AppState>, input: QsoInput) -> CmdResult<Logged> {
-    let logged = log_qso_inner(&state, Some(&app), input, None, true)?;
-    shared::announce_logged(&state, None, &shared::host_name(&state), &logged);
+    // The operator picked at the entry line (a multi-operator log), if any.
+    let operator = Some(input.operator.trim().to_ascii_uppercase()).filter(|o| !o.is_empty());
+    let logged = log_qso_inner(&state, Some(&app), input, operator.as_deref(), true)?;
+    shared::announce_logged(&state, None, &operator.unwrap_or_else(|| shared::host_name(&state)), &logged);
     Ok(logged)
 }
 

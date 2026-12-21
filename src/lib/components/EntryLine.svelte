@@ -41,6 +41,8 @@
 
   let {
     contest,
+    operators = [],
+    operator = $bindable(""),
     setup,
     rig,
     logVersion,
@@ -64,6 +66,10 @@
     freqKhz = $bindable(null),
   }: {
     contest: ContestDef;
+    /** A multi-operator log's operators, from the log setup: who's at the radio is picked from them. None hides it. */
+    operators?: string[];
+    /** Who's at the radio: logged with each contact. "" for the station itself. */
+    operator?: string;
     setup: LogSetup;
     rig: RigStatus;
     /** Changes whenever the log changes, so dupe checks are refreshed. */
@@ -821,6 +827,17 @@
       </button>
     {/each}
     <span class="rowend">
+      {#if operators.length}
+        <select
+          class="oppick mono"
+          bind:value={operator}
+          aria-label="Operator"
+          title="Who's at the radio: logged with each contact, and shown in the log's Op column. The list is the operators in the log setup."
+        >
+          <option value="">Op: {setup.station.callsign || "station"}</option>
+          {#each operators as o (o)}<option value={o}>Op: {o}</option>{/each}
+        </select>
+      {/if}
       {#if !rigDriven}
         <select class="modepick" value={mode} onchange={(e) => (mode = e.currentTarget.value)} aria-label="Mode" title="The mode logged (the radio sets it when it's connected and followed)">
           {#each contest.modes as m (m)}<option value={m}>{m}</option>{/each}
@@ -1455,6 +1472,11 @@
   .modepick {
     font-size: 0.82rem;
     padding: 3px 6px;
+  }
+  .oppick {
+    font-size: 0.82rem;
+    padding: 3px 6px;
+    max-width: 9.5em;
   }
   .clockbtn {
     display: grid;
