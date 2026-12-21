@@ -2051,3 +2051,25 @@ fn wae_rtty() {
     assert!(e.results.iter().all(|r| r.invalid.is_none()));
     assert_eq!(e.results.iter().map(|r| r.new_mults).collect::<Vec<_>>(), [1, 1, 1, 1, 0]);
 }
+
+#[test]
+fn ref_contest() {
+    let d = def("ref-cw");
+    let mut q = [
+        qso(1, 1, "F1ABC", "20m", "CW", "", "75"),
+        qso(2, 2, "F1XYZ", "20m", "CW", "", "75"),
+        qso(3, 3, "DL1ABC", "20m", "CW", "", ""),
+        qso(4, 4, "F1ABC", "40m", "CW", "", "75"),
+        qso(5, 5, "F2ABC", "40m", "CW", "", "99"),
+    ];
+    for (i, x) in q.iter_mut().enumerate() {
+        x.rcvd_nr = (i + 1).to_string();
+    }
+    let e = run(&d, &setup("ref-cw", "VK2YI", ""), &q);
+    // A French station on another continent 3, its department a multiplier once per band; a German station can't be
+    // worked from outside France; a department that isn't one is flagged.
+    assert_eq!(e.results.iter().take(2).map(|r| (r.points, r.new_mults)).collect::<Vec<_>>(), [(3.0, 1), (3.0, 0)]);
+    assert!(e.results[2].invalid.is_some());
+    assert_eq!(e.results[3].new_mults, 1);
+    assert!(e.results[4].warning.is_some());
+}

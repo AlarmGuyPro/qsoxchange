@@ -71,6 +71,16 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   as the rules have them, with 2 more for each contact from 2300 to 0459 UTC. Multipliers on each band and mode: the
   counties, the ITU zones (a 9A station's from the country file) and the DXCC and WAE countries. Cabrillo as 9A-DX.
 
+- **Ten more contests:**
+  - **Weekly CW:** the **K1USN SST** (Mondays and Fridays, name and state or DX), the **ICWC MST** (three a week,
+    name and serial; callsigns as multipliers) and the **NCCC Sprint** (Fridays, 30 minutes, NAQP-style).
+  - **Europe:** **HA DX** (January), the **EU DX Contest** (February; EU stations send their region, everyone else
+    their ITU zone), the **REF Contest** CW (January) and SSB (February), **Holyland** (April) and **LZ DX**
+    (November, the weekend before CQ WW CW).
+  - **WAE RTTY** (November): everyone works everyone, call areas as multipliers, QTCs either way.
+
+  Each is written from its sponsor's current rules and has a test of its scoring. The REF's rules don't say how
+  French stations score among themselves: check that if you are in France.
 ### Fixed
 
 - **Oceania DX** is scored as its rules have it: points by band (20 on 160 m, 10 on 80 m, 5 on 40 m, 1 on 20 m, 2 on
