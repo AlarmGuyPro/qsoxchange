@@ -36,6 +36,9 @@ OZ,Denmark,221,EU,14,18,56.00,-10.00,-1.0,OZ OU OV 5P 5Q;
 SM,Sweden,284,EU,14,18,61.20,-14.57,-1.0,SM SA SB SC SD SE SF SG SH SI SJ SK SL 7S 8S;
 LA,Norway,266,EU,14,18,61.00,-9.00,-1.0,LA LB LC LG LI LJ LN;
 9A,Croatia,497,EU,15,28,45.18,-15.30,-1.0,9A;
+HA,Hungary,239,EU,15,28,47.12,-19.28,-1.0,HA HG;
+4X,Israel,336,AS,20,39,31.32,-34.82,-2.0,4X 4Z;
+LZ,Bulgaria,212,EU,20,28,42.83,-25.08,-2.0,LZ;
 ";
 
 fn def(id: &str) -> ContestDef {
@@ -1950,4 +1953,23 @@ fn nccc_sprint() {
     assert_eq!((e.results[0].points, e.results[0].new_mults), (1.0, 1));
     // Outside North America, only North America.
     assert!(e.results[1].invalid.is_some());
+}
+
+#[test]
+fn ha_dx() {
+    let d = def("hadx");
+    let s = setup("hadx", "VK2YI", "");
+    let mut q = [
+        qso(1, 1, "HA1ABC", "20m", "CW", "", "BP"),
+        qso(2, 2, "DL1ABC", "20m", "CW", "", ""),
+        qso(3, 3, "VK3ABC", "20m", "CW", "", ""),
+        qso(4, 4, "HA1ABC", "20m", "PH", "", "BP"),
+    ];
+    for (i, x) in q.iter_mut().enumerate() {
+        x.rcvd_nr = (i + 1).to_string();
+    }
+    let e = run(&d, &s, &q);
+    // A Hungarian station 10 (its county a multiplier, Hungary not), another continent 5, your own country 2; the same
+    // station on SSB is points again, but its county counted on 20 m already.
+    assert_eq!(e.results.iter().map(|r| (r.points, r.new_mults)).collect::<Vec<_>>(), [(10.0, 1), (5.0, 1), (2.0, 1), (10.0, 0)]);
 }
