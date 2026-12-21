@@ -55,6 +55,7 @@
     type PlaceEdit,
     type Qso,
     type QsoInput,
+    qsoOf,
     type KeyerConfig,
     type QrzConfig,
     type QsoRow,
@@ -1374,6 +1375,17 @@
       if (view) setView(applyChange(view, change), change);
       editRow = null;
       refocus();
+    } catch (e) {
+      say(errorText(e), true);
+    }
+  }
+
+  /** A QSL card asked for, or not: ADIF's "requested" (QSL_RCVD R), from Show missing. It leaves the list once confirmed. */
+  async function markQslRequested(row: QsoRow, requested: boolean) {
+    const was = qsoOf(row);
+    try {
+      const change = await api.updateQso({ ...was, qsl_rcvd: requested ? "R" : "" }, was);
+      if (view) setView(applyChange(view, change), change);
     } catch (e) {
       say(errorText(e), true);
     }
@@ -3070,7 +3082,7 @@
 {/if}
 {#if awardOpen && view}
   {#await import("$lib/components/DxccAwardDialog.svelte") then { default: DxccAwardDialog }}
-    <DxccAwardDialog qsos={view.qsos} missing={awardMissing} onclose={() => (awardOpen = false)} />
+    <DxccAwardDialog qsos={view.qsos} missing={awardMissing} onrequest={joined ? undefined : markQslRequested} onclose={() => (awardOpen = false)} />
   {/await}
 {/if}
 {#if adifDialog && view}

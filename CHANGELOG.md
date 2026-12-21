@@ -63,6 +63,8 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   the gray line with you now, and at your next sunset and sunrise: the times for a long-path or low-band contact.
 - **What you need:** from the DXCC countries panel, every country still missing a band (in a mode, or any), new ones
   first, then those nearest done, with when each band has been busiest to its continent in your log: when to look.
+- **QSL follow-up, in Show missing:** each station worked in a country not yet confirmed opens its QRZ.com page (QSL
+  route, manager, OQRS), and ✉ marks its card as asked for, kept as ADIF's QSL_RCVD R.
 - **9A DX Contest** (Croatian DX Contest, the third full weekend of December): CW and SSB on 160 to 10 m, each
   station once per band and mode. Everyone outside Croatia sends their ITU zone; 9A stations send their county, as
   its number-plate letters (ZG for Zagreb), checked against the 34 in the rules. Points by band and by who's in 9A,

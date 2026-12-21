@@ -341,6 +341,36 @@ export interface QtcView {
   serial: string;
 }
 
+/** A row's contact, as it's saved: its own fields only, not what the screen adds (dupe, points, country...). */
+export function qsoOf(r: QsoRow): Qso {
+  return {
+    id: r.id,
+    time: r.time,
+    call: r.call,
+    band: r.band,
+    mode: r.mode,
+    freq_khz: r.freq_khz,
+    sent_rst: r.sent_rst,
+    sent_nr: r.sent_nr,
+    sent_locator: r.sent_locator,
+    rcvd_rst: r.rcvd_rst,
+    rcvd_nr: r.rcvd_nr,
+    rcvd_locator: r.rcvd_locator,
+    operator: r.operator,
+    sent_exch: r.sent_exch,
+    rcvd_exch: r.rcvd_exch,
+    name: r.name,
+    qth: r.qth,
+    comment: r.comment,
+    qsl_sent: r.qsl_sent,
+    qsl_rcvd: r.qsl_rcvd,
+    lotw_sent: r.lotw_sent,
+    lotw_rcvd: r.lotw_rcvd,
+    eqsl_sent: r.eqsl_sent,
+    eqsl_rcvd: r.eqsl_rcvd,
+  };
+}
+
 export function fillRow(r: Partial<QsoRow>): QsoRow {
   return { ...ROW_DEFAULTS, ...RESULT_DEFAULTS, ...r } as QsoRow;
 }

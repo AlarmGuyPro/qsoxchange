@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { openUrl } from "@tauri-apps/plugin-opener";
   import { onMount, untrack } from "svelte";
   import Modal from "./Modal.svelte";
   import DxccTimeline from "./DxccTimeline.svelte";
@@ -7,11 +8,14 @@
   let {
     qsos,
     missing = false,
+    onrequest,
     onclose,
   }: {
     qsos: QsoRow[];
     /** Open at the countries worked but not confirmed, with the stations worked in each. */
     missing?: boolean;
+    /** Mark a contact's QSL card as asked for, or not. */
+    onrequest?: (row: QsoRow, requested: boolean) => void;
     onclose: () => void;
   } = $props();
 
@@ -268,7 +272,22 @@
               {#if show === "worked"}
                 {@const list = workedWith.get(e.dxcc) ?? []}
                 <td class="with" title={list.map((q) => `${q.call} ${q.band} ${q.mode} ${q.time.slice(0, 10)}`).join("\n")}>
-                  {#each list.slice(0, 4) as q, i (q.id)}{i ? " · " : ""}<span class="mono">{q.call}</span> <span class="muted">{q.band} {q.mode}</span>{/each}{#if list.length > 4}<span class="muted"> and {list.length - 4} more</span>{/if}
+                  {#each list.slice(0, 4) as q, i (q.id)}
+                    {@const asked = q.qsl_rcvd?.toUpperCase() === "R"}
+                    {i ? " · " : ""}<button
+                      class="call mono"
+                      onclick={() => openUrl(`https://www.qrz.com/db/${encodeURIComponent(q.call)}`)}
+                      title="{q.call} on QRZ.com: QSL route, manager and OQRS">{q.call}</button
+                    >
+                    <span class="muted">{q.band} {q.mode}</span>
+                    {#if onrequest}<button
+                        class="ask"
+                        class:asked
+                        onclick={() => onrequest(q, !asked)}
+                        title={asked ? "QSL card asked for: click if not" : "Mark the QSL card as asked for (by card, OQRS or the bureau): it's kept as ADIF's QSL_RCVD R"}
+                        aria-pressed={asked}>✉{asked ? " asked" : ""}</button
+                      >{/if}
+                  {/each}{#if list.length > 4}<span class="muted"> and {list.length - 4} more</span>{/if}
                 </td>
               {/if}
               <td class="cell any c{all}" title="{e.name} on any band: {CELL_TITLE[all]}">{CELL_TEXT[all]}</td>
@@ -295,6 +314,22 @@
 </Modal>
 
 <style>
+  .with .call {
+    all: unset;
+    cursor: pointer;
+    text-decoration: underline dotted;
+  }
+  .with .ask {
+    font-size: 0.7rem;
+    padding: 0 5px;
+    margin-left: 2px;
+    opacity: 0.7;
+  }
+  .with .ask.asked {
+    opacity: 1;
+    color: var(--ok);
+    border-color: var(--ok);
+  }
   th.with,
   td.with {
     text-align: left;
