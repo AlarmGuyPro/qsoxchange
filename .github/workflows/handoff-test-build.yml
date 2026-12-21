@@ -6,6 +6,10 @@ on:
   push:
     branches: [handoff-testbuild]
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Build only this one: windows, mac or linux (empty for all)"
+        default: ""
 
 jobs:
   build:
@@ -14,7 +18,7 @@ jobs:
       matrix:
         include:
           - { platform: windows-latest, name: windows, args: "--bundles nsis", files: "src-tauri/target/release/bundle/nsis/*.exe" }
-          - { platform: macos-latest, name: mac, args: "--target universal-apple-darwin --bundles dmg", files: "src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg" }
+          - { platform: macos-15-intel, name: mac, args: "--target universal-apple-darwin --bundles dmg", files: "src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg" }
           - { platform: ubuntu-22.04, name: linux, args: "--bundles deb,appimage", files: "src-tauri/target/release/bundle/deb/*.deb\nsrc-tauri/target/release/bundle/appimage/*.AppImage" }
     runs-on: ${{ matrix.platform }}
     steps:
