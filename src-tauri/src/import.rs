@@ -335,6 +335,10 @@ pub fn find_contest<'a>(defs: &'a [ContestDef], bytes: &[u8], records: &[Record]
         if let Some(d) = defs.iter().find(|d| !d.general && !d.generic && (squash(&d.cabrillo_name) == id || squash(&d.id) == id || d.aliases.iter().any(|a| squash(a) == id))) {
             return Some(d);
         }
+        // N1MM+'s "DX" is its everyday logging: a general log here.
+        if id == "dx" {
+            return defs.iter().find(|d| d.id == "general");
+        }
     }
     None
 }
