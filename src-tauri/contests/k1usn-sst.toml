@@ -1,0 +1,67 @@
+# K1USN Slow Speed Test (SST), a weekly CW event of up to 20 wpm
+# https://www.k1usn.com/sst.html
+#
+# Every Monday 0000-0100 UTC and every Friday 2000-2100 UTC, CW on 160 to 10 m. Exchange: your name and, in the USA
+# or Canada, your state or province; from anywhere else, DX (typed as BOB MA, or BOB DX). 1 point a contact, each
+# station once per band. Multipliers: the US states and Canadian provinces, and the DXCC countries other than the
+# USA and Canada (Alaska and Hawaii are DX here), each once. Score: the contacts times the multipliers. Scores go to
+# 3830scores.com. Rules checked against the K1USN SST rules document. An Alaska or Hawaii station sends AK or HI, so
+# it counts as a state as well as a country here; the SST counts it as a country only.
+id = "k1usn-sst"
+name = "K1USN SST"
+region = "Worldwide"
+cabrillo_name = "K1USN-SST"
+aliases = ["SST", "K1USNSST"]
+rules_url = "https://www.k1usn.com/sst.html"
+duration_minutes = 60
+default_start_utc = "00:00"
+bands = ["160m", "80m", "40m", "20m", "15m", "10m"]
+modes = ["CW"]
+exchange = ["number"]
+number_label = "Name and state (or DX)"
+number_rules = "naqp"
+trade = "any"
+
+# Each station once per band.
+[rework]
+kind = "never"
+per = ["band"]
+
+[scoring]
+formula = "points_times_mults"
+
+[scoring.points]
+kind = "fixed"
+base = 1
+
+# The states and provinces, once each.
+[multiplier]
+kind = "state"
+
+# The DXCC countries but the USA and Canada, once each.
+[[multipliers]]
+kind = "country"
+exclude = ["United States", "Canada"]
+
+[[categories]]
+key = "CATEGORY-OPERATOR"
+label = "Operator (single only; Academy students are their own class at 3830)"
+options = ["SINGLE-OP", "CHECKLOG"]
+default = "SINGLE-OP"
+
+[[categories]]
+key = "CATEGORY-POWER"
+label = "Power (HIGH, LOW 100 W, QRP 5 W)"
+options = ["HIGH", "LOW", "QRP"]
+default = "HIGH"
+
+# When it runs, for the contests on now and coming up. Mondays 0000 UTC (Sunday evening in North America) and
+# Fridays 2000 UTC.
+[[schedule]]
+weekly = true
+day = "mon"
+at = ["00:00"]
+[[schedule]]
+weekly = true
+day = "fri"
+at = ["20:00"]

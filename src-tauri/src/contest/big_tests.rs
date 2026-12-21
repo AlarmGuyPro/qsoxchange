@@ -1905,3 +1905,23 @@ fn nine_a_dx_cabrillo_lines() {
     dx.sent_exch = "59".into();
     assert_eq!(squeeze(&cabrillo::qso_line(&def("9adx"), "VK2YI", &dx)), "QSO: 14000 CW 2026-10-24 1500 VK2YI 599 59 9A1AA 599 ZG");
 }
+
+#[test]
+fn k1usn_sst() {
+    let d = def("k1usn-sst");
+    let s = setup("k1usn-sst", "VK2YI", "TOM DX");
+    let q = [
+        qso(1, 1, "W1ABC", "20m", "CW", "", "BOB MA"),
+        qso(2, 2, "VE3ABC", "20m", "CW", "", "SAM ON"),
+        qso(3, 3, "DL1ABC", "20m", "CW", "", "JOE DX"),
+        qso(4, 4, "W1ABC", "40m", "CW", "", "BOB MA"),
+        qso(5, 5, "W1ABC", "40m", "CW", "", "BOB MA"),
+        qso(6, 6, "W2ABC", "40m", "CW", "", "AL"),
+    ];
+    let e = run(&d, &s, &q);
+    // 1 point each; MA, ON and Germany are multipliers once each (no country for the USA or Canada); W1ABC again on
+    // another band is a point, not a multiplier; the dupe and the station with no state count nothing more.
+    assert_eq!(e.results.iter().map(|r| r.new_mults).collect::<Vec<_>>(), [1, 1, 1, 0, 0, 0]);
+    assert!(e.results[4].dupe);
+    assert!(e.results[5].warning.as_deref().unwrap_or("").contains("state"));
+}
