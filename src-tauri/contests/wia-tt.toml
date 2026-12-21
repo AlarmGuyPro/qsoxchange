@@ -4,6 +4,8 @@ id = "wia-tt"
 name = "WIA Trans-Tasman Low-Band"
 region = "Australia & Oceania"
 cabrillo_name = "WIA-TRANS TASMAN"
+# Some VK stations log it in N1MM+ with a user-defined contest called VKTTRTTY.
+aliases = ["VKTTRTTY", "VK-TRANS-TASMAN"]
 rules_url = "https://www.wia.org.au/members/contests/transtasman/"
 duration_minutes = 360
 default_start_utc = "08:00"

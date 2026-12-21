@@ -13,7 +13,7 @@ id = "arrl-10"
 name = "ARRL 10 Meter"
 region = "North America"
 cabrillo_name = "ARRL-10"
-aliases = ["ARRL10", "10METER"]
+aliases = ["ARRL10", "10METER", "ARRL10M"]
 rules_url = "https://contests.arrl.org/ContestRules/10M-Rules.pdf"
 duration_minutes = 2880
 # Single operators: on the air at most 36 hours, shown against the time used in Contest info.

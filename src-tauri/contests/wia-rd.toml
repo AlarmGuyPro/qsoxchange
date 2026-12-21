@@ -4,6 +4,8 @@ id = "wia-rd"
 name = "WIA Remembrance Day"
 region = "Australia & Oceania"
 cabrillo_name = "WIA-REMEMBRANCE"
+# Some VK stations log it in N1MM+ with a user-defined contest called VK_RD_RTTY.
+aliases = ["VK_RD_RTTY", "VK-REMEMBRANCE"]
 rules_url = "https://www.wia.org.au/members/contests/rdcontest/"
 duration_minutes = 1440
 default_start_utc = "03:00"

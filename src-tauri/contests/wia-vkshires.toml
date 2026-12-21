@@ -18,6 +18,8 @@ id = "wia-vkshires"
 name = "WIA VK Shires"
 region = "Australia & Oceania"
 cabrillo_name = "WIA-VK SHIRES"
+# N1MM+ calls it VKSHIRES.
+aliases = ["VKSHIRES"]
 rules_url = "https://www.wia.org.au/members/contests/wavks/"
 duration_minutes = 1440
 default_start_utc = "00:00"
