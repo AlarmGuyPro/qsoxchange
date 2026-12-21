@@ -71,6 +71,15 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   as the rules have them, with 2 more for each contact from 2300 to 0459 UTC. Multipliers on each band and mode: the
   counties, the ITU zones (a 9A station's from the country file) and the DXCC and WAE countries. Cabrillo as 9A-DX.
 
+### Fixed
+
+- **Oceania DX** is scored as its rules have it: points by band (20 on 160 m, 10 on 80 m, 5 on 40 m, 1 on 20 m, 2 on
+  15 m, 3 on 10 m) and WPX prefixes on each band as multipliers, from 0600 UTC. A real log now scores exactly as
+  N1MM+ scored it.
+- **Importing N1MM+ databases:** its everyday DX logs come in as general logs; ARRL 10 Meter, VK Shires, the
+  Trans-Tasman (VKTTRTTY) and Remembrance Day (VK_RD_RTTY) logs are recognised; a VK shire or years licensed comes in
+  with each contact; and an IARU HF log keeps the zone it sent.
+
 ## [26.12.39] - 2026-12-20
 
 ### Added
