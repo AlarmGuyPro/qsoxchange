@@ -32,6 +32,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   four hours suggests a short one. When you've been on the air most of the last hour but worked well under your usual
   rate (under 60% of it, over your time on the air before), it says so: tired, a band closing, or a run gone quiet.
   Score replay shows the same at each minute of a past contest. As in VK Contest Analyzer's fatigue tracking.
+- **The operator in the log, for multi-operator entries:** the Op column, right of Status, shows who made each
+  contact in a log whose category is multi-operator, or once any contact says who made it (from a shared log, or
+  imported), as well as in a shared log. A contact that doesn't say shows the station's own callsign.
 - **9A DX Contest** (Croatian DX Contest, the third full weekend of December): CW and SSB on 160 to 10 m, each
   station once per band and mode. Everyone outside Croatia sends their ITU zone; 9A stations send their county, as
   its number-plate letters (ZG for Zagreb), checked against the 34 in the rules. Points by band and by who's in 9A,

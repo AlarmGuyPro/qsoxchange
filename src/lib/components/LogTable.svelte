@@ -31,6 +31,8 @@
     onfetchclose,
     ondone,
     hostCall = "",
+    multiOp = false,
+    ownCall = "",
   }: {
     rows: QsoRow[];
     contest: ContestDef;
@@ -42,6 +44,10 @@
     range?: DateRange;
     /** On a shared log: shows who made each contact. The host's own have no name of their own, so they show this. */
     hostCall?: string;
+    /** A multi-operator log (by its category): shows who made each contact, beside Status. */
+    multiOp?: boolean;
+    /** This station's callsign, for a contact that doesn't say who made it. */
+    ownCall?: string;
     onedit: (row: QsoRow) => void;
     ondelete: (row: QsoRow) => void;
     /** Several selected contacts deleted at once. */
@@ -95,9 +101,11 @@
   });
   const rcvdOf = (r: QsoRow) => (r.qtc ? `${r.qtc.call} ${r.qtc.serial}`.trim() : null);
   let general = $derived(contest.general);
-  /** Who made each contact: shown once the log is shared or any contact was made by another operator. */
-  let showOperator = $derived(!!hostCall);
-  const operatorOf = (r: QsoRow) => r.operator || hostCall;
+  /** Who made each contact: shown once the log is shared, is a multi-operator entry, or any contact says who made it
+   * (from a shared log, or imported). */
+  let showOperator = $derived(!!hostCall || multiOp || rows.some((r) => !!r.operator));
+  /** A contact that doesn't say is the host's on a shared log, otherwise this station's. */
+  const operatorOf = (r: QsoRow) => r.operator || hostCall || ownCall;
   // Each row's numbered wrapper is kept while the row and its number stay the
   // same, so after a change Svelte only redraws the rows that differ, not all of them.
   const wrappers = new WeakMap<QsoRow, { r: QsoRow; n: number }>();

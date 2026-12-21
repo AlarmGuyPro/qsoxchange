@@ -2444,6 +2444,8 @@
                     callFilter={typedCall}
                     bind:range
                     hostCall={joined ? remote.hostCall : sharedOperators.length ? settings?.station.callsign.trim().toUpperCase() || "HOST" : ""}
+                    multiOp={(view.setup.categories["CATEGORY-OPERATOR"] ?? "").toUpperCase().startsWith("MULTI")}
+                    ownCall={view.setup.station.callsign.trim().toUpperCase()}
                     onedit={(r) => (editRow = r)}
                     ondelete={(r) => deleteQso(r.id)}
                     ondeleteMany={(rs) => deleteQsos(rs.map((r) => r.id))}
