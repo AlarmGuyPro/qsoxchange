@@ -85,12 +85,13 @@
 
 <section>
   <h3>Gauges</h3>
-  <div class="grid">
-    {#each gauges as g, i (g.label)}
+  <!-- Every dial is kept in sight: the panel is never shorter than all their rows. -->
+  <div class="grid" data-keep>
+    {#each gauges as g (g.label)}
       {@const frac = g.value / g.max}
       {@const shown = g.decimals ? g.value.toFixed(g.decimals) : Math.round(g.value).toLocaleString()}
       {@const tip = `${g.label}: ${g.value.toLocaleString(undefined, { maximumFractionDigits: g.decimals ?? 0 })}${g.max === 100 && g.decimals ? "%" : ""}. ${g.help}${g.max === 100 && g.decimals ? "" : ` The dial goes to ${g.max.toLocaleString()}${g.label === "CQ zones" || groups.some((k) => g.label.startsWith(k.name)) ? "" : ", and grows as you pass it"}.`}`}
-      <div class="gauge" data-keep={i === 0 ? "" : undefined} title={tip}>
+      <div class="gauge" title={tip}>
         <!-- The tooltip on the dial itself too: hovering over a drawing doesn't show its box's. -->
         <svg viewBox="0 0 100 86" role="img" aria-label={tip}>
           <title>{tip}</title>

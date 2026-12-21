@@ -166,9 +166,11 @@
   </svg>
   <p class="cap">
     QSOs per hour, last 12 hours
-    <button class="rategraph" onclick={() => (rateOpen = true)} title="Contacts per 10 minutes or per hour through the whole contest, with your best hour">Rate graph</button>
-    <button class="rategraph" onclick={() => (reportOpen = true)} title="How the contest went: the score, each band, the rate hour by hour, time off, slow hours, where, dupes and the year before, to copy as text">Report</button>
-    <button class="rategraph" onclick={() => (replayOpen = true)} title="Play the contest back, or go to any minute of it: the score, contacts, multipliers and rate then, against the year before">Replay</button>
+    <span class="acts">
+      <button class="rategraph" onclick={() => (rateOpen = true)} title="Contacts per 10 minutes or per hour through the whole contest, with your best hour">Rate graph</button>
+      <button class="rategraph" onclick={() => (reportOpen = true)} title="How the contest went: the score, each band, the rate hour by hour, time off, slow hours, where, dupes and the year before, to copy as text">Report</button>
+      <button class="rategraph" onclick={() => (replayOpen = true)} title="Play the contest back, or go to any minute of it: the score, contacts, multipliers and rate then, against the year before">Replay</button>
+    </span>
   </p>
   {#if rateOpen}
     <ContestRateDialog qsos={view.qsos} {start} minutes={view.contest.duration_minutes} onclose={() => (rateOpen = false)} />
@@ -410,8 +412,16 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 8px;
     font-size: 0.65rem;
     color: var(--muted);
+  }
+  /* Rate graph, Report and Replay: together, alike, each on one line. */
+  .cap .acts {
+    display: flex;
+    gap: 4px;
+    margin-left: auto;
   }
   /* Fatigue: worth a look, not an alarm. */
   .tiredwarn {
@@ -421,6 +431,7 @@
   .rategraph {
     font-size: 0.68rem;
     padding: 1px 8px;
+    white-space: nowrap;
   }
   .note {
     font-size: 0.8rem;
