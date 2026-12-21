@@ -853,15 +853,16 @@
       {/if}
     </section>
   {:else if id === "contestBands"}
+    {@const most = Math.max(1, ...view.score.by_band.map(([, n]) => n))}
     <section>
-      <h3>By band</h3>
-      <table>
-        <tbody>
-          {#each view.score.by_band as [band, n] (band)}
-            <tr><td>{band}</td><td>{n}</td></tr>
-          {/each}
-        </tbody>
-      </table>
+      <h3>QSOs by band</h3>
+      <div class="byband">
+        {#each view.score.by_band as [band, n] (band)}
+          <span class="b">{band}</span>
+          <span class="track"><span class="fill" style:width="{(n / most) * 100}%"></span></span>
+          <span class="n mono">{n}</span>
+        {/each}
+      </div>
     </section>
   {:else if id === "rotator"}
     <RotatorPanel call={entryCall} locator={check?.known_locator ?? null} {place} onopen={onrotator} />
@@ -993,6 +994,28 @@
 </aside>
 
 <style>
+  /* QSOs by band in a contest: a bar for each, against the busiest. */
+  .byband {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 2px 6px;
+    align-items: center;
+    font-size: 0.78rem;
+  }
+  .byband .track {
+    height: 8px;
+    background: var(--readout-bg);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .byband .fill {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+  }
+  .byband .n {
+    text-align: right;
+  }
   aside.collapsed {
     display: none;
   }

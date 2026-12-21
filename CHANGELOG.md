@@ -37,6 +37,8 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   imported), as well as in a shared log. A contact that doesn't say shows the station's own callsign. With operators
   in the log setup, an **Op** picker at the end of the entry line's band row says who's at the radio: each contact
   is logged with them (WSJT-X's too), and the pick is kept for each log.
+- **QSOs by band, under the log:** the By band panel is now the bar chart that was in Contest info, each band
+  against the busiest; Contest info no longer has it.
 - **9A DX Contest** (Croatian DX Contest, the third full weekend of December): CW and SSB on 160 to 10 m, each
   station once per band and mode. Everyone outside Croatia sends their ITU zone; 9A stations send their county, as
   its number-plate letters (ZG for Zagreb), checked against the 34 in the rules. Points by band and by who's in 9A,
