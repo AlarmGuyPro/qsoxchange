@@ -2031,3 +2031,23 @@ fn lz_dx() {
     let e = run(&d, &setup("lzdx", "LZ1XYZ", "SO"), &[qso(1, 1, "DL1ABC", "20m", "CW", "", "28")]);
     assert_eq!((e.results[0].points, e.results[0].new_mults), (1.0, 2));
 }
+
+#[test]
+fn wae_rtty() {
+    let d = def("wae-rtty");
+    let s = setup("wae-rtty", "VK2YI", "");
+    let mut q = [
+        qso(1, 1, "DL1ABC", "20m", "RY", "", ""),
+        qso(2, 2, "VK3ABC", "20m", "RY", "", ""),
+        qso(3, 3, "W1ABC", "20m", "RY", "", ""),
+        qso(4, 4, "W2ABC", "20m", "RY", "", ""),
+        qso(5, 5, "W1XYZ", "20m", "RY", "", ""),
+    ];
+    for (i, x) in q.iter_mut().enumerate() {
+        x.rcvd_nr = (i + 1).to_string();
+    }
+    let e = run(&d, &s, &q);
+    // Everyone works everyone; VK3, W1 and W2 are multipliers by call area, W1 once.
+    assert!(e.results.iter().all(|r| r.invalid.is_none()));
+    assert_eq!(e.results.iter().map(|r| r.new_mults).collect::<Vec<_>>(), [1, 1, 1, 1, 0]);
+}

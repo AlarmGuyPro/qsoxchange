@@ -1,0 +1,81 @@
+# WAE DX Contest, RTTY, of the DARC
+# https://www.darc.de/der-club/referate/conteste/wae-dx-contest/en/wae-rules/
+#
+# Second full weekend of November, 0000 UTC Saturday to 2359 UTC Sunday (48 hours; single operators may work 36 of
+# them, with off times of at least 60 minutes). RTTY on 80 to 10 m. Unlike CW and SSB, everyone works everyone.
+# Exchange: RST and a serial number. A contact is 1 point, each station once per band. Multipliers: the WAE
+# countries and the DXCC entities, with W, VE, VK, ZL, ZS, JA, BY, PY and RA8, RA9 and RA0 counting by call area,
+# weighted by band (x4 on 80 m, x3 on 40 m, x2 above). QTCs: anyone may send or receive them, between different
+# continents, 10 at most between two stations, 1 point each. Score: the contacts plus the QTCs times the weighted
+# multipliers. Logs within 7 days. Rules checked against the DARC's WAE rules.
+id = "wae-rtty"
+name = "WAE DX RTTY"
+region = "Europe"
+cabrillo_name = "DARC-WAEDC-RTTY"
+aliases = ["WAERTTY", "WAE-RTTY"]
+rules_url = "https://www.darc.de/der-club/referate/conteste/wae-dx-contest/en/wae-rules/"
+duration_minutes = 2880
+default_start_utc = "00:00"
+bands = ["80m", "40m", "20m", "15m", "10m"]
+modes = ["RY"]
+max_on_minutes = 2160
+min_off_minutes = 60
+exchange = ["rst", "serial"]
+
+# Each station once per band.
+[rework]
+kind = "never"
+per = ["band"]
+
+[scoring]
+formula = "points_times_mults"
+qtc_points = 1
+
+[scoring.points]
+kind = "fixed"
+base = 1
+
+# Each WAE country once per band, worth more on the low bands.
+[multiplier]
+kind = "country"
+per = ["band"]
+wae = true
+band_value = { "80m" = 4, "40m" = 3, "20m" = 2, "15m" = 2, "10m" = 2 }
+# W, VE, VK, ZL, ZS, JA, BY, PY and Asiatic Russia count by call area (W1, VE3, RA9...).
+call_areas = [291, 1, 150, 170, 462, 339, 318, 108, 15]
+
+[[categories]]
+key = "CATEGORY-OPERATOR"
+label = "Operator"
+options = ["SINGLE-OP", "MULTI-OP", "CHECKLOG"]
+default = "SINGLE-OP"
+
+[[categories]]
+key = "CATEGORY-ASSISTED"
+label = "Assistance (spotting networks)"
+options = ["NON-ASSISTED", "ASSISTED"]
+default = "NON-ASSISTED"
+
+[[categories]]
+key = "CATEGORY-BAND"
+label = "Band"
+options = ["ALL", "80M", "40M", "20M", "15M", "10M"]
+default = "ALL"
+
+[[categories]]
+key = "CATEGORY-POWER"
+label = "Power"
+options = ["HIGH", "LOW", "QRP"]
+default = "HIGH"
+
+[[categories]]
+key = "CATEGORY-TRANSMITTER"
+label = "Transmitters"
+options = ["ONE", "TWO", "UNLIMITED"]
+default = "ONE"
+
+# When it runs, for the contests on now and coming up.
+[[schedule]]
+month = 11
+weekend = "second"
+at = ["00:00"]
