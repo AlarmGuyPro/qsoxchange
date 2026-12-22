@@ -7,6 +7,15 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [Unreleased]
+
+### Fixed
+
+- **DX cluster, one callsign in two places:** when another program (another copy of QSOXchange on a field computer,
+  say) logs in to the cluster with the same callsign, QSOXchange no longer logs in again every 5 minutes, knocking the
+  other off each time. It stops, says so, and offers **Log in as KQ4WLR-1 here** (the next free number on your call),
+  which keeps that name for next time.
+
 ## [26.12.40] - 2026-12-21
 
 ### Added

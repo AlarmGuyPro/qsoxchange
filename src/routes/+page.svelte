@@ -136,7 +136,7 @@
   let view = $state.raw<LogView | null>(null);
   let logVersion = $state(0);
   let rig = $state<RigStatus>({ connected: false, freq_hz: null, band: null, mode: null, rig_mode: null, error: null });
-  let clusterStatus = $state<ClusterStatus>({ connected: false, node: "", error: null });
+  let clusterStatus = $state<ClusterStatus>({ connected: false, node: "", error: null, clash: null });
   /** Stations that heard you, from the Reverse Beacon Network and PSK Reporter, for the map. */
   let heard = $state<HeardReport[]>([]);
   let heardStatus = $state<HeardStatus | null>(null);
@@ -523,6 +523,18 @@
   });
 
   /** Open Settings on one of its tabs (the DX cluster tile's cog does). */
+  /** Log in to the DX cluster under another name (after a clash with another program), and keep it. */
+  async function useClusterLogin(login: string) {
+    if (!settings) return;
+    try {
+      settings.cluster = { ...settings.cluster, callsign: login };
+      clusterStatus = await api.clusterConnect($state.snapshot(settings.cluster));
+      say(`DX cluster: logging in as ${login} from now on`);
+    } catch (e) {
+      say(errorText(e), true);
+    }
+  }
+
   function openSettings(tab: SettingsSection) {
     setupDialog = { log: view ? { initial: view.setup, isNew: false } : null, tab };
   }
@@ -2221,6 +2233,7 @@
           place={check?.place ?? null}
           onlookup={(s) => (lookupSpot = s)}
           onsettings={() => openSettings("cluster")}
+          onclusterlogin={useClusterLogin}
           onspotbox={openSpotBox}
           alertSpotted={settings?.cluster.alert_spotted ?? true}
           {ownSpots}
@@ -2494,6 +2507,7 @@
                     onspot={(s) => entry?.workSpot(s)}
                     onlookup={(s) => (lookupSpot = s)}
                     onsettings={() => openSettings("cluster")}
+                    onlogin={useClusterLogin}
                     onspotbox={openSpotBox}
                     alertSpotted={settings?.cluster.alert_spotted ?? true}
                     myCall={myCall()}
