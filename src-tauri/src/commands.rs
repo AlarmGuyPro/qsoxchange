@@ -2879,6 +2879,13 @@ fn cluster_self_spot(spots: &[crate::parks::SelfSpot]) -> Option<(f64, String, S
     Some((first.freq_khz, first.activator.trim().to_ascii_uppercase(), text.trim().to_string()))
 }
 
+/// The references that can be spotted from here now (their service can be reached), to offer it. Posts nothing.
+#[tauri::command]
+pub async fn park_spottable(state: State<'_, AppState>, references: Vec<String>) -> CmdResult<Vec<String>> {
+    let pnp = state.settings.guard().pnp.clone();
+    Ok(crate::parks::spottable(&references, &pnp).await)
+}
+
 /// The activators on the air now: POTA's spots and ParksnPeaks', newest first.
 #[tauri::command]
 pub async fn park_spots() -> CmdResult<Vec<crate::parks::ParkSpot>> {

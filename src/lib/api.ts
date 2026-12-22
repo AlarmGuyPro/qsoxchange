@@ -1709,6 +1709,8 @@ export const api = {
   potaTest: (pota: PotaConfig) => invoke<string>("pota_test", { pota }),
   /** The uploads to pota.app and what became of them, newest first. */
   potaJobs: () => invoke<PotaJob[]>("pota_jobs"),
+  /** The references that can be spotted from here now: their service can be reached. Posts nothing. */
+  parkSpottable: (references: string[]) => invoke<string[]>("park_spottable", { references }),
   /** Bring the main window back in front (from a window popped out): out of the Dock, shown, on a screen. */
   showMainWindow: () => invoke<void>("show_main_window"),
   /** SOTA's summit list kept here (about 25 MB, fetched once): how many summits, and when. */

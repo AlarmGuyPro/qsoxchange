@@ -7,6 +7,15 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [Unreleased]
+
+### Added
+
+- **Spot yourself as you start.** Starting a park log now checks whether POTA can be reached (or ParksnPeaks, for
+  a WWFF reference or a silo once its API key is in Settings, or WWBOTA, for a bunker), and if so offers to spot you,
+  with the radio's frequency and mode filled in. Nothing is posted until you press Spot, and Not now leaves it for
+  **Spot me** under Park activation. Offline, nothing is asked, and logging never waits for the check.
+
 ## [26.12.47] - 2026-12-30
 
 ### Added
