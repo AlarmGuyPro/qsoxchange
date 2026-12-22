@@ -1440,6 +1440,8 @@ export const api = {
   /** Spot yourself for each reference (POTA's to POTA, WWFF's to ParksnPeaks): a sentence for each, ✗ for a failure. */
   parkSpot: (spots: { activator: string; reference: string; freq_khz: number; mode: string; comment: string }[]) =>
     invoke<string[]>("park_spot", { spots }),
+  /** The references that can be spotted from here now: their service can be reached. Posts nothing. */
+  parkSpottable: (references: string[]) => invoke<string[]>("park_spottable", { references }),
   potaListStatus: () => invoke<{ count: number; updated: string | null }>("pota_list_status"),
   potaListDownload: () => invoke<{ count: number; updated: string | null }>("pota_list_download"),
   /** Returns how many contacts were exported. */

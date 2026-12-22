@@ -2631,6 +2631,13 @@ pub async fn park_spot(state: State<'_, AppState>, spots: Vec<crate::parks::Self
     Ok(out)
 }
 
+/// The references that can be spotted from here now (their service can be reached), to offer it. Posts nothing.
+#[tauri::command]
+pub async fn park_spottable(state: State<'_, AppState>, references: Vec<String>) -> CmdResult<Vec<String>> {
+    let pnp = state.settings.guard().pnp.clone();
+    Ok(crate::parks::spottable(&references, &pnp).await)
+}
+
 /// The activators on the air now: POTA's spots and ParksnPeaks', newest first.
 #[tauri::command]
 pub async fn park_spots() -> CmdResult<Vec<crate::parks::ParkSpot>> {

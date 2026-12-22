@@ -412,7 +412,7 @@ pub async fn spot(s: &SelfSpot, pnp: &PnpConfig) -> Result<String, String> {
             "comments": s.comment,
         });
         let resp = client
-            .post(POTA_SPOT_URL)
+            .post(pota_spot_url())
             .header("origin", "https://pota.app")
             .header("referer", "https://pota.app/")
             .json(&body)
@@ -426,6 +426,49 @@ pub async fn spot(s: &SelfSpot, pnp: &PnpConfig) -> Result<String, String> {
         }
         Ok(format!("Spotted on POTA: {activator} at {reference}, {freq} kHz {}", s.mode))
     }
+}
+
+/// How long to wait to hear whether a spotting service can be reached: a new log's operator is waiting to log.
+const REACH_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// POTA's spotting address. The end-to-end tests stand in for it, so they never post a real spot.
+fn pota_spot_url() -> String {
+    #[cfg(debug_assertions)] // Only in debug (test) builds, never in a release.
+    if let Ok(base) = std::env::var("QSOXCHANGE_TEST_POTA") {
+        return format!("{}/spot/", base.trim_end_matches('/'));
+    }
+    POTA_SPOT_URL.to_string()
+}
+
+/// The service that takes a reference's spots, if this station can use it: POTA for its parks, ParksnPeaks for a
+/// WWFF reference once there's an API key. None for AUSParks, which takes them only on its website.
+fn spot_service(reference: &str, pnp: &PnpConfig) -> Option<&'static str> {
+    match rules::park_program(reference) {
+        "POTA" => Some("POTA"),
+        "WWFF" if !pnp.user_id.trim().is_empty() && !pnp.api_key.trim().is_empty() => Some("ParksnPeaks"),
+        _ => None,
+    }
+}
+
+/// The references that can be spotted right now: their service answers from here. Nothing is posted.
+pub async fn spottable(references: &[String], pnp: &PnpConfig) -> Vec<String> {
+    let refs: Vec<(String, &'static str)> =
+        references.iter().filter_map(|r| rules::park_ref(r)).filter_map(|r| spot_service(&r, pnp).map(|s| (r, s))).collect();
+    let answers = |service: &'static str, url: String| {
+        let wanted = refs.iter().any(|(_, s)| *s == service);
+        async move {
+            wanted
+                && crate::commands::shared_http()
+                    .get(url)
+                    .timeout(REACH_TIMEOUT)
+                    .send()
+                    .await
+                    .is_ok_and(|r| r.status().is_success())
+        }
+    };
+    let (pota, pnp_up) =
+        tokio::join!(answers("POTA", format!("{}activator", pota_spot_url())), answers("ParksnPeaks", PNP_SPOTS_URL.to_string()));
+    refs.iter().filter(|(_, s)| if *s == "POTA" { pota } else { pnp_up }).map(|(r, _)| r.clone()).collect()
 }
 
 /// An activator on the air now, from POTA's or ParksnPeaks' spots.
@@ -794,6 +837,16 @@ fn csv_fields(line: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spots_go_only_to_a_service_this_station_can_use() {
+        let none = PnpConfig::default();
+        let key = PnpConfig { user_id: "VK2ABC".into(), api_key: "k".into() };
+        assert_eq!(spot_service("US-0034", &none), Some("POTA"));
+        assert_eq!(spot_service("VKFF-0195", &none), None, "ParksnPeaks needs its API key");
+        assert_eq!(spot_service("VKFF-0195", &key), Some("ParksnPeaks"));
+        assert_eq!(spot_service("AUS-0133", &key), None, "AUSParks takes spots only on its website");
+    }
 
     #[test]
     fn reads_both_spot_feeds() {

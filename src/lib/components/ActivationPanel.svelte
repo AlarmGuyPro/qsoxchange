@@ -4,7 +4,8 @@
   import TwinHint from "./TwinHint.svelte";
   import ActivationSummary from "./ActivationSummary.svelte";
   import ActivationPlan from "./ActivationPlan.svelte";
-  import { api, errorText, type LogView } from "$lib/api";
+  import SelfSpotForm from "./SelfSpotForm.svelte";
+  import { api, type LogView } from "$lib/api";
   import { isAusParks, isWwff, parkRefs, PARK_REF } from "$lib/exchange";
   import { locatorToLatLon } from "$lib/contestinfo";
   import { nextSunTimes } from "$lib/sun";
@@ -79,8 +80,6 @@
     });
   });
   let hasPota = $derived(parks.some((p) => !p.wwff));
-  /** The references that can be spotted from here: AUSParks takes spots only on its own website. */
-  let spottable = $derived(mine.filter((p) => !isAusParks(p)));
 
   /** The pace: the last hour in twelve five-minute bars, oldest first. */
   let rate = $derived.by(() => {
@@ -150,40 +149,9 @@
   let nowAtOk = $derived(nowAtRefs.length > 0 && nowAtRefs.every((r) => PARK_REF.test(r)) && nowAtRefs.filter(isWwff).length <= 1);
   let moved = $derived(nowAtRefs.join(", ") !== mine.join(", "));
 
-  // Spotting yourself: POTA parks to POTA, WWFF references to ParksnPeaks. Needs the internet (a phone hotspot).
+  // Spotting yourself (see SelfSpotForm).
   let spotting = $state(false);
-  let spotFreq = $state("");
-  let spotMode = $state("SSB");
-  let spotComment = $state("");
-  let spotPick = $state<Record<string, boolean>>({});
-  let spotSaid = $state<string[]>([]);
-  let spotBusy = $state(false);
   let lastSpot = $state<number | null>(null);
-  function openSpot() {
-    const last = view.qsos.at(-1);
-    const khz = radioKhz ?? last?.freq_khz ?? null;
-    spotFreq = khz ? khz.toFixed(1) : "";
-    spotMode = last?.mode ?? "SSB";
-    spotPick = Object.fromEntries(spottable.map((p) => [p, true]));
-    spotSaid = [];
-    spotting = true;
-  }
-  async function sendSpot() {
-    const freq = Number(spotFreq);
-    const refs = spottable.filter((p) => spotPick[p]);
-    if (!freq || !refs.length) return;
-    spotBusy = true;
-    try {
-      spotSaid = await api.parkSpot(
-        refs.map((reference) => ({ activator: view.setup.station.callsign, reference, freq_khz: freq, mode: spotMode, comment: spotComment.trim() })),
-      );
-      if (spotSaid.some((s) => !s.startsWith("✗"))) lastSpot = Date.now();
-    } catch (e) {
-      spotSaid = [errorText(e)];
-    } finally {
-      spotBusy = false;
-    }
-  }
   /** Time to spot again: ten quiet minutes since the last contact, and the last spot (if any) that long ago too. */
   let respot = $derived.by(() => {
     const last = view.qsos.at(-1);
@@ -200,41 +168,14 @@
     <button
       class="spot"
       class:nudge={respot}
-      onclick={() => (spotting ? (spotting = false) : openSpot())}
+      onclick={() => (spotting = !spotting)}
       title={respot ? "Quiet for ten minutes: spot yourself again?" : "Spot yourself: POTA parks to POTA, WWFF references to ParksnPeaks (needs the internet)"}
       >{respot ? "Re-spot?" : "Spot me"}</button
     >
   </div>
 
   {#if spotting}
-    <div class="spotform">
-      <div class="row">
-        <label>kHz <input class="mono" bind:value={spotFreq} inputmode="decimal" /></label>
-        <label
-          >Mode
-          <select bind:value={spotMode}>
-            {#each view.contest.modes as m (m)}<option value={m}>{m}</option>{/each}
-          </select>
-        </label>
-      </div>
-      <input bind:value={spotComment} placeholder="Comment, e.g. QRT at 0400z" maxlength="60" />
-      {#each spottable as p (p)}
-        <label class="check"
-          ><input type="checkbox" bind:checked={spotPick[p]} />
-          {p} to {isWwff(p) ? "ParksnPeaks" : "POTA"}</label
-        >
-      {/each}
-      {#each mine.filter(isAusParks) as p (p)}
-        <p class="muted small">{p}: AUSParks takes spots only on its website, ausparks.com/spots.php, once you're logged in.</p>
-      {/each}
-      <div class="row">
-        <button class="primary" onclick={sendSpot} disabled={spotBusy || !Number(spotFreq) || !spottable.some((p) => spotPick[p])}
-          >{spotBusy ? "Spotting…" : "Spot"}</button
-        >
-        <button onclick={() => (spotting = false)}>Close</button>
-      </div>
-      {#each spotSaid as s, i (i)}<p class="small" class:bad={s.startsWith("✗")}>{s}</p>{/each}
-    </div>
+    <SelfSpotForm {view} {radioKhz} onspotted={() => (lastSpot = Date.now())} onclose={() => (spotting = false)} />
   {/if}
 
   {#if onpark}
@@ -348,9 +289,6 @@
     color: var(--warn);
     font-weight: 700;
   }
-  .bad {
-    color: var(--bad);
-  }
   .ok {
     color: var(--ok);
   }
@@ -361,36 +299,6 @@
   .spot.nudge {
     border-color: var(--warn);
     color: var(--warn);
-  }
-  .spotform {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    padding: 8px;
-    margin: 4px 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--panel-2);
-    font-size: 0.8rem;
-  }
-  .spotform .row {
-    display: flex;
-    gap: 6px;
-    align-items: end;
-  }
-  .spotform label {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .spotform label.check {
-    flex-direction: row;
-    align-items: center;
-    gap: 5px;
-  }
-  .spotform input:not([type="checkbox"]) {
-    min-width: 0;
-    width: 100%;
   }
   .recent {
     display: flex;
