@@ -25,6 +25,13 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   its own DX cluster name when it pairs (KQ4WLR-1), so it and the main logger don't knock each other off the
   cluster. The whole guide is in `docs/field-computers.md`.
 
+### Fixed
+
+- **DX cluster, one callsign in two places:** when another program (another copy of QSOXchange on a field computer,
+  say) logs in to the cluster with the same callsign, QSOXchange no longer logs in again every 5 minutes, knocking the
+  other off each time. It stops, says so, and offers **Log in as KQ4WLR-1 here** (the next free number on your call),
+  which keeps that name for next time.
+
 ## [26.12.40] - 2026-12-21
 
 ### Added
