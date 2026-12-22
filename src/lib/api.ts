@@ -661,6 +661,8 @@ export interface DeviceStatus {
   paired_with: { device_name: string; desktop_name: string; paired: string; address: string } | null;
   /** The devices paired with this computer, if it's the desktop. */
   devices: PairedDevice[];
+  /** Set when pairing as a field computer just gave this computer its own DX cluster name (KQ4WLR-1). */
+  cluster_login?: string;
 }
 
 /** Where a hand-off's contacts go, the first time its log arrives. */

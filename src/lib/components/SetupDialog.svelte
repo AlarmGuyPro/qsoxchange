@@ -37,6 +37,7 @@
     onsave,
     onlogchange,
     onctychange,
+    onclusterlogin,
     oncodeschange,
     device,
     onclose,
@@ -50,6 +51,8 @@
     onsave: (setup: LogSetup | null, lookups: Lookups | null, name: string) => void;
     onlogchange: (view: LogView) => void;
     onctychange?: () => void;
+    /** Pairing as a field computer gave it its own DX cluster name, already saved. */
+    onclusterlogin?: (login: string) => void;
     oncodeschange?: () => void;
     /** The Radio, Rotator and Antenna tabs, each with its own Connect. */
     device?: Snippet<[DeviceTab]>;
@@ -168,7 +171,12 @@
         {@render device?.(tab)}
       {/if}
       {#if tab === "devices"}
-        <PairingSettings />
+        <PairingSettings
+          onclusterlogin={(login) => {
+            cluster.callsign = login;
+            onclusterlogin?.(login);
+          }}
+        />
       {/if}
       <div hidden={tab === "log" || isDevice(tab) || tab === "devices"}>
         {#if tab === "integrations"}

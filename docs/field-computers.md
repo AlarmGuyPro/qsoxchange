@@ -73,6 +73,15 @@ through. Uploads happen in the background, so the field computer doesn't wait fo
 
 If a service is set up but not "as they're logged", use that service's **Upload new contacts**, as for any log.
 
+## The DX cluster
+
+A DX cluster lets one login per name at a time, and when a second program logs in with the same name, one of the two
+is knocked off. So when a field computer pairs, if it still logs in to the cluster as your callsign, it takes your
+callsign with **-1** instead (KQ4WLR-1), and the main logger keeps the plain callsign. Spots and your own spots work the
+same under either name. A second field computer pairing gets -1 too; if both are on the cluster at once, the second is
+told the name is in use and offered **Log in as KQ4WLR-2 here**, one click. A name you set yourself under
+Settings › DX cluster is kept.
+
 ## The hand-off history
 
 **Settings › Other devices › Hand-off history** lists every send (on a field computer) and every receive (on the main logger):

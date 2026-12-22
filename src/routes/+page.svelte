@@ -2937,6 +2937,9 @@
     device={deviceTab}
     onsave={saveSetupDialog}
     onlogchange={setView}
+    onclusterlogin={(login) => {
+      if (settings) settings.cluster.callsign = login;
+    }}
     onctychange={async () => {
       const v = await api.getLog();
       if (v) setView(v);
