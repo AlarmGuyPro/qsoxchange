@@ -2,6 +2,7 @@
   import { untrack, type Snippet } from "svelte";
   import Modal from "./Modal.svelte";
   import LogSetupForm from "./LogSetupForm.svelte";
+  import PairingSettings from "./PairingSettings.svelte";
   import LookupSettings, {
     INTEGRATIONS,
     SECTIONS,
@@ -36,6 +37,7 @@
     onsave,
     onlogchange,
     onctychange,
+    onclusterlogin,
     oncodeschange,
     device,
     onclose,
@@ -49,6 +51,8 @@
     onsave: (setup: LogSetup | null, lookups: Lookups | null, name: string) => void;
     onlogchange: (view: LogView) => void;
     onctychange?: () => void;
+    /** Pairing as a field computer gave it its own DX cluster name, already saved. */
+    onclusterlogin?: (login: string) => void;
     oncodeschange?: () => void;
     /** The Radio, Rotator and Antenna tabs, each with its own Connect. */
     device?: Snippet<[DeviceTab]>;
@@ -166,7 +170,15 @@
       {#if isDevice(tab)}
         {@render device?.(tab)}
       {/if}
-      <div hidden={tab === "log" || isDevice(tab)}>
+      {#if tab === "devices"}
+        <PairingSettings
+          onclusterlogin={(login) => {
+            cluster.callsign = login;
+            onclusterlogin?.(login);
+          }}
+        />
+      {/if}
+      <div hidden={tab === "log" || isDevice(tab) || tab === "devices"}>
         {#if tab === "integrations"}
           <div class="subtabs" role="tablist" aria-label="Integrations">
             {#each INTEGRATIONS as [id, label] (id)}

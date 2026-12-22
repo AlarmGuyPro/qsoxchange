@@ -12,6 +12,18 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 ### Added
 
 - **Record IDs.** Every contact now has its own ID, the same in every copy of it: the database's random ID and a number, as in `3f9c2a71b0d4-42`. Each log gets a random ID too. A database gets them the first time this version opens it, and contacts an older QSOXchange adds later get theirs the next time. Edits keep a contact's ID, and ADIF export and import carry it in `APP_QSOX_RECORD_ID`; an imported contact whose ID is already in the database is a copy and gets a new one. This is the groundwork for logging on a second device and handing the contacts to the desktop (#14).
+- **Field computers.** Log on a laptop in the field and send the log home to the main logger over the network, or
+  with a file when there's no network (#14). Settings › Other devices sets a computer up as the main logger (it
+  listens on one port, 7374 by default, which can be changed) or as a field computer, which finds the main logger on
+  the network and pairs with it: both show the same 6-digit code, and both people accept. After that, **Log › Send to
+  main logger** sends the log over an encrypted connection, signed by each end's key, and only the contacts the main
+  logger doesn't have are added; sending again says it's already there. The main logger uploads the new contacts to
+  QRZ, LoTW, eQSL and Club Log, for each service set to take contacts as they're logged. **Check the connection**
+  goes through it step by step and says what to fix, with firewall help for Windows, Mac, Linux and routers. A
+  hand-off history on both computers lists each send and file with its time, log, counts and any problem (the last
+  1,000 are kept), and the diagnostics report has a section for it, with the keys left out. A field computer takes
+  its own DX cluster name when it pairs (KQ4WLR-1), so it and the main logger don't knock each other off the
+  cluster. The whole guide is in `docs/field-computers.md`.
 
 ### Changed
 
