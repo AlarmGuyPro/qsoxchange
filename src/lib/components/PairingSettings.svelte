@@ -7,6 +7,11 @@
   import HandoffHistory from "./HandoffHistory.svelte";
   import { api, errorText, PAIR_CLOSED_EVENT, type DeviceStatus, type FoundLogger, type ListenStatus } from "$lib/api";
 
+  let { onclusterlogin }: {
+    /** Pairing as a field computer gave it its own DX cluster name: keep it in the settings being edited. */
+    onclusterlogin?: (login: string) => void;
+  } = $props();
+
   let status = $state<DeviceStatus | null>(null);
   let listening = $state<ListenStatus | null>(null);
   /** The main logger's name, as field computers see it. */
@@ -128,13 +133,20 @@
     act(async () => {
       try {
         status = await api.handoffPairFinish(accept);
-        said = `Paired with ${name}. To send a log there, use Log › Send to main logger.`;
+        said = `Paired with ${name}. To send a log there, use Log › Send to main logger.` + clusterNote(status);
         found = null;
         deviceName = "";
       } finally {
         pairing = null;
       }
     });
+  }
+
+  /** What pairing did to the DX cluster name, if anything. */
+  function clusterNote(s: DeviceStatus): string {
+    if (!s.cluster_login) return "";
+    onclusterlogin?.(s.cluster_login);
+    return ` The DX cluster sees this computer as ${s.cluster_login}, so it and the main logger can both be logged in (change it under DX cluster).`;
   }
 
   // ---- The file way, with no network.
@@ -152,7 +164,7 @@
       if (!path) return;
       status = await api.devicePairingFile(path, fileDeviceName);
       fileDeviceName = "";
-      said = "Pairing file saved. Carry it to the main logger and open it there with Open a pairing file….";
+      said = "Pairing file saved. Carry it to the main logger and open it there with Open a pairing file…." + clusterNote(status);
     });
   }
 

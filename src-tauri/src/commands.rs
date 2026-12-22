@@ -2815,6 +2815,9 @@ pub struct DeviceStatus {
     this_id: String,
     paired_with: Option<PairedWithView>,
     devices: Vec<crate::handoff::PairedDevice>,
+    /// Set when pairing as a field computer just gave this computer its own DX cluster name (KQ4WLR-1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cluster_login: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -2836,7 +2839,34 @@ fn device_status_of(db: &Database) -> CmdResult<DeviceStatus> {
             address: p.address,
         }),
         devices: crate::handoff::paired_devices(db)?,
+        cluster_login: None,
     })
+}
+
+/// The DX cluster name a field computer takes when it pairs, if it still logs in as the station callsign: the
+/// callsign with -1, so it and the main logger aren't one login knocking each other off the cluster. None if it
+/// already has a name of its own.
+fn field_cluster_name(settings: &Settings) -> Option<String> {
+    let station = settings.station.callsign.trim();
+    let own = settings.cluster.callsign.trim();
+    (!station.is_empty() && (own.is_empty() || own.eq_ignore_ascii_case(station)))
+        .then(|| format!("{}-1", station.to_ascii_uppercase()))
+}
+
+/// On a field computer that just paired: give it its own DX cluster name, and log in with it if the cluster is on.
+fn use_field_cluster_name(app: &AppHandle, state: &AppState) -> CmdResult<Option<String>> {
+    let (config, login) = {
+        let mut s = state.settings.guard();
+        let Some(login) = field_cluster_name(&s) else { return Ok(None) };
+        s.cluster.callsign = login.clone();
+        s.save(&state.settings_path)?;
+        (s.cluster.clone(), login)
+    };
+    if config.enabled {
+        state.heard.start(app.clone(), &config, &login);
+        state.cluster.start(app.clone(), config, login.clone());
+    }
+    Ok(Some(login))
 }
 
 fn with_database<T>(state: &AppState, f: impl FnOnce(&mut Database) -> CmdResult<T>) -> CmdResult<T> {
@@ -2861,8 +2891,13 @@ struct PairingFile {
 /// On a remote: make this device's key and write the pairing file for the desktop. Pairing again makes a new key, so
 /// the desktop must take the new file too.
 #[tauri::command]
-pub fn device_pairing_file(state: State<AppState>, path: String, device_name: String) -> CmdResult<DeviceStatus> {
-    with_database(&state, |db| {
+pub fn device_pairing_file(
+    app: AppHandle,
+    state: State<AppState>,
+    path: String,
+    device_name: String,
+) -> CmdResult<DeviceStatus> {
+    let mut status = with_database(&state, |db| {
         let name = device_name.trim();
         if name.is_empty() {
             return Err("Give this device a name, such as Field laptop".into());
@@ -2884,7 +2919,9 @@ pub fn device_pairing_file(state: State<AppState>, path: String, device_name: St
             },
         )?;
         device_status_of(db)
-    })
+    })?;
+    status.cluster_login = use_field_cluster_name(&app, &state)?;
+    Ok(status)
 }
 
 /// On the desktop: pair the device whose pairing file this is.
@@ -3018,9 +3055,13 @@ pub async fn handoff_check(state: State<'_, AppState>, address: Option<String>) 
 
 /// On a field computer: accept (or refuse) the code; once both ends accept, it's paired.
 #[tauri::command]
-pub async fn handoff_pair_finish(state: State<'_, AppState>, accept: bool) -> CmdResult<DeviceStatus> {
+pub async fn handoff_pair_finish(app: AppHandle, state: State<'_, AppState>, accept: bool) -> CmdResult<DeviceStatus> {
     crate::handoff_net::pair_finish(&state, accept).await?;
-    with_database(&state, |db| device_status_of(db))
+    let mut status = with_database(&state, |db| device_status_of(db))?;
+    if accept && status.paired_with.is_some() {
+        status.cluster_login = use_field_cluster_name(&app, &state)?;
+    }
+    Ok(status)
 }
 
 /// What a hand-off file holds, checked: from which device and log, and where it would go.
@@ -4657,6 +4698,22 @@ mod tests {
     use chrono::TimeZone;
 
     const CTY: &str = "JA,Japan,339,AS,25,45,36.40,-138.38,-9.0,JA;\nK,United States,291,NA,5,8,37.60,91.87,5.0,K W;\n";
+
+    #[test]
+    fn a_field_computer_takes_its_own_cluster_name() {
+        let mut s = Settings::default();
+        s.station.callsign = "kq4wlr".into();
+        assert_eq!(field_cluster_name(&s).as_deref(), Some("KQ4WLR-1"));
+        s.cluster.callsign = "KQ4WLR".into();
+        assert_eq!(field_cluster_name(&s).as_deref(), Some("KQ4WLR-1"));
+        // A name of its own is kept.
+        s.cluster.callsign = "KQ4WLR-5".into();
+        assert_eq!(field_cluster_name(&s), None);
+        // No callsign yet: nothing to go on.
+        s = Settings::default();
+        s.station.callsign = String::new();
+        assert_eq!(field_cluster_name(&s), None);
+    }
 
     fn general_log(calls: &[&str]) -> OpenLog {
         log_of("general", calls)
