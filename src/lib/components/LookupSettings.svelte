@@ -349,6 +349,26 @@
     }
   }
 
+  // POTA's and VKFF's lists of parks: downloaded, and kept up to date weekly once they're here.
+  let pota = $state<{ count: number; updated: string | null } | null>(null);
+  let potaMessage = $state<{ text: string; bad: boolean } | null>(null);
+  let potaBusy = $state(false);
+  $effect(() => {
+    if (section === "lists") api.potaListStatus().then((s) => (pota = s)).catch(() => {});
+  });
+  async function downloadParkLists() {
+    potaMessage = null;
+    potaBusy = true;
+    try {
+      pota = await api.potaListDownload();
+      potaMessage = { text: `Downloaded: ${pota.count.toLocaleString()} parks`, bad: false };
+    } catch (e) {
+      potaMessage = { text: errorText(e), bad: true };
+    } finally {
+      potaBusy = false;
+    }
+  }
+
   // The AUSParks list: built in, or a newer one loaded from its directory's CSV.
   let aus = $state<{ count: number; updated: string | null } | null>(null);
   let ausMessage = $state<{ text: string; bad: boolean } | null>(null);
@@ -632,6 +652,26 @@
     </p>
     {/if}
     {#if section === "lists"}
+    <h3>POTA and VKFF park lists</h3>
+    <p class="status">
+      {#if pota}
+        {#if pota.count}
+          <span class="ok">{pota.count.toLocaleString()} parks</span>
+          {#if pota.updated}— downloaded {dateTimeText(pota.updated)} {zoneLabel()}{/if}
+        {:else}
+          Not downloaded yet
+        {/if}
+      {:else}…{/if}
+    </p>
+    <div class="row">
+      <button onclick={downloadParkLists} disabled={potaBusy}>{potaBusy ? "Downloading…" : "Download now"}</button>
+    </div>
+    {#if potaMessage}<p class="status" class:bad={potaMessage.bad} class:ok={!potaMessage.bad}>{potaMessage.text}</p>{/if}
+    <p class="hint">
+      Every POTA park in the world (from pota.app, about 10 MB) and every VKFF one (from ParksnPeaks), so a park typed
+      in the field is named and checked with no internet. Once they're here, they're downloaded again each week when
+      QSOXchange starts with a connection. Download them before you head out on a computer that goes to the field.
+    </p>
     <h3>AUSParks park list</h3>
     <p class="status">
       {#if aus}

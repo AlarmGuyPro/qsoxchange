@@ -985,9 +985,12 @@
       update("country file", api.ctyStatus, api.ctyDownload),
       update("MASTER.SCP", api.scpStatus, api.scpDownload),
       // POTA's list of parks (10 MB), so a park typed for park-to-park is named in the field: only for someone with a
-      // park log.
-      (database?.logs.some((l) => l.contest_id === "pota") || view?.contest.number_rules === "pota") &&
-        update("POTA park list", api.potaListStatus, api.potaListDownload),
+      // park log, or who has downloaded the lists (Settings › Code and park lists), so they stay up to date.
+      api
+        .potaListStatus()
+        .then((s) => s.count > 0 || database?.logs.some((l) => l.contest_id === "pota") || view?.contest.number_rules === "pota")
+        .catch(() => false)
+        .then((wanted) => (wanted ? update("POTA park list", api.potaListStatus, api.potaListDownload) : undefined)),
     ]);
     // Code lists (e.g. the VK Shires list) change about once a year: only fetch missing ones.
     const lists = await api.codeLists().catch(() => []);
