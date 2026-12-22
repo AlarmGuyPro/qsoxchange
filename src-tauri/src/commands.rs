@@ -1098,6 +1098,9 @@ pub fn database_open(app: AppHandle, state: State<AppState>, path: Option<String
     state.remember_database(&path);
     state.back_up_soon(false);
     crate::handoff_net::autostart(&app);
+    // A field computer starting at home: bring its lists up to date from the main logger, in the background.
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move { share_lists(&a).await });
     database_state_of(&state)
 }
 
@@ -2970,7 +2973,7 @@ pub fn handoff_write(state: State<AppState>, path: String) -> CmdResult<usize> {
 
 /// On a field computer: send the open log to the main logger it's paired with, over the network.
 #[tauri::command]
-pub async fn handoff_send(state: State<'_, AppState>) -> CmdResult<crate::handoff_net::Sent> {
+pub async fn handoff_send(app: AppHandle, state: State<'_, AppState>) -> CmdResult<crate::handoff_net::Sent> {
     let (log_id, name, def, setup, qsos) =
         with_log(&state, |log| Ok((log.log_id, log.name.clone(), log.def.clone(), log.setup.clone(), log.qsos.clone())))?;
     let (text, paired, device_id) = with_database(&state, |db| {
@@ -2980,6 +2983,11 @@ pub async fn handoff_send(state: State<'_, AppState>) -> CmdResult<crate::handof
     })?;
     let other = paired.desktop_name.clone();
     let sent = crate::handoff_net::send_handoff(&paired, &device_id, text).await;
+    if sent.is_ok() {
+        // While it's there: the lists too, without holding up the answer.
+        let a = app.clone();
+        tauri::async_runtime::spawn(async move { share_lists(&a).await });
+    }
     crate::netlog::note("handoff", sent.is_ok(), match &sent {
         Ok(s) => format!("Sent \"{name}\" to \"{other}\": {} new, {} already there", s.added, s.repeats),
         Err(e) => format!("Sending \"{name}\" to \"{other}\" at {} failed: {e}", paired.address),
@@ -3060,8 +3068,43 @@ pub async fn handoff_pair_finish(app: AppHandle, state: State<'_, AppState>, acc
     let mut status = with_database(&state, |db| device_status_of(db))?;
     if accept && status.paired_with.is_some() {
         status.cluster_login = use_field_cluster_name(&app, &state)?;
+        let a = app.clone();
+        tauri::async_runtime::spawn(async move { share_lists(&a).await });
     }
     Ok(status)
+}
+
+/// On a field computer paired over the network: bring its lists (parks, country file, MASTER.SCP) and the main
+/// logger's level, each newer one to the other. Quietly does nothing if the main logger isn't there (in the field).
+pub async fn share_lists(app: &AppHandle) -> Option<crate::handoff_net::Synced> {
+    let state = app.state::<AppState>();
+    let (paired, device_id) = {
+        let db = state.database.guard();
+        let db = db.as_ref()?;
+        let paired = crate::handoff::paired_with(db).ok()??;
+        (paired, db.origin().to_string())
+    };
+    if paired.address.trim().is_empty() || paired.desktop_key.is_empty() {
+        return None;
+    }
+    match crate::handoff_net::sync_lists(&state, &paired, &device_id).await {
+        Ok(synced) => {
+            let both = |v: &[String]| if v.is_empty() { "nothing".to_string() } else { v.join(", ") };
+            crate::netlog::note(
+                "handoff",
+                true,
+                format!("Lists with \"{}\": got {}; gave {}", paired.desktop_name, both(&synced.got), both(&synced.gave)),
+            );
+            if !synced.got.is_empty() {
+                let _ = app.emit(crate::handoff_net::LISTS_EVENT, serde_json::json!({ "got": synced.got }));
+            }
+            Some(synced)
+        }
+        Err(e) => {
+            crate::netlog::note("handoff", false, format!("Lists with \"{}\" not checked: {e}", paired.desktop_name));
+            None
+        }
+    }
 }
 
 /// What a hand-off file holds, checked: from which device and log, and where it would go.
@@ -3799,7 +3842,7 @@ fn scp_status_of(state: &AppState) -> ScpStatus {
 }
 
 /// Check `text` looks like MASTER.SCP, save it as ours and start using it.
-fn install_scp(state: &AppState, text: &str) -> CmdResult<ScpStatus> {
+pub(crate) fn install_scp(state: &AppState, text: &str) -> CmdResult<ScpStatus> {
     let db = Scp::parse(text);
     if db.len() < 10 || !db.calls().iter().take(100).all(|c| callsign::is_plausible(c)) {
         return Err("That doesn't look like a MASTER.SCP file (one callsign per line)".into());
@@ -3867,7 +3910,7 @@ fn cty_status_of(state: &AppState) -> CtyStatus {
 }
 
 /// Check `text` looks like cty.csv, save it as ours and start using it.
-fn install_cty(state: &AppState, text: &str) -> CmdResult<CtyStatus> {
+pub(crate) fn install_cty(state: &AppState, text: &str) -> CmdResult<CtyStatus> {
     let cty = Cty::parse(text);
     if cty.len() < 300 {
         return Err("That doesn't look like a cty.csv country file".into());
