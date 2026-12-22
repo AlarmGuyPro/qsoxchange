@@ -2111,7 +2111,7 @@ pub fn log_qso_inner(
             tauri::async_runtime::spawn(async move {
                 let said = clublog::send_qso(&clublog, &record).await;
                 crate::netlog::note("clublog", said.is_ok(), match &said {
-                    Ok(()) => format!("{call} sent to Club Log as logged"),
+                    Ok(()) => "Sending to Club Log as you log: working".to_string(),
                     Err(e) => format!("{call} not sent to Club Log: {e}"),
                 });
                 match said {
@@ -2426,7 +2426,10 @@ fn diagnostics_text(app: &AppHandle, state: &AppState) -> String {
         let _ = writeln!(out, "{k:<16}{v}");
     };
     let _ = writeln!(out, "QSOXchange diagnostics report");
-    let _ = writeln!(out, "Your passwords, keys and tokens are left out. Your callsign, grid square and server names are in it.\n");
+    let _ = writeln!(
+        out,
+        "Your passwords, keys and tokens, and your name, street address, city, postcode and email, are left out.\nYour callsign, grid square, state, country and server names are in it.\n"
+    );
     line(&mut out, "Made", &Utc::now().format("%Y-%m-%d %H:%M:%SZ"));
     line(&mut out, "Version", &VERSION);
     line(&mut out, "System", &crate::diag::system());
@@ -2507,9 +2510,21 @@ fn diagnostics_text(app: &AppHandle, state: &AppState) -> String {
     let mut secrets = Vec::new();
     crate::diag::secrets(&value, &mut secrets);
     secrets.extend(crate::handoff_net::secrets(state));
+    // Who and where you are, beyond the callsign and grid: left out too, here and wherever it turns up.
+    crate::diag::personal(&mut value, &mut secrets);
     crate::diag::redact(&mut value);
     let _ = writeln!(out, "{}", serde_json::to_string_pretty(&value).unwrap_or_default());
+    // The computer's own user name, in the folders above, as ~.
+    let out = match dirs_home() {
+        Some(home) if home.len() > 3 => out.replace(&home, "~"),
+        _ => out,
+    };
     crate::diag::scrub(&out, &secrets)
+}
+
+/// The user's home folder, as written in paths ("C:\Users\morgan", "/home/morgan").
+fn dirs_home() -> Option<String> {
+    std::env::var("USERPROFILE").ok().or_else(|| std::env::var("HOME").ok()).filter(|h| !h.trim().is_empty())
 }
 
 /// Anything that serializes, as one line of JSON, for the report.
@@ -3242,7 +3257,7 @@ fn upload_received(app: &AppHandle, state: &AppState, log_id: i64, qsos: &[Qso])
         let list = unsent(lotw_was_sent);
         if !list.is_empty() {
             let label = count(list.len()) + " from the field";
-            send_lotw_batch(app.clone(), lotw, render(&list), log_id, ids(&list), label);
+            send_lotw_batch(app.clone(), lotw, render(&list), log_id, ids(&list), label, false);
         }
     }
 }
@@ -3264,7 +3279,8 @@ fn send_qrz_now(app: AppHandle, key: String, record: String, log_id: i64, id: i6
             Err(e) => Some(e),
         };
         crate::netlog::note("qrz", failed.is_none(), match &failed {
-            None => format!("{call} sent to the QRZ Logbook as logged"),
+            // Each contact is in the log already: only a failure names one.
+            None => "Sending to the QRZ Logbook as you log: working".to_string(),
             Some(why) => format!("{call} not sent to the QRZ Logbook: {why}"),
         });
         if let Some(why) = failed {
@@ -3286,7 +3302,7 @@ fn send_eqsl_now(app: AppHandle, cfg: crate::eqsl::EqslConfig, adif: String, log
     tauri::async_runtime::spawn(async move {
         let said = crate::eqsl::upload(&cfg, adif).await;
         crate::netlog::note("eqsl", matches!(&said, Ok(up) if up.rejected.is_empty()), match &said {
-            Ok(up) if up.rejected.is_empty() => format!("{call} sent to eQSL as logged"),
+            Ok(up) if up.rejected.is_empty() => "Sending to eQSL as you log: working".to_string(),
             Ok(up) => format!("{call} turned down by eQSL: {}", up.rejected.first().map_or("", |(_, _, w)| w.as_str())),
             Err(e) => format!("{call} not sent to eQSL: {e}"),
         });
@@ -3320,12 +3336,21 @@ static TQSL_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// A contact just logged, signed with TQSL and uploaded to LoTW in the background; marked L when
 /// it's gone. `adif` is the contact as an ADIF file.
 fn send_lotw_now(app: AppHandle, cfg: crate::lotw::LotwConfig, adif: String, log_id: i64, id: i64, call: String) {
-    send_lotw_batch(app, cfg, adif, log_id, vec![id], call)
+    send_lotw_batch(app, cfg, adif, log_id, vec![id], call, true)
 }
 
 /// Contacts (`ids`, as the ADIF file `adif`), signed with TQSL and uploaded to LoTW in the background; marked L when
 /// they've gone. `what` names them in a message if they don't go.
-fn send_lotw_batch(app: AppHandle, cfg: crate::lotw::LotwConfig, adif: String, log_id: i64, ids: Vec<i64>, what: String) {
+/// `as_logged`: one contact just logged, so the connection log says only that it's working (or names it if not).
+fn send_lotw_batch(
+    app: AppHandle,
+    cfg: crate::lotw::LotwConfig,
+    adif: String,
+    log_id: i64,
+    ids: Vec<i64>,
+    what: String,
+    as_logged: bool,
+) {
     let (id, call) = (ids.first().copied().unwrap_or_default(), what);
     tauri::async_runtime::spawn(async move {
         let _turn = TQSL_TURN.lock().await;
@@ -3343,6 +3368,7 @@ fn send_lotw_batch(app: AppHandle, cfg: crate::lotw::LotwConfig, adif: String, l
             },
         };
         crate::netlog::note("lotw", said.is_ok(), match &said {
+            Ok(_) if as_logged => "Uploading to LoTW as you log: working".to_string(),
             Ok(_) => format!("{call} signed with TQSL and uploaded to LoTW"),
             Err(e) => format!("{call} not uploaded to LoTW: {e}"),
         });

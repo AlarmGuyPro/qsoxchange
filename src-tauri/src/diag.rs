@@ -156,6 +156,21 @@ pub fn secrets(value: &Value, out: &mut Vec<String>) {
     }
 }
 
+/// The station's personal details (name, street address, city, postcode, phone) replaced by whether they're set,
+/// and their values added to `found`, to be hidden wherever else they turn up.
+pub fn personal(settings: &mut Value, found: &mut Vec<String>) {
+    let Some(station) = settings.get_mut("station").and_then(Value::as_object_mut) else { return };
+    for field in ["name", "address", "city", "postcode", "phone"] {
+        if let Some(v) = station.get_mut(field) {
+            let text = v.as_str().unwrap_or_default().trim().to_string();
+            if text.chars().count() >= 4 {
+                found.push(text.clone());
+            }
+            *v = Value::String(if text.is_empty() { "(not set)".into() } else { "(set, not shown)".into() });
+        }
+    }
+}
+
 /// Words that, before an `=`, name a secret in an address or form: `?password=…`, `&KEY=…`, `s=…` (a session).
 const SECRET_PARAMS: [&str; 14] = [
     "password", "pass", "pwd", "key", "api_key", "apikey", "token", "secret", "passphrase", "session", "s", "auth",
@@ -269,5 +284,19 @@ mod tests {
         let clean = scrub(report, &found);
         assert!(!clean.contains("ABCD-1234") && !clean.contains("hunter22") && !clean.contains("zzzz9999") && !clean.contains("0123abcd"), "{clean}");
         assert!(clean.contains("user=KQ4WLR") && clean.contains("keyer=COM3") && clean.contains("x=1"), "{clean}");
+    }
+
+    #[test]
+    fn who_and_where_you_are_is_left_out_but_not_the_callsign() {
+        let mut v = serde_json::json!({"station": {"callsign": "KQ4WLR", "name": "Pat Example", "address": "1 Test St",
+            "city": "Maryville", "postcode": "37801", "state": "TN", "locator": "EM75WN"}});
+        let mut found = Vec::new();
+        personal(&mut v, &mut found);
+        assert_eq!(v["station"]["name"], "(set, not shown)");
+        assert_eq!(v["station"]["postcode"], "(set, not shown)");
+        assert_eq!(v["station"]["callsign"], "KQ4WLR");
+        assert_eq!(v["station"]["state"], "TN");
+        let clean = scrub("Opened C:/Users/x/Maryville/log for Pat Example at 1 Test St", &found);
+        assert!(!clean.contains("Maryville") && !clean.contains("Pat Example") && !clean.contains("1 Test St"), "{clean}");
     }
 }
