@@ -2109,7 +2109,12 @@ pub fn log_qso_inner(
             let call = q.call.clone();
             let (log_id, id) = (log.log_id, q.id);
             tauri::async_runtime::spawn(async move {
-                match clublog::send_qso(&clublog, &record).await {
+                let said = clublog::send_qso(&clublog, &record).await;
+                crate::netlog::note("clublog", said.is_ok(), match &said {
+                    Ok(()) => format!("{call} sent to Club Log as logged"),
+                    Err(e) => format!("{call} not sent to Club Log: {e}"),
+                });
+                match said {
                     Ok(()) => {
                         let state = app.state::<AppState>();
                         if mark_clublog_sent(&state, log_id, &[id]).is_ok() {
@@ -2476,6 +2481,9 @@ fn diagnostics_text(app: &AppHandle, state: &AppState) -> String {
     line(&mut out, "Country file", &format!("{} prefixes", state.cty.guard().len()));
     line(&mut out, "Super check", &format!("{} calls", state.scp.guard().len()));
 
+    let _ = writeln!(out, "\n== Other devices (hand-offs; keys left out) ==");
+    let _ = writeln!(out, "{}", crate::handoff_net::report(state).trim_end());
+
     let _ = writeln!(out, "\n== Connection log (newest last) ==");
     let entries = crate::netlog::entries();
     if entries.is_empty() {
@@ -2495,9 +2503,13 @@ fn diagnostics_text(app: &AppHandle, state: &AppState) -> String {
 
     let _ = writeln!(out, "\n== Settings (passwords, keys and tokens left out) ==");
     let mut value = serde_json::to_value(&settings).unwrap_or_default();
+    // Every secret, and the hand-off keys, kept out of the rest too: a service's error can quote what it was sent.
+    let mut secrets = Vec::new();
+    crate::diag::secrets(&value, &mut secrets);
+    secrets.extend(crate::handoff_net::secrets(state));
     crate::diag::redact(&mut value);
     let _ = writeln!(out, "{}", serde_json::to_string_pretty(&value).unwrap_or_default());
-    out
+    crate::diag::scrub(&out, &secrets)
 }
 
 /// Anything that serializes, as one line of JSON, for the report.
@@ -2916,6 +2928,10 @@ pub async fn handoff_send(state: State<'_, AppState>) -> CmdResult<crate::handof
     })?;
     let other = paired.desktop_name.clone();
     let sent = crate::handoff_net::send_handoff(&paired, &device_id, text).await;
+    crate::netlog::note("handoff", sent.is_ok(), match &sent {
+        Ok(s) => format!("Sent \"{name}\" to \"{other}\": {} new, {} already there", s.added, s.repeats),
+        Err(e) => format!("Sending \"{name}\" to \"{other}\" at {} failed: {e}", paired.address),
+    });
     let _ = with_database(&state, |db| {
         let entry = crate::handoff::HistoryEntry {
             sent: true,
@@ -3056,11 +3072,17 @@ pub(crate) fn take_handoff(
         let (received, store) = match got {
             Ok(r) => r,
             Err(e) => {
+                crate::netlog::note("handoff", false, format!("Refused a hand-off from \"{}\": {e}", entry.other));
                 crate::handoff::record(db, crate::handoff::HistoryEntry { problem: e.clone(), ..entry });
                 return Err(e);
             }
         };
         let log_name = db.read_log(received.log_id).map(|(_, _, name)| name).unwrap_or(entry.log_name.clone());
+        crate::netlog::note(
+            "handoff",
+            true,
+            format!("Took a hand-off from \"{}\" into \"{log_name}\": {} new, {} already there", entry.other, received.added, received.repeats),
+        );
         crate::handoff::record(
             db,
             crate::handoff::HistoryEntry {
@@ -3122,7 +3144,12 @@ fn upload_received(app: &AppHandle, state: &AppState, log_id: i64, qsos: &[Qso])
         if !list.is_empty() {
             let (text, ids, app) = (render(&list), ids(&list), app.clone());
             tauri::async_runtime::spawn(async move {
-                match clublog::send_log(&clublog, text).await {
+                let said = clublog::send_log(&clublog, text).await;
+                crate::netlog::note("clublog", said.is_ok(), match &said {
+                    Ok(_) => format!("{} from the field sent to Club Log", count(ids.len())),
+                    Err(e) => format!("{} from the field not sent to Club Log: {e}", count(ids.len())),
+                });
+                match said {
                     Ok(_) => {
                         if mark_clublog_sent(&app.state::<AppState>(), log_id, &ids).is_ok() {
                             let _ = app.emit(CLUBLOG_SENT_EVENT, ids);
@@ -3140,6 +3167,7 @@ fn upload_received(app: &AppHandle, state: &AppState, log_id: i64, qsos: &[Qso])
             unsent(crate::qrz::was_sent).iter().map(|q| (q.id, q.call.clone(), record(render(std::slice::from_ref(q))))).collect();
         if !records.is_empty() {
             let (key, app) = (qrz.logbook_key.clone(), app.clone());
+            let total = records.len();
             // One at a time, as the QRZ Logbook takes them.
             tauri::async_runtime::spawn(async move {
                 let mut failed = Vec::new();
@@ -3158,6 +3186,11 @@ fn upload_received(app: &AppHandle, state: &AppState, log_id: i64, qsos: &[Qso])
                         }
                     }
                 }
+                crate::netlog::note("qrz", failed.is_empty(), if failed.is_empty() {
+                    format!("{} from the field sent to the QRZ Logbook", count(total))
+                } else {
+                    format!("Contacts from the field not all sent to the QRZ Logbook: {}", failed.join("; "))
+                });
                 if !failed.is_empty() {
                     let _ = app.emit(CLUBLOG_ERROR_EVENT, format!("Contacts from the field not all sent to the QRZ Logbook: {}", failed.join("; ")));
                 }
@@ -3174,6 +3207,11 @@ fn upload_received(app: &AppHandle, state: &AppState, log_id: i64, qsos: &[Qso])
                 for (ids, text) in batches {
                     match crate::eqsl::upload(&eqsl, text).await {
                         Ok(up) => {
+                            crate::netlog::note("eqsl", up.rejected.is_empty(), format!(
+                                "{} from the field sent to eQSL{}",
+                                count(ids.len()),
+                                if up.rejected.is_empty() { String::new() } else { format!(", {} turned down", up.rejected.len()) }
+                            ));
                             if !up.rejected.is_empty() {
                                 let why: Vec<String> = up.rejected.iter().take(3).map(|(c, d, w)| format!("{c} on {d}: {w}")).collect();
                                 let _ = app.emit(CLUBLOG_ERROR_EVENT, format!("eQSL turned down some contacts from the field: {}", why.join("; ")));
@@ -3191,6 +3229,7 @@ fn upload_received(app: &AppHandle, state: &AppState, log_id: i64, qsos: &[Qso])
                             }
                         }
                         Err(e) => {
+                            crate::netlog::note("eqsl", false, format!("Contacts from the field not sent to eQSL: {e}"));
                             let _ = app.emit(CLUBLOG_ERROR_EVENT, format!("Contacts from the field not sent to eQSL: {e}"));
                             break;
                         }
@@ -3224,6 +3263,10 @@ fn send_qrz_now(app: AppHandle, key: String, record: String, log_id: i64, id: i6
             Ok(crate::qrz::Inserted::Refused(why)) => Some(why),
             Err(e) => Some(e),
         };
+        crate::netlog::note("qrz", failed.is_none(), match &failed {
+            None => format!("{call} sent to the QRZ Logbook as logged"),
+            Some(why) => format!("{call} not sent to the QRZ Logbook: {why}"),
+        });
         if let Some(why) = failed {
             let _ = app.emit(CLUBLOG_ERROR_EVENT, format!("{call} not sent to the QRZ Logbook: {why}"));
         }
@@ -3241,7 +3284,13 @@ fn set_qth_nickname(q: &mut Qso, cfg: &crate::eqsl::EqslConfig) {
 /// A contact just logged, sent to eQSL in the background; marked E when eQSL has it.
 fn send_eqsl_now(app: AppHandle, cfg: crate::eqsl::EqslConfig, adif: String, log_id: i64, id: i64, call: String) {
     tauri::async_runtime::spawn(async move {
-        let why = match crate::eqsl::upload(&cfg, adif).await {
+        let said = crate::eqsl::upload(&cfg, adif).await;
+        crate::netlog::note("eqsl", matches!(&said, Ok(up) if up.rejected.is_empty()), match &said {
+            Ok(up) if up.rejected.is_empty() => format!("{call} sent to eQSL as logged"),
+            Ok(up) => format!("{call} turned down by eQSL: {}", up.rejected.first().map_or("", |(_, _, w)| w.as_str())),
+            Err(e) => format!("{call} not sent to eQSL: {e}"),
+        });
+        let why = match said {
             Ok(up) if up.rejected.is_empty() => {
                 let state = app.state::<AppState>();
                 if mark_online(&state, log_id, &[id], crate::eqsl::was_sent, crate::eqsl::mark_sent).is_ok() {
@@ -3293,6 +3342,10 @@ fn send_lotw_batch(app: AppHandle, cfg: crate::lotw::LotwConfig, adif: String, l
                 }
             },
         };
+        crate::netlog::note("lotw", said.is_ok(), match &said {
+            Ok(_) => format!("{call} signed with TQSL and uploaded to LoTW"),
+            Err(e) => format!("{call} not uploaded to LoTW: {e}"),
+        });
         match said {
             Ok(_) => {
                 if mark_online(&state, log_id, &ids, lotw_was_sent, lotw_mark_sent).is_ok() {
@@ -3388,6 +3441,7 @@ pub async fn clublog_upload(
     };
     let _ = mark_clublog_sent(&state, log_id, &ids);
     let view = with_log(&state, |log| Ok(view(log, &state.cty.guard())))?;
+    crate::netlog::note("clublog", true, format!("Upload new contacts: {message}"));
     Ok(ClubLogUpload { message, view })
 }
 
@@ -4059,6 +4113,7 @@ pub async fn qrz_upload(app: AppHandle, state: State<'_, AppState>, key: String,
         });
     }
     let view = with_log(&state, |log| Ok(view(log, &state.cty.guard())))?;
+    crate::netlog::note("qrz", true, format!("Upload new contacts: {message}"));
     Ok(QrzUpload { message, view })
 }
 
@@ -4182,6 +4237,7 @@ pub async fn eqsl_upload(state: State<'_, AppState>, config: crate::eqsl::EqslCo
         message.push_str(&format!(". It stopped after {sent}: {e}"));
     }
     let view = with_log(&state, |log| Ok(view(log, &state.cty.guard())))?;
+    crate::netlog::note("eqsl", true, format!("Upload new contacts: {message}"));
     Ok(EqslUpload { message, view })
 }
 
@@ -4270,9 +4326,11 @@ pub async fn lotw_upload(state: State<'_, AppState>, config: crate::lotw::LotwCo
             log.changed();
         }
         let n = ids.len();
+        let message = format!("{n} contact{} {said}.", if n == 1 { "" } else { "s" });
+        crate::netlog::note("lotw", true, format!("Upload new contacts: {message}"));
         Ok(LotwUpload {
             sent: n,
-            message: format!("{n} contact{} {said}.", if n == 1 { "" } else { "s" }),
+            message,
             view: view(log, &state.cty.guard()),
         })
     })

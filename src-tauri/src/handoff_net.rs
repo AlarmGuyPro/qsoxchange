@@ -207,11 +207,20 @@ pub fn autostart(app: &AppHandle) {
 fn stop() {
     if let Some((stop, _)) = listener().running.guard().take() {
         let _ = stop.send(true);
+        crate::netlog::note("handoff", true, "Stopped listening for field computers");
     }
 }
 
 /// Listen on the chosen port; already listening on another, move to it.
 fn start(app: &AppHandle) -> Result<(), String> {
+    let r = start_listening(app);
+    if let Err(e) = &r {
+        crate::netlog::note("handoff", false, e.clone());
+    }
+    r
+}
+
+fn start_listening(app: &AppHandle) -> Result<(), String> {
     let port = chosen_port(&app.state::<AppState>());
     let mut running = listener().running.guard();
     match running.as_ref() {
@@ -230,6 +239,7 @@ fn start(app: &AppHandle) -> Result<(), String> {
     udp.set_nonblocking(true).map_err(err)?;
     let (stop, stopped) = watch::channel(false);
     *running = Some((stop, port));
+    crate::netlog::note("handoff", true, format!("Listening for field computers on port {port}"));
     tauri::async_runtime::spawn(serve_tcp(app.clone(), tcp, stopped.clone()));
     tauri::async_runtime::spawn(serve_udp(app.clone(), udp, stopped));
     Ok(())
@@ -394,6 +404,10 @@ async fn pair_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
         };
         // Closed once the pairing is kept, so a list read on hearing it has the new device.
         let _ = app.emit(PAIR_CLOSED_EVENT, json!({ "id": id, "paired": paired.is_ok() }));
+        crate::netlog::note("handoff", paired.is_ok(), match &paired {
+            Ok(()) => format!("Paired \"{name}\""),
+            Err(e) => format!("Pairing \"{name}\" failed: {e}"),
+        });
         match paired {
             Ok(()) => send(ws, json!({ "type": "paired" })).await,
             Err(e) => send(ws, json!({ "type": "refused", "why": e })).await,
@@ -407,6 +421,7 @@ async fn pair_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
         } else {
             "Nobody accepted in time"
         };
+        crate::netlog::note("handoff", false, format!("Pairing \"{name}\": {why}"));
         send(ws, json!({ "type": "refused", "why": why })).await;
     }
 }
@@ -860,6 +875,101 @@ pub async fn check(state: &AppState, address: Option<String>) -> Vec<Check> {
         step(&mut out, &format!("Find on port {port} (UDP)"), None, format!("Find didn't get an answer over UDP port {port}. Sending works without it; only finding the main logger by name needs it. To fix, allow UDP {port} as well as TCP on the main logger's firewall."));
     }
     step(&mut out, "All set", Some(true), "Pairing and sending should work.");
+    out
+}
+
+/// The hand-off part of the diagnostics report: what this computer is (main logger, field computer), how it's set
+/// up, who it's paired with and the latest hand-offs. No key of any kind, public or private, goes in it.
+pub fn report(state: &AppState) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let l = listen_status(state);
+    let _ = writeln!(out, "Main logger     {}", if l.on { "listening" } else { "not listening (switch off)" });
+    let _ = writeln!(out, "  Name          {}", l.name);
+    let _ = writeln!(out, "  Port          {} (TCP and UDP){}", l.port, if l.port == PORT { "" } else { ", chosen" });
+    let _ = writeln!(out, "  Addresses     {}", if l.addresses.is_empty() { "none found".to_string() } else { l.addresses.join(", ") });
+    let db = state.database.guard();
+    let Some(db) = db.as_ref() else {
+        let _ = writeln!(out, "No database open");
+        return out;
+    };
+    let _ = writeln!(out, "This database  {}", db.origin());
+    match handoff::paired_devices(db) {
+        Ok(devices) if devices.is_empty() => {
+            let _ = writeln!(out, "Field computers paired here: none");
+        }
+        Ok(devices) => {
+            let _ = writeln!(out, "Field computers paired here:");
+            for d in devices {
+                let state = d.unpaired.map_or("paired".to_string(), |u| format!("unpaired {u}"));
+                let _ = writeln!(out, "  {} ({}), paired {}, {state}", d.name, d.id, d.paired);
+            }
+        }
+        Err(e) => {
+            let _ = writeln!(out, "Field computers: can't read: {e}");
+        }
+    }
+    match handoff::paired_with(db) {
+        Ok(Some(p)) => {
+            let how = if p.desktop_key.is_empty() { "by file" } else { "over the network" };
+            let at = if p.address.is_empty() { "no address (paired by file)".to_string() } else { p.address.clone() };
+            let _ = writeln!(
+                out,
+                "This field computer: \"{}\", paired {how} {} with \"{}\" ({}) at {at}",
+                p.device_name, p.paired, p.desktop_name, if p.desktop_id.is_empty() { "?" } else { &p.desktop_id }
+            );
+        }
+        Ok(None) => {
+            let _ = writeln!(out, "This field computer: not paired with a main logger");
+        }
+        Err(e) => {
+            let _ = writeln!(out, "This field computer: can't read: {e}");
+        }
+    }
+    let _ = writeln!(out, "Latest hand-offs (newest first):");
+    match handoff::history(db, 20) {
+        Ok(h) if h.is_empty() => {
+            let _ = writeln!(out, "  (none)");
+        }
+        Ok(h) => {
+            for e in h {
+                let what = if e.sent { "sent" } else { "received" };
+                let how = if e.network { "network" } else { "file" };
+                let result = if !e.problem.is_empty() {
+                    format!("FAILED: {}", e.problem)
+                } else {
+                    match (e.added, e.repeats, e.contacts) {
+                        (Some(a), Some(r), _) => format!("{a} new, {r} already there"),
+                        (_, _, Some(c)) => format!("{c} in the file"),
+                        _ => String::new(),
+                    }
+                };
+                let _ = writeln!(out, "  {}  {what} by {how}, {}, \"{}\": {result}", e.at, e.other, e.log_name);
+            }
+        }
+        Err(e) => {
+            let _ = writeln!(out, "  can't read: {e}");
+        }
+    }
+    out
+}
+
+/// This computer's hand-off keys (the private ones, and the public ones too), for the report to be sure to leave out.
+pub fn secrets(state: &AppState) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(db) = state.database.guard().as_ref() {
+        if let Ok(Some(p)) = handoff::paired_with(db) {
+            out.push(p.key);
+            out.push(p.desktop_key);
+        }
+        if let Ok(Some(k)) = db.meta("handoff_desktop_key") {
+            out.push(k);
+        }
+        if let Ok(devices) = handoff::device_keys(db) {
+            out.extend(devices);
+        }
+    }
+    out.retain(|k| k.len() >= 16);
     out
 }
 

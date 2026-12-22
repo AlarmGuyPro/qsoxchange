@@ -124,6 +124,83 @@ pub fn redact(value: &mut Value) {
     }
 }
 
+/// The values of every secret in settings-like JSON (passwords, keys, tokens…), to keep them out of anything in
+/// the report that isn't the settings: an error a service sent back, say, quoting the address it was asked.
+pub fn secrets(value: &Value, out: &mut Vec<String>) {
+    fn all_strings(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) => out.push(s.clone()),
+            Value::Object(m) => m.iter().for_each(|(k, v)| {
+                out.push(k.clone());
+                all_strings(v, out)
+            }),
+            Value::Array(a) => a.iter().for_each(|v| all_strings(v, out)),
+            _ => {}
+        }
+    }
+    match value {
+        Value::Object(map) => {
+            for (name, v) in map {
+                if is_secret(name) {
+                    let mut found = Vec::new();
+                    all_strings(v, &mut found);
+                    // Short values ("", "on") would hide ordinary words: a real secret is longer.
+                    out.extend(found.into_iter().map(|s| s.trim().to_string()).filter(|s| s.chars().count() >= 6));
+                } else {
+                    secrets(v, out);
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|v| secrets(v, out)),
+        _ => {}
+    }
+}
+
+/// Words that, before an `=`, name a secret in an address or form: `?password=…`, `&KEY=…`, `s=…` (a session).
+const SECRET_PARAMS: [&str; 14] = [
+    "password", "pass", "pwd", "key", "api_key", "apikey", "token", "secret", "passphrase", "session", "s", "auth",
+    "access_token", "code",
+];
+
+/// `text` with the `secrets` given, and any value given to a secret-named parameter, replaced by "(hidden)".
+pub fn scrub(text: &str, secrets: &[String]) -> String {
+    let mut out = text.to_string();
+    let mut known: Vec<&String> = secrets.iter().filter(|s| !s.is_empty()).collect();
+    // Longest first, so a secret inside another goes with it.
+    known.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    for s in known {
+        out = out.replace(s.as_str(), "(hidden)");
+    }
+    // name=value, where name follows the start, a space, ? or & (or a quote or bracket), and the value runs to the
+    // next separator.
+    let mut result = String::with_capacity(out.len());
+    let bytes = out.as_bytes();
+    let mut i = 0;
+    while i < out.len() {
+        let at_start = i == 0 || matches!(bytes[i - 1], b' ' | b'?' | b'&' | b'"' | b'\'' | b'(' | b'\n' | b'\t' | b',');
+        if at_start && bytes[i].is_ascii_alphabetic() {
+            let name_end = out[i..].find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(out.len(), |n| i + n);
+            if bytes.get(name_end) == Some(&b'=')
+                && SECRET_PARAMS.contains(&out[i..name_end].to_ascii_lowercase().as_str())
+            {
+                let value_end = out[name_end + 1..]
+                    .find(|c: char| matches!(c, '&' | ' ' | '"' | '\'' | ')' | '\n' | '\t' | ','))
+                    .map_or(out.len(), |n| name_end + 1 + n);
+                result.push_str(&out[i..=name_end]);
+                if value_end > name_end + 1 {
+                    result.push_str("(hidden)");
+                }
+                i = value_end;
+                continue;
+            }
+        }
+        let c = out[i..].chars().next().unwrap_or(' ');
+        result.push(c);
+        i += c.len_utf8();
+    }
+    result
+}
+
 /// Which Windows (or other system) this is.
 pub fn system() -> String {
     let base = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
@@ -173,5 +250,24 @@ mod tests {
         assert_eq!(v["capital"], "Canberra", "'api' inside another word isn't a secret");
         assert_eq!(v["rig"]["api_key"], "(set, not shown)");
         assert_eq!(v["rig"]["poll_ms"], 500);
+    }
+
+    #[test]
+    fn secrets_are_hidden_wherever_they_turn_up() {
+        let v = serde_json::json!({
+            "qrz": {"username": "kq4wlr", "password": "hunter22", "logbook_key": "ABCD-1234-EFGH", "realtime": true},
+            "chat": {"keys": {"wss://x|KQ4WLR": "chat-key-998877"}},
+            "callsign": "KQ4WLR"
+        });
+        let mut found = Vec::new();
+        secrets(&v, &mut found);
+        assert!(found.contains(&"hunter22".to_string()) && found.contains(&"ABCD-1234-EFGH".to_string()));
+        assert!(found.contains(&"chat-key-998877".to_string()));
+        assert!(!found.contains(&"KQ4WLR".to_string()), "the callsign isn't a secret");
+        let report = "QRZ said: bad KEY=ABCD-1234-EFGH; eQSL https://eqsl.cc/x?user=KQ4WLR&password=hunter22&x=1 \
+                      key=zzzz9999 s=0123abcd keyer=COM3 password=";
+        let clean = scrub(report, &found);
+        assert!(!clean.contains("ABCD-1234") && !clean.contains("hunter22") && !clean.contains("zzzz9999") && !clean.contains("0123abcd"), "{clean}");
+        assert!(clean.contains("user=KQ4WLR") && clean.contains("keyer=COM3") && clean.contains("x=1"), "{clean}");
     }
 }

@@ -119,6 +119,12 @@ pub fn device_key(db: &Database, id: &str) -> Result<Option<String>, String> {
         .map_err(err)
 }
 
+/// On the desktop: every device's public key, paired or not (for the report to leave out).
+pub fn device_keys(db: &Database) -> Result<Vec<String>, String> {
+    let mut stmt = db.conn().prepare("SELECT public_key FROM paired_device").map_err(err)?;
+    stmt.query_map([], |r| r.get(0)).map_err(err)?.collect::<rusqlite::Result<_>>().map_err(err)
+}
+
 /// On the remote: who it's paired with, if anyone.
 pub fn paired_with(db: &Database) -> Result<Option<PairedWith>, String> {
     db.meta(PAIRED_WITH_KEY)?.map(|v| serde_json::from_str(&v).map_err(err)).transpose()
@@ -320,7 +326,15 @@ pub fn record(db: &Database, e: HistoryEntry) {
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![now(), e.sent, e.network, e.other, e.log_name, e.contacts, e.added, e.repeats, e.problem],
     );
+    // Only the latest are kept: years of hand-offs at a few a week.
+    let _ = db.conn().execute(
+        "DELETE FROM handoff_history WHERE id <= (SELECT MAX(id) FROM handoff_history) - ?1",
+        [HISTORY_KEEP as i64],
+    );
 }
+
+/// How many hand-offs the history keeps.
+pub const HISTORY_KEEP: usize = 1000;
 
 /// The hand-offs sent and received here, newest first.
 pub fn history(db: &Database, limit: usize) -> Result<Vec<HistoryEntry>, String> {
@@ -593,5 +607,9 @@ mod tests {
         assert_eq!((h[1].added, h[1].repeats), (Some(3), Some(0)));
         assert!(!h[1].at.is_empty());
         assert_eq!(history(&db, 1).unwrap().len(), 1);
+        for _ in 0..HISTORY_KEEP + 5 {
+            record(&db, HistoryEntry::default());
+        }
+        assert_eq!(history(&db, 5000).unwrap().len(), HISTORY_KEEP, "only the latest are kept");
     }
 }
