@@ -32,6 +32,10 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   other off each time. It stops, says so, and offers **Log in as KQ4WLR-1 here** (the next free number on your call),
   which keeps that name for next time.
 
+- **POTA and VKFF park lists in Settings › Code and park lists:** how many parks are kept on this computer and when
+  they were downloaded, with **Download now**, so a computer going to the field can have them before it leaves. Once
+  downloaded, they're kept up to date weekly when QSOXchange starts with a connection, with or without a park log.
+
 ## [26.12.40] - 2026-12-21
 
 ### Added
