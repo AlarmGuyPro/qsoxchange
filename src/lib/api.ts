@@ -751,6 +751,8 @@ export interface HandoffReceived {
 export const PAIR_REQUEST_EVENT = "handoff-pair-request";
 export const PAIR_CLOSED_EVENT = "handoff-pair-closed";
 export const HANDOFF_RECEIVED_EVENT = "handoff-received";
+/** Newer lists (parks, country file, MASTER.SCP) came from the other computer, by name. */
+export const HANDOFF_LISTS_EVENT = "handoff-lists";
 
 export interface ImportResult {
   summary: ImportSummary;

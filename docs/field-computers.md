@@ -73,6 +73,16 @@ through. Uploads happen in the background, so the field computer doesn't wait fo
 
 If a service is set up but not "as they're logged", use that service's **Upload new contacts**, as for any log.
 
+## Lists kept up to date
+
+A field computer needs some lists offline: POTA's and VKFF's park lists (to name and check parks), the country file
+and MASTER.SCP. The main logger, at home with the internet, keeps these up to date. Whenever a field computer talks to
+its main logger (when it pairs, after each send, and each time it starts up on the same network), the two compare
+when each list was downloaded, and the newer copy goes to the other, over the same sealed connection. So switching
+the laptop on at home before a trip is enough to bring its lists up to date. If the field computer has newer copies
+(it downloaded them somewhere with internet), they go to the main logger instead. Each send is noted in the
+connection log (in the diagnostics report).
+
 ## The DX cluster
 
 A DX cluster lets one login per name at a time, and when a second program logs in with the same name, one of the two

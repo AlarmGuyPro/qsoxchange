@@ -139,7 +139,7 @@ impl Parks {
         }
     }
 
-    fn list_path(&self) -> PathBuf {
+    pub fn list_path(&self) -> PathBuf {
         self.dir.join("all_parks_ext.csv")
     }
 
@@ -153,7 +153,7 @@ impl Parks {
         list
     }
 
-    fn vkff_path(&self) -> PathBuf {
+    pub fn vkff_path(&self) -> PathBuf {
         self.dir.join("vkff_parks.json")
     }
 

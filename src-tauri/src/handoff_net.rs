@@ -13,9 +13,12 @@
 //!   seals (ChaCha20-Poly1305) the hand-off and the answer, so nobody else on the network can read or change them.
 //!   The hand-off inside is the same signed file as by hand (`handoff`): the main logger checks it as it does a file,
 //!   adds the contacts it hasn't got and answers with how many.
+//! - **Shares lists:** over the same sealed connection, each side says when its lists (`lists`) were downloaded, and
+//!   the newer copy of each goes to the other: after pairing, after a send, and when a field computer starts.
 
 use crate::commands::AppState;
 use crate::handoff;
+use crate::lists;
 use crate::lock::LockExt;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -42,6 +45,10 @@ const PAIR_WAIT: Duration = Duration::from_secs(180);
 const MESSAGE_WAIT: Duration = Duration::from_secs(30);
 /// The most a message can be: a hand-off of a big log.
 const MAX_MESSAGE: usize = 32 << 20;
+/// The most a field computer asks in one connection: a hand-off, the lists, and each list it sends back.
+const MAX_ASKS: usize = 8;
+/// How long a list (the POTA park list is about 10 MB) may take to come over.
+const LIST_WAIT: Duration = Duration::from_secs(120);
 /// Where the main logger keeps whether it's listening, and its name (the database's meta table).
 const LISTEN_KEY: &str = "handoff_listen";
 const NAME_KEY: &str = "handoff_name";
@@ -50,6 +57,8 @@ const NAME_KEY: &str = "handoff_name";
 pub const PAIR_REQUEST_EVENT: &str = "handoff-pair-request";
 pub const PAIR_CLOSED_EVENT: &str = "handoff-pair-closed";
 pub const RECEIVED_EVENT: &str = "handoff-received";
+/// Newer lists came from the other computer: `{"got": ["country file", …]}`.
+pub const LISTS_EVENT: &str = "handoff-lists";
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -471,21 +480,65 @@ async fn handoff_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin
     let Ok(mut channel) = eph.channel(&their_eph, false) else {
         return;
     };
-    let Some(sealed) = next_json(ws, MESSAGE_WAIT).await else {
-        return;
-    };
-    let Some(Ok(plain)) = sealed["data"].as_str().map(|d| channel.open(d)) else {
-        return;
-    };
-    let Ok(msg) = serde_json::from_slice::<Value>(&plain) else {
-        return;
-    };
-    let answer = if msg["type"] == "handoff" {
-        take(app, msg["text"].as_str().unwrap_or_default())
-    } else {
-        json!({ "type": "error", "why": "The main logger didn't understand that" })
-    };
-    send(ws, json!({ "type": "sealed", "data": channel.seal(answer.to_string().as_bytes()) })).await;
+    // A hand-off, or the lists both keep (each newer one to the other), or both, until the field computer is done.
+    for _ in 0..MAX_ASKS {
+        let Some(msg) = hear(ws, &mut channel, MESSAGE_WAIT).await else {
+            return;
+        };
+        match msg["type"].as_str().unwrap_or_default() {
+            "handoff" => {
+                let answer = take(app, msg["text"].as_str().unwrap_or_default());
+                say(ws, &mut channel, &answer).await;
+            }
+            "lists" => {
+                // What this computer has newer goes back, one list to a message.
+                let coming = lists::newer_here(&state, &msg["have"]);
+                say(ws, &mut channel, &json!({ "type": "lists", "have": lists::have(&state), "coming": coming })).await;
+                for name in coming {
+                    let (text, updated) = lists::read(&state, name).unwrap_or_default();
+                    say(ws, &mut channel, &json!({ "type": "list", "name": name, "updated": updated, "text": text })).await;
+                }
+            }
+            "list" => {
+                let name = msg["name"].as_str().unwrap_or_default();
+                let took = lists::install(
+                    &state,
+                    name,
+                    msg["text"].as_str().unwrap_or_default(),
+                    msg["updated"].as_str().unwrap_or_default(),
+                );
+                crate::netlog::note("handoff", took.is_ok(), match &took {
+                    Ok(true) => {
+                        let _ = app.emit(LISTS_EVENT, json!({ "got": [lists::label(name)] }));
+                        format!("A newer {} from a field computer: kept", lists::label(name))
+                    }
+                    Ok(false) => format!("The {} from a field computer is no newer: left", lists::label(name)),
+                    Err(e) => format!("The {} from a field computer wasn't kept: {e}", lists::label(name)),
+                });
+                say(ws, &mut channel, &json!({ "type": "ok" })).await;
+            }
+            _ => {
+                say(ws, &mut channel, &json!({ "type": "error", "why": "The main logger didn't understand that" })).await;
+                return;
+            }
+        }
+    }
+}
+
+/// Send one sealed message.
+async fn say<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(ws: &mut Ws<S>, channel: &mut seal::Channel, v: &Value) {
+    send(ws, json!({ "type": "sealed", "data": channel.seal(v.to_string().as_bytes()) })).await;
+}
+
+/// The next sealed message, opened; None if the other end has gone, or it doesn't open.
+async fn hear<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    ws: &mut Ws<S>,
+    channel: &mut seal::Channel,
+    wait: Duration,
+) -> Option<Value> {
+    let sealed = next_json(ws, wait).await?;
+    let plain = channel.open(sealed["data"].as_str()?).ok()?;
+    serde_json::from_slice(&plain).ok()
 }
 
 /// Take a hand-off sent over the network: into the log its log went to before, or a new one the first time.
@@ -710,6 +763,60 @@ pub struct Sent {
 
 /// Send a hand-off to the main logger this computer is paired with: sealed, to the main logger only.
 pub async fn send_handoff(paired: &handoff::PairedWith, device_id: &str, text: String) -> Result<Sent, String> {
+    let (mut ws, mut channel) = open_session(paired, device_id).await?;
+    say(&mut ws, &mut channel, &json!({ "type": "handoff", "text": text })).await;
+    let reply = hear(&mut ws, &mut channel, Duration::from_secs(120)).await.ok_or("The main logger didn't answer")?;
+    let _ = ws.close(None).await;
+    match reply["type"].as_str() {
+        Some("received") => Ok(Sent {
+            added: reply["added"].as_u64().unwrap_or(0),
+            repeats: reply["repeats"].as_u64().unwrap_or(0),
+            log_name: reply["log_name"].as_str().unwrap_or_default().to_string(),
+        }),
+        _ => Err(reply["why"].as_str().unwrap_or("The main logger didn't take it").to_string()),
+    }
+}
+
+/// The lists brought over each way by `sync_lists`, by name ("country file").
+#[derive(Serialize, Debug, Default)]
+pub struct Synced {
+    pub got: Vec<String>,
+    pub gave: Vec<String>,
+}
+
+/// Bring this computer's lists and the main logger's level: each newer one to the other.
+pub async fn sync_lists(state: &AppState, paired: &handoff::PairedWith, device_id: &str) -> Result<Synced, String> {
+    let (mut ws, mut channel) = open_session(paired, device_id).await?;
+    let mut out = Synced::default();
+    say(&mut ws, &mut channel, &json!({ "type": "lists", "have": lists::have(state) })).await;
+    let reply = hear(&mut ws, &mut channel, MESSAGE_WAIT).await.ok_or("The main logger didn't answer")?;
+    if reply["type"] != "lists" {
+        return Err(reply["why"].as_str().unwrap_or("The main logger doesn't share its lists").to_string());
+    }
+    let coming = reply["coming"].as_array().cloned().unwrap_or_default();
+    for _ in &coming {
+        let list = hear(&mut ws, &mut channel, LIST_WAIT).await.ok_or("The main logger stopped partway through its lists")?;
+        let name = list["name"].as_str().unwrap_or_default();
+        let text = list["text"].as_str().unwrap_or_default();
+        match lists::install(state, name, text, list["updated"].as_str().unwrap_or_default()) {
+            Ok(true) => out.got.push(lists::label(name).to_string()),
+            Ok(false) => {}
+            Err(e) => crate::netlog::note("handoff", false, format!("The {} from the main logger wasn't kept: {e}", lists::label(name))),
+        }
+    }
+    for name in lists::newer_here(state, &reply["have"]) {
+        let Some((text, updated)) = lists::read(state, name) else { continue };
+        say(&mut ws, &mut channel, &json!({ "type": "list", "name": name, "updated": updated, "text": text })).await;
+        if hear(&mut ws, &mut channel, LIST_WAIT).await.is_some_and(|r| r["type"] == "ok") {
+            out.gave.push(lists::label(name).to_string());
+        }
+    }
+    let _ = ws.close(None).await;
+    Ok(out)
+}
+
+/// Connect to the main logger this computer is paired with, check it's that one, and open the sealed channel.
+async fn open_session(paired: &handoff::PairedWith, device_id: &str) -> Result<(Client, seal::Channel), String> {
     if paired.address.trim().is_empty() || paired.desktop_key.is_empty() {
         return Err("This computer was paired with a file, so it can't send over the network: pair it again in Settings › Other devices".into());
     }
@@ -725,21 +832,8 @@ pub async fn send_handoff(paired: &handoff::PairedWith, device_id: &str, text: S
     if !handoff::verify(&paired.desktop_key, &hello_message(&mine, theirs), hello["sig"].as_str().unwrap_or_default()) {
         return Err(format!("Whatever answered at {} isn't the main logger this computer paired with", paired.address));
     }
-    let mut channel = eph.channel(theirs, true)?;
-    let sealed = channel.seal(json!({ "type": "handoff", "text": text }).to_string().as_bytes());
-    send(&mut ws, json!({ "type": "sealed", "data": sealed })).await;
-    let reply = next_json(&mut ws, Duration::from_secs(120)).await.ok_or("The main logger didn't answer")?;
-    let _ = ws.close(None).await;
-    let plain = channel.open(reply["data"].as_str().unwrap_or_default())?;
-    let reply: Value = serde_json::from_slice(&plain).map_err(err)?;
-    match reply["type"].as_str() {
-        Some("received") => Ok(Sent {
-            added: reply["added"].as_u64().unwrap_or(0),
-            repeats: reply["repeats"].as_u64().unwrap_or(0),
-            log_name: reply["log_name"].as_str().unwrap_or_default().to_string(),
-        }),
-        _ => Err(reply["why"].as_str().unwrap_or("The main logger didn't take it").to_string()),
-    }
+    let channel = eph.channel(theirs, true)?;
+    Ok((ws, channel))
 }
 
 /// One step of checking the connection to a main logger: what was tried, whether it worked (None for a note, not a

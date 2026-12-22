@@ -74,6 +74,7 @@
     PAIR_REQUEST_EVENT,
     PAIR_CLOSED_EVENT,
     HANDOFF_RECEIVED_EVENT,
+    HANDOFF_LISTS_EVENT,
     fillView,
   } from "$lib/api";
   import RoleBanner from "$lib/components/RoleBanner.svelte";
@@ -817,6 +818,15 @@
       if (!r.view && r.added > 0) received = r;
       refreshDatabase().catch(() => {});
     });
+    // Newer lists from the main logger or a field computer: in use already; the log's countries follow a new
+    // country file.
+    const unlistenLists = listen<{ got: string[] }>(HANDOFF_LISTS_EVENT, async (e) => {
+      if (!notice) say(`Brought over from the other computer: the newer ${e.payload.got.join(" and ")}`);
+      if (e.payload.got.includes("country file")) {
+        const v = await api.getLog().catch(() => null);
+        if (v) setView(v);
+      }
+    });
     const unlistenOpen = listen(OPEN_FILE_EVENT, async () => {
       const path = await api.takePendingOpen();
       if (path) await openPath(path);
@@ -964,6 +974,7 @@
       unlistenPairAsk.then((f) => f());
       unlistenPairClosed.then((f) => f());
       unlistenReceived.then((f) => f());
+      unlistenLists.then((f) => f());
       unlistenSpots.then((f) => f());
       unlistenCluster.then((f) => f());
       unlistenClubLog.then((f) => f());

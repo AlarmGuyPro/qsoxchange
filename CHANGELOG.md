@@ -24,6 +24,10 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   1,000 are kept), and the diagnostics report has a section for it, with the keys left out. A field computer takes
   its own DX cluster name when it pairs (KQ4WLR-1), so it and the main logger don't knock each other off the
   cluster. The whole guide is in `docs/field-computers.md`.
+- **Lists kept up to date on field computers.** A field computer and its main logger share their POTA and VKFF park
+  lists, country file and MASTER.SCP whenever they talk (pairing, after a send, and when the field computer starts up
+  on the same network): the newer copy of each goes to the other, keeping when it was downloaded, so a laptop switched
+  on at home before a trip has them all for the field.
 
 ### Changed
 
