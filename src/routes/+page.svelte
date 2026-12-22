@@ -334,6 +334,8 @@
   let received = $state<HandoffReceived | null>(null);
   /** On a field computer: sending failed, so check the connection step by step. */
   let sendFailed = $state("");
+  /** On a field computer: what the main logger did with a send, to say so plainly. */
+  let sent = $state<{ added: number; repeats: number; log_name: string } | null>(null);
   let joinDialog = $state(false);
   /** Who has joined the log this computer is sharing. */
   let sharedOperators = $state<string[]>([]);
@@ -810,7 +812,7 @@
       const r = e.payload;
       if (r.view) setView(fillView(r.view));
       const n = r.added === 1 ? "1 new contact" : `${r.added.toLocaleString()} new contacts`;
-      say(`${r.device_name || "A field computer"} sent ${n}`);
+      say(r.added ? `${r.device_name || "A field computer"} sent ${n}` : `${r.device_name || "A field computer"} sent “${r.log_name}” again: nothing new`);
       // Said in a window too, with the log to open, unless they went into the log that's open.
       if (!r.view && r.added > 0) received = r;
       refreshDatabase().catch(() => {});
@@ -1705,7 +1707,8 @@
     try {
       const r = await api.handoffSend();
       const n = r.added === 1 ? "1 new contact" : `${r.added.toLocaleString()} new contacts`;
-      say(`Sent: the main logger took ${n} into “${r.log_name}”${r.repeats ? `; ${r.repeats.toLocaleString()} it had already` : ""}`);
+      say(r.added ? `Sent ${n} to the main logger` : "Nothing new to send: the main logger has them all");
+      sent = r;
     } catch (e) {
       say(errorText(e), true);
       sendFailed = errorText(e);
@@ -2758,6 +2761,28 @@
         }}>Save a hand-off file…</button
       >
       <button class="primary" onclick={() => (sendFailed = "")}>Close</button>
+    {/snippet}
+  </Modal>
+{/if}
+{#if sent}
+  {@const r = sent}
+  <Modal title={r.added ? "Sent to the main logger" : "Already sent"} onclose={() => (sent = null)}>
+    <div class="pair-ask">
+      {#if r.added}
+        <p>
+          The main logger took <strong>{r.added === 1 ? "1 new contact" : `${r.added.toLocaleString()} new contacts`}</strong> into “{r.log_name}”.
+        </p>
+        {#if r.repeats}<p class="muted">The other {r.repeats.toLocaleString()} {r.repeats === 1 ? "was" : "were"} there from an earlier send.</p>{/if}
+      {:else}
+        <p>
+          Nothing new to send. The main logger already has all {r.repeats === 1 ? "1 contact" : `${r.repeats.toLocaleString()} contacts`} in this log, in
+          “{r.log_name}”.
+        </p>
+        <p class="muted">Log more contacts here and send again: only the new ones go.</p>
+      {/if}
+    </div>
+    {#snippet footer()}
+      <button class="primary" onclick={() => (sent = null)}>OK</button>
     {/snippet}
   </Modal>
 {/if}

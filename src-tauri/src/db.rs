@@ -157,6 +157,18 @@ fn ensure_ids(conn: &Connection) -> rusqlite::Result<String> {
              log_uid TEXT NOT NULL,
              log_id INTEGER NOT NULL,
              PRIMARY KEY (device_id, log_uid)
+         );
+         CREATE TABLE IF NOT EXISTS handoff_history (
+             id INTEGER PRIMARY KEY,
+             at TEXT NOT NULL,
+             sent INTEGER NOT NULL,
+             network INTEGER NOT NULL,
+             other TEXT NOT NULL,
+             log_name TEXT NOT NULL,
+             contacts INTEGER,
+             added INTEGER,
+             repeats INTEGER,
+             problem TEXT NOT NULL DEFAULT ''
          );",
     )?;
     let origin = match tx.query_row("SELECT value FROM meta WHERE key = ?1", [ORIGIN_KEY], |r| r.get::<_, String>(0)).optional()? {

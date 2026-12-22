@@ -4,6 +4,7 @@
   import { listen } from "@tauri-apps/api/event";
   import ConnectionCheck from "./ConnectionCheck.svelte";
   import FirewallHelp from "./FirewallHelp.svelte";
+  import HandoffHistory from "./HandoffHistory.svelte";
   import { api, errorText, PAIR_CLOSED_EVENT, type DeviceStatus, type FoundLogger, type ListenStatus } from "$lib/api";
 
   let status = $state<DeviceStatus | null>(null);
@@ -323,6 +324,11 @@
       </section>
     {/if}
   {/if}
+
+  <details class="files">
+    <summary>Hand-off history</summary>
+    <HandoffHistory />
+  </details>
 
   <details class="files">
     <summary>No network? Pair and send with files instead</summary>

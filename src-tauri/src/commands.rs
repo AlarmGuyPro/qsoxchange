@@ -2893,6 +2893,14 @@ pub fn handoff_write(state: State<AppState>, path: String) -> CmdResult<usize> {
         crate::handoff::write(db, log_id, &name, &def, &setup, &qsos, &state.cty.guard(), VERSION)
     })?;
     std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))?;
+    let _ = with_database(&state, |db| {
+        let other = crate::handoff::paired_with(db)?.map(|p| p.desktop_name).unwrap_or_default();
+        crate::handoff::record(
+            db,
+            crate::handoff::HistoryEntry { sent: true, other, log_name: name.clone(), contacts: Some(qsos.len() as i64), ..Default::default() },
+        );
+        Ok(())
+    });
     Ok(qsos.len())
 }
 
@@ -2906,7 +2914,24 @@ pub async fn handoff_send(state: State<'_, AppState>) -> CmdResult<crate::handof
         let text = crate::handoff::write(db, log_id, &name, &def, &setup, &qsos, &state.cty.guard(), VERSION)?;
         Ok((text, paired, db.origin().to_string()))
     })?;
-    crate::handoff_net::send_handoff(&paired, &device_id, text).await
+    let other = paired.desktop_name.clone();
+    let sent = crate::handoff_net::send_handoff(&paired, &device_id, text).await;
+    let _ = with_database(&state, |db| {
+        let entry = crate::handoff::HistoryEntry {
+            sent: true,
+            network: true,
+            other,
+            log_name: name.clone(),
+            contacts: Some(qsos.len() as i64),
+            added: sent.as_ref().ok().map(|s| s.added as i64),
+            repeats: sent.as_ref().ok().map(|s| s.repeats as i64),
+            problem: sent.as_ref().err().cloned().unwrap_or_default(),
+            ..Default::default()
+        };
+        crate::handoff::record(db, entry);
+        Ok(())
+    });
+    sent
 }
 
 /// On the main logger: whether it's listening for field computers, its name, port and addresses.
@@ -2946,6 +2971,12 @@ pub async fn handoff_pair_start(
     device_name: String,
 ) -> CmdResult<crate::handoff_net::PairCode> {
     crate::handoff_net::pair_start(&state, &address, &device_name).await
+}
+
+/// The hand-offs sent and received on this computer, newest first.
+#[tauri::command]
+pub fn handoff_history(state: State<AppState>) -> CmdResult<Vec<crate::handoff::HistoryEntry>> {
+    with_database(&state, |db| crate::handoff::history(db, 500))
 }
 
 /// On a field computer: check step by step that the main logger at `address` (or the paired one) can be reached.
@@ -2995,30 +3026,51 @@ pub struct HandoffResult {
 /// On the desktop: take a hand-off file's new contacts, into the log its log went to before or else `into`.
 #[tauri::command]
 pub fn handoff_receive(
+    app: AppHandle,
     state: State<AppState>,
     path: String,
     into: Option<crate::handoff::Destination>,
 ) -> CmdResult<HandoffResult> {
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
-    take_handoff(&state, &text, into)
+    take_handoff(&app, &state, &text, into, false)
 }
 
 /// Take a hand-off's new contacts (from a file, or sent over the network), and the open log's view if they went into it.
 pub(crate) fn take_handoff(
+    app: &AppHandle,
     state: &AppState,
     text: &str,
     into: Option<crate::handoff::Destination>,
+    network: bool,
 ) -> CmdResult<HandoffResult> {
     let defs = state.contests.guard().clone();
     let received = with_database(state, |db| {
         let cty = state.cty.guard();
-        let (received, store) = crate::handoff::receive(
+        let got = crate::handoff::receive(db, text, into, |id| defs.iter().find(|d| d.id == id).cloned(), Some(&cty));
+        let entry = crate::handoff::HistoryEntry {
+            network,
+            other: crate::handoff::inspect_device_name(text),
+            log_name: crate::handoff::inspect_log_name(text),
+            ..Default::default()
+        };
+        let (received, store) = match got {
+            Ok(r) => r,
+            Err(e) => {
+                crate::handoff::record(db, crate::handoff::HistoryEntry { problem: e.clone(), ..entry });
+                return Err(e);
+            }
+        };
+        let log_name = db.read_log(received.log_id).map(|(_, _, name)| name).unwrap_or(entry.log_name.clone());
+        crate::handoff::record(
             db,
-            text,
-            into,
-            |id| defs.iter().find(|d| d.id == id).cloned(),
-            Some(&cty),
-        )?;
+            crate::handoff::HistoryEntry {
+                log_name,
+                contacts: Some((received.added + received.repeats) as i64),
+                added: Some(received.added as i64),
+                repeats: Some(received.repeats as i64),
+                ..entry
+            },
+        );
         // Older contacts may have been confirmed before the last LoTW fetch: fetch them all next time.
         if received.added > 0 {
             store.set_note(LOTW_SINCE, "")?;
@@ -3034,7 +3086,126 @@ pub(crate) fn take_handoff(
         }
         _ => None,
     };
+    drop(guard);
+    upload_received(app, state, received.log_id, &received.new);
     Ok(HandoffResult { received, view })
+}
+
+/// Contacts a hand-off just brought in, sent to the online logs set to take contacts as they're logged (Settings),
+/// in the background: the field computer doesn't upload, so the main logger does, once it has them. Contacts
+/// already marked sent to one are skipped for it.
+fn upload_received(app: &AppHandle, state: &AppState, log_id: i64, qsos: &[Qso]) {
+    let qsos: Vec<Qso> = qsos.iter().filter(|q| !q.details.adif.contains_key("APP_QSOX_QTC_SERIES")).cloned().collect();
+    if qsos.is_empty() {
+        return;
+    }
+    let (clublog, qrz, lotw, eqsl) = {
+        let s = state.settings.guard();
+        (s.clublog.clone(), s.qrz.clone(), s.lotw.clone(), s.eqsl.clone())
+    };
+    let qrz_on = qrz.realtime && !qrz.logbook_key.trim().is_empty();
+    let eqsl_on = eqsl.realtime && eqsl.ready();
+    let clublog_on = clublog.realtime && clublog.ready();
+    if !(qrz_on || eqsl_on || clublog_on || lotw.realtime) {
+        return;
+    }
+    let Ok(setup) = with_database(state, |db| Ok(db.read_log(log_id)?.1)) else { return };
+    let Ok(def) = state.contest_for(&setup) else { return };
+    let render = |list: &[Qso]| adif::render(&def, &setup, list, &state.cty.guard(), VERSION);
+    let record = |text: String| text.split_once("<EOH>").map_or(text.as_str(), |(_, r)| r).trim().to_string();
+    let unsent = |was_sent: fn(&Qso) -> bool| qsos.iter().filter(|q| !was_sent(q)).cloned().collect::<Vec<Qso>>();
+    let ids = |list: &[Qso]| list.iter().map(|q| q.id).collect::<Vec<i64>>();
+    let count = |n: usize| if n == 1 { "1 contact".to_string() } else { format!("{n} contacts") };
+
+    if clublog_on {
+        let list = unsent(clublog::was_sent);
+        if !list.is_empty() {
+            let (text, ids, app) = (render(&list), ids(&list), app.clone());
+            tauri::async_runtime::spawn(async move {
+                match clublog::send_log(&clublog, text).await {
+                    Ok(_) => {
+                        if mark_clublog_sent(&app.state::<AppState>(), log_id, &ids).is_ok() {
+                            let _ = app.emit(CLUBLOG_SENT_EVENT, ids);
+                        }
+                    }
+                    Err(e) => {
+                        let _ = app.emit(CLUBLOG_ERROR_EVENT, format!("Contacts from the field not sent to Club Log: {e}"));
+                    }
+                }
+            });
+        }
+    }
+    if qrz_on {
+        let records: Vec<(i64, String, String)> =
+            unsent(crate::qrz::was_sent).iter().map(|q| (q.id, q.call.clone(), record(render(std::slice::from_ref(q))))).collect();
+        if !records.is_empty() {
+            let (key, app) = (qrz.logbook_key.clone(), app.clone());
+            // One at a time, as the QRZ Logbook takes them.
+            tauri::async_runtime::spawn(async move {
+                let mut failed = Vec::new();
+                for (id, call, record) in records {
+                    match crate::qrz::insert(&shared_http(), &key, &qrz_agent(), &record).await {
+                        Ok(crate::qrz::Inserted::Added | crate::qrz::Inserted::Already) => {
+                            let state = app.state::<AppState>();
+                            if mark_online(&state, log_id, &[id], crate::qrz::was_sent, crate::qrz::mark_sent).is_ok() {
+                                let _ = app.emit(QRZ_SENT_EVENT, vec![id]);
+                            }
+                        }
+                        Ok(crate::qrz::Inserted::Refused(why)) => failed.push(format!("{call}: {why}")),
+                        Err(e) => {
+                            failed.push(e);
+                            break;
+                        }
+                    }
+                }
+                if !failed.is_empty() {
+                    let _ = app.emit(CLUBLOG_ERROR_EVENT, format!("Contacts from the field not all sent to the QRZ Logbook: {}", failed.join("; ")));
+                }
+            });
+        }
+    }
+    if eqsl_on {
+        let mut list = unsent(crate::eqsl::was_sent);
+        list.iter_mut().for_each(|q| set_qth_nickname(q, &eqsl));
+        let batches: Vec<(Vec<i64>, String)> = list.chunks(crate::eqsl::BATCH).map(|b| (ids(b), render(b))).collect();
+        if !batches.is_empty() {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                for (ids, text) in batches {
+                    match crate::eqsl::upload(&eqsl, text).await {
+                        Ok(up) => {
+                            if !up.rejected.is_empty() {
+                                let why: Vec<String> = up.rejected.iter().take(3).map(|(c, d, w)| format!("{c} on {d}: {w}")).collect();
+                                let _ = app.emit(CLUBLOG_ERROR_EVENT, format!("eQSL turned down some contacts from the field: {}", why.join("; ")));
+                            }
+                            // Those turned down stay unmarked, to try again with Upload new contacts.
+                            let state = app.state::<AppState>();
+                            let rejected: Vec<&String> = up.rejected.iter().map(|(c, _, _)| c).collect();
+                            let ok: Vec<i64> = with_database(&state, |db| {
+                                let (store, _, _) = db.read_log(log_id)?;
+                                Ok(store.qsos()?.into_iter().filter(|q| ids.contains(&q.id) && !rejected.contains(&&q.call)).map(|q| q.id).collect())
+                            })
+                            .unwrap_or_default();
+                            if mark_online(&state, log_id, &ok, crate::eqsl::was_sent, crate::eqsl::mark_sent).is_ok() {
+                                let _ = app.emit(EQSL_SENT_EVENT, ok);
+                            }
+                        }
+                        Err(e) => {
+                            let _ = app.emit(CLUBLOG_ERROR_EVENT, format!("Contacts from the field not sent to eQSL: {e}"));
+                            break;
+                        }
+                    }
+                }
+            });
+        }
+    }
+    if lotw.realtime {
+        let list = unsent(lotw_was_sent);
+        if !list.is_empty() {
+            let label = count(list.len()) + " from the field";
+            send_lotw_batch(app.clone(), lotw, render(&list), log_id, ids(&list), label);
+        }
+    }
 }
 
 /// Mark contacts (`ids`, in log `log_id` if it's still the open one) as sent to Club Log.
@@ -3100,6 +3271,13 @@ static TQSL_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// A contact just logged, signed with TQSL and uploaded to LoTW in the background; marked L when
 /// it's gone. `adif` is the contact as an ADIF file.
 fn send_lotw_now(app: AppHandle, cfg: crate::lotw::LotwConfig, adif: String, log_id: i64, id: i64, call: String) {
+    send_lotw_batch(app, cfg, adif, log_id, vec![id], call)
+}
+
+/// Contacts (`ids`, as the ADIF file `adif`), signed with TQSL and uploaded to LoTW in the background; marked L when
+/// they've gone. `what` names them in a message if they don't go.
+fn send_lotw_batch(app: AppHandle, cfg: crate::lotw::LotwConfig, adif: String, log_id: i64, ids: Vec<i64>, what: String) {
+    let (id, call) = (ids.first().copied().unwrap_or_default(), what);
     tauri::async_runtime::spawn(async move {
         let _turn = TQSL_TURN.lock().await;
         let state = app.state::<AppState>();
@@ -3117,8 +3295,8 @@ fn send_lotw_now(app: AppHandle, cfg: crate::lotw::LotwConfig, adif: String, log
         };
         match said {
             Ok(_) => {
-                if mark_online(&state, log_id, &[id], lotw_was_sent, lotw_mark_sent).is_ok() {
-                    let _ = app.emit(LOTW_SENT_EVENT, vec![id]);
+                if mark_online(&state, log_id, &ids, lotw_was_sent, lotw_mark_sent).is_ok() {
+                    let _ = app.emit(LOTW_SENT_EVENT, ids);
                 }
             }
             Err(e) => {
@@ -3133,7 +3311,21 @@ fn mark_clublog_sent(state: &AppState, log_id: i64, ids: &[i64]) -> CmdResult<()
 }
 
 /// Mark contacts (`ids`, in log `log_id` if it's still the open one) as sent to an online log.
+/// If that log isn't open (another is, or it came in by a hand-off), they're marked in the database.
 fn mark_online(state: &AppState, log_id: i64, ids: &[i64], was_sent: fn(&Qso) -> bool, mark_sent: fn(&mut Qso)) -> CmdResult<()> {
+    let open = state.log.guard().as_ref().is_some_and(|log| log.log_id == log_id);
+    if !open {
+        let wanted: std::collections::HashSet<i64> = ids.iter().copied().collect();
+        return with_database(state, |db| {
+            let (mut store, _, _) = db.read_log(log_id)?;
+            let mut changed: Vec<Qso> = store.qsos()?.into_iter().filter(|q| wanted.contains(&q.id) && !was_sent(q)).collect();
+            changed.iter_mut().for_each(mark_sent);
+            if !changed.is_empty() {
+                store.update_all(&changed)?;
+            }
+            Ok(())
+        });
+    }
     with_log(state, |log| {
         if log.log_id != log_id {
             return Err("Another log is open now".into());

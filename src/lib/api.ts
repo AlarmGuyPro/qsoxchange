@@ -705,6 +705,23 @@ export interface ConnectionStep {
   detail: string;
 }
 
+/** One hand-off sent from or received on this computer. */
+export interface HandoffHistoryEntry {
+  at: string;
+  /** Sent from here (a field computer), or received here (the main logger). */
+  sent: boolean;
+  /** Over the network, or as a file. */
+  network: boolean;
+  /** The computer at the other end. */
+  other: string;
+  log_name: string;
+  contacts: number | null;
+  added: number | null;
+  repeats: number | null;
+  /** Why it didn't go, if it didn't. */
+  problem: string;
+}
+
 /** A main logger that answered on the network. */
 export interface FoundLogger {
   name: string;
@@ -1455,6 +1472,7 @@ export const api = {
   handoffPairStart: (address: string, deviceName: string) =>
     invoke<{ code: string; desktop_name: string }>("handoff_pair_start", { address, deviceName }),
   handoffPairFinish: (accept: boolean) => invoke<DeviceStatus>("handoff_pair_finish", { accept }),
+  handoffHistory: () => invoke<HandoffHistoryEntry[]>("handoff_history"),
   handoffCheck: (address: string | null) => invoke<ConnectionStep[]>("handoff_check", { address }),
   /** Say a QTC line (or header) over the radio with the computer's own speech, through the voice keyer. */
   qtcSpeak: (text: string) => invoke<void>("qtc_speak", { text }),

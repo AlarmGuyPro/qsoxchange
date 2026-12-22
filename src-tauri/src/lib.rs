@@ -257,6 +257,7 @@ pub fn run() {
             commands::handoff_pair_start,
             commands::handoff_pair_finish,
             commands::handoff_check,
+            commands::handoff_history,
             commands::export_score_sheet,
             commands::rig_connect,
             commands::rig_disconnect,

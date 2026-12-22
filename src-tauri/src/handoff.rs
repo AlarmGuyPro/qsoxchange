@@ -294,13 +294,76 @@ pub enum Destination {
     Log { id: i64 },
 }
 
+/// One hand-off sent or received, for the history in Settings › Other devices.
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+pub struct HistoryEntry {
+    pub at: String,
+    /// Sent from here (a field computer), or received here (the main logger).
+    pub sent: bool,
+    /// Over the network, or as a file.
+    pub network: bool,
+    /// The computer at the other end, by name.
+    pub other: String,
+    pub log_name: String,
+    /// How many contacts went (a file's, before anyone has taken it), and what the main logger did with them.
+    pub contacts: Option<i64>,
+    pub added: Option<i64>,
+    pub repeats: Option<i64>,
+    /// Why it didn't go, if it didn't.
+    pub problem: String,
+}
+
+/// Keep a hand-off in the history (with the time now). A failure to keep it doesn't stop the hand-off.
+pub fn record(db: &Database, e: HistoryEntry) {
+    let _ = db.conn().execute(
+        "INSERT INTO handoff_history (at, sent, network, other, log_name, contacts, added, repeats, problem)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![now(), e.sent, e.network, e.other, e.log_name, e.contacts, e.added, e.repeats, e.problem],
+    );
+}
+
+/// The hand-offs sent and received here, newest first.
+pub fn history(db: &Database, limit: usize) -> Result<Vec<HistoryEntry>, String> {
+    let mut stmt = db
+        .conn()
+        .prepare(
+            "SELECT at, sent, network, other, log_name, contacts, added, repeats, problem
+             FROM handoff_history ORDER BY id DESC LIMIT ?1",
+        )
+        .map_err(err)?;
+    stmt.query_map([limit as i64], |r| {
+        Ok(HistoryEntry {
+            at: r.get(0)?,
+            sent: r.get(1)?,
+            network: r.get(2)?,
+            other: r.get(3)?,
+            log_name: r.get(4)?,
+            contacts: r.get(5)?,
+            added: r.get(6)?,
+            repeats: r.get(7)?,
+            problem: r.get(8)?,
+        })
+    })
+    .map_err(err)?
+    .collect::<rusqlite::Result<_>>()
+    .map_err(err)
+}
+
+/// The log name in a hand-off's header, unchecked; for the history of one that was refused.
+pub fn inspect_log_name(text: &str) -> String {
+    header_fields(text).get(LOG_NAME).cloned().unwrap_or_default()
+}
+
 /// What taking a hand-off did.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Received {
     pub log_id: i64,
     pub added: usize,
     /// Contacts already here (sent before), not added again.
     pub repeats: usize,
+    /// The contacts added, as stored (with their IDs here), for uploading.
+    #[serde(skip)]
+    pub new: Vec<Qso>,
 }
 
 /// On the desktop: take a hand-off file's new contacts into the log its log went to before, or else `into`, and
@@ -340,7 +403,7 @@ pub fn receive(
             params![incoming.device_id, incoming.log_uid, log_id],
         )
         .map_err(err)?;
-    Ok((Received { log_id, added, repeats: sent - added }, store))
+    Ok((Received { log_id, added, repeats: sent - added, new: qsos }, store))
 }
 
 #[cfg(test)]
@@ -509,5 +572,26 @@ mod tests {
         pair_device(&desktop, "0a1b2c3d4e5f", "  ", &public).unwrap();
         assert_eq!(paired_devices(&desktop).unwrap()[0].name, "Device 0a1b2c3d4e5f");
         std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn the_history_keeps_each_hand_off_newest_first() {
+        let d = dir("history");
+        let db = Database::create(&d.join("h.qsodb")).unwrap();
+        let sent = HistoryEntry {
+            sent: true,
+            network: true,
+            other: "Shack PC".into(),
+            log_name: "US-2946".into(),
+            ..Default::default()
+        };
+        record(&db, HistoryEntry { contacts: Some(3), added: Some(3), repeats: Some(0), ..sent.clone() });
+        record(&db, HistoryEntry { problem: "Can't reach it".into(), ..sent });
+        let h = history(&db, 10).unwrap();
+        assert_eq!(h.len(), 2);
+        assert_eq!(h[0].problem, "Can't reach it");
+        assert_eq!((h[1].added, h[1].repeats), (Some(3), Some(0)));
+        assert!(!h[1].at.is_empty());
+        assert_eq!(history(&db, 1).unwrap().len(), 1);
     }
 }

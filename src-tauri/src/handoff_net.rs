@@ -482,12 +482,26 @@ fn take(app: &AppHandle, text: &str) -> Value {
             None => {
                 return json!({ "type": "error", "why": "The main logger has no database open" });
             }
-            Some(Err(e)) => return json!({ "type": "error", "why": e }),
+            Some(Err(e)) => {
+                if let Some(db) = db.as_ref() {
+                    handoff::record(
+                        db,
+                        handoff::HistoryEntry {
+                            network: true,
+                            other: handoff::inspect_device_name(text),
+                            log_name: handoff::inspect_log_name(text),
+                            problem: e.clone(),
+                            ..Default::default()
+                        },
+                    );
+                }
+                return json!({ "type": "error", "why": e });
+            }
             Some(Ok(i)) => i.log_id.is_none().then_some(i),
         }
     };
     let into = first_time.as_ref().map(|_| handoff::Destination::NewLog);
-    match crate::commands::take_handoff(&state, text, into) {
+    match crate::commands::take_handoff(app, &state, text, into, true) {
         Ok(r) => {
             let log_name = state
                 .database
