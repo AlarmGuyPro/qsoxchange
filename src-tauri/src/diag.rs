@@ -270,31 +270,31 @@ mod tests {
     #[test]
     fn secrets_are_hidden_wherever_they_turn_up() {
         let v = serde_json::json!({
-            "qrz": {"username": "kq4wlr", "password": "hunter22", "logbook_key": "ABCD-1234-EFGH", "realtime": true},
-            "chat": {"keys": {"wss://x|KQ4WLR": "chat-key-998877"}},
-            "callsign": "KQ4WLR"
+            "qrz": {"username": "n0call", "password": "hunter22", "logbook_key": "ABCD-1234-EFGH", "realtime": true},
+            "chat": {"keys": {"wss://x|N0CALL": "chat-key-998877"}},
+            "callsign": "N0CALL"
         });
         let mut found = Vec::new();
         secrets(&v, &mut found);
         assert!(found.contains(&"hunter22".to_string()) && found.contains(&"ABCD-1234-EFGH".to_string()));
         assert!(found.contains(&"chat-key-998877".to_string()));
-        assert!(!found.contains(&"KQ4WLR".to_string()), "the callsign isn't a secret");
-        let report = "QRZ said: bad KEY=ABCD-1234-EFGH; eQSL https://eqsl.cc/x?user=KQ4WLR&password=hunter22&x=1 \
+        assert!(!found.contains(&"N0CALL".to_string()), "the callsign isn't a secret");
+        let report = "QRZ said: bad KEY=ABCD-1234-EFGH; eQSL https://eqsl.cc/x?user=N0CALL&password=hunter22&x=1 \
                       key=zzzz9999 s=0123abcd keyer=COM3 password=";
         let clean = scrub(report, &found);
         assert!(!clean.contains("ABCD-1234") && !clean.contains("hunter22") && !clean.contains("zzzz9999") && !clean.contains("0123abcd"), "{clean}");
-        assert!(clean.contains("user=KQ4WLR") && clean.contains("keyer=COM3") && clean.contains("x=1"), "{clean}");
+        assert!(clean.contains("user=N0CALL") && clean.contains("keyer=COM3") && clean.contains("x=1"), "{clean}");
     }
 
     #[test]
     fn who_and_where_you_are_is_left_out_but_not_the_callsign() {
-        let mut v = serde_json::json!({"station": {"callsign": "KQ4WLR", "name": "Pat Example", "address": "1 Test St",
+        let mut v = serde_json::json!({"station": {"callsign": "N0CALL", "name": "Pat Example", "address": "1 Test St",
             "city": "Maryville", "postcode": "37801", "state": "TN", "locator": "EM75WN"}});
         let mut found = Vec::new();
         personal(&mut v, &mut found);
         assert_eq!(v["station"]["name"], "(set, not shown)");
         assert_eq!(v["station"]["postcode"], "(set, not shown)");
-        assert_eq!(v["station"]["callsign"], "KQ4WLR");
+        assert_eq!(v["station"]["callsign"], "N0CALL");
         assert_eq!(v["station"]["state"], "TN");
         let clean = scrub("Opened C:/Users/x/Maryville/log for Pat Example at 1 Test St", &found);
         assert!(!clean.contains("Maryville") && !clean.contains("Pat Example") && !clean.contains("1 Test St"), "{clean}");

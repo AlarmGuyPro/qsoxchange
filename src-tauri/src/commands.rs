@@ -2522,7 +2522,7 @@ fn diagnostics_text(app: &AppHandle, state: &AppState) -> String {
     crate::diag::scrub(&out, &secrets)
 }
 
-/// The user's home folder, as written in paths ("C:\Users\morgan", "/home/morgan").
+/// The user's home folder, as written in paths ("C:\Users\ana", "/home/ana").
 fn dirs_home() -> Option<String> {
     std::env::var("USERPROFILE").ok().or_else(|| std::env::var("HOME").ok()).filter(|h| !h.trim().is_empty())
 }
