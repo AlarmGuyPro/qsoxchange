@@ -7,6 +7,15 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [Unreleased]
+
+### Changed
+
+- **Diagnostics report: less about you.** Your name, street address, city, postcode, phone and email are left out
+  now, as well as passwords, keys and tokens, and your user name in folder paths shows as `~`. A key or password is
+  also hidden wherever else it turns up, such as in a service's error quoting what it was sent. Your callsign, grid
+  square, state and country are still in it, as they help with sorting out problems.
+
 ## [26.12.40] - 2026-12-21
 
 ### Added
