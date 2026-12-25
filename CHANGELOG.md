@@ -13,6 +13,13 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 - **Record IDs.** Every contact now has its own ID, the same in every copy of it: the database's random ID and a number, as in `3f9c2a71b0d4-42`. Each log gets a random ID too. A database gets them the first time this version opens it, and contacts an older QSOXchange adds later get theirs the next time. Edits keep a contact's ID, and ADIF export and import carry it in `APP_QSOX_RECORD_ID`; an imported contact whose ID is already in the database is a copy and gets a new one. This is the groundwork for logging on a second device and handing the contacts to the desktop (#14).
 
+### Changed
+
+- **Diagnostics report: less about you.** Your name, street address, city, postcode and email are left out
+  now, as well as passwords, keys and tokens, and your user name in folder paths shows as `~`. A key or password is
+  also hidden wherever else it turns up, such as in a service's error quoting what it was sent. Your callsign, grid
+  square, state and country are still in it, as they help with sorting out problems.
+
 ### Fixed
 
 - **Edit QSO:** three boxes in a row (RST, Park and Locator, say) fit the window instead of running off its right edge.

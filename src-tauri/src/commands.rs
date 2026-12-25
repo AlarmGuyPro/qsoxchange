@@ -2420,7 +2420,10 @@ fn diagnostics_text(app: &AppHandle, state: &AppState) -> String {
         let _ = writeln!(out, "{k:<16}{v}");
     };
     let _ = writeln!(out, "QSOXchange diagnostics report");
-    let _ = writeln!(out, "Your passwords, keys and tokens are left out. Your callsign, grid square and server names are in it.\n");
+    let _ = writeln!(
+        out,
+        "Your passwords, keys and tokens, and your name, street address, city, postcode and email, are left out.\nYour callsign, grid square, state, country and server names are in it.\n"
+    );
     line(&mut out, "Made", &Utc::now().format("%Y-%m-%d %H:%M:%SZ"));
     line(&mut out, "Version", &VERSION);
     line(&mut out, "System", &crate::diag::system());
@@ -2494,9 +2497,25 @@ fn diagnostics_text(app: &AppHandle, state: &AppState) -> String {
 
     let _ = writeln!(out, "\n== Settings (passwords, keys and tokens left out) ==");
     let mut value = serde_json::to_value(&settings).unwrap_or_default();
+    // Every secret kept out of the rest too: a service's error can quote what it was sent.
+    let mut secrets = Vec::new();
+    crate::diag::secrets(&value, &mut secrets);
+    // Who and where you are, beyond the callsign and grid: left out too, here and wherever it turns up on its own.
+    let mut personal = Vec::new();
+    crate::diag::personal(&mut value, &mut personal);
     crate::diag::redact(&mut value);
     let _ = writeln!(out, "{}", serde_json::to_string_pretty(&value).unwrap_or_default());
-    out
+    // The computer's own user name, in the folders above, as ~.
+    let out = match dirs_home() {
+        Some(home) if home.len() > 3 => out.replace(&home, "~"),
+        _ => out,
+    };
+    crate::diag::scrub(&out, &secrets, &personal)
+}
+
+/// The user's home folder, as written in paths ("C:\Users\morgan", "/home/morgan").
+fn dirs_home() -> Option<String> {
+    std::env::var("USERPROFILE").ok().or_else(|| std::env::var("HOME").ok()).filter(|h| !h.trim().is_empty())
 }
 
 /// Anything that serializes, as one line of JSON, for the report.
