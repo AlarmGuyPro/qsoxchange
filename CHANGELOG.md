@@ -16,6 +16,11 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 ### Fixed
 
 - **Edit QSO:** three boxes in a row (RST, Park and Locator, say) fit the window instead of running off its right edge.
+- **DX cluster, one callsign in two places:** when another program (another copy of QSOXchange on a field computer,
+  say) logs in to the cluster with the same callsign, QSOXchange no longer logs in again every 5 minutes, knocking the
+  other off each time. It stops, says so, and offers **Log in as KQ4WLR-1 here** (the next free number on your call),
+  which keeps that name for next time. Where you're heard (the Reverse Beacon Network and PSK Reporter) still
+  listens for your callsign, without the -1.
 
 ## [26.12.40] - 2026-12-21
 
