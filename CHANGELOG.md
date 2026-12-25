@@ -24,6 +24,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   1,000 are kept), and the diagnostics report has a section for it, with the keys left out. A field computer takes
   its own DX cluster name when it pairs (KQ4WLR-1), so it and the main logger don't knock each other off the
   cluster. The whole guide is in `docs/field-computers.md`.
+- **POTA and VKFF park lists in Settings › Code and park lists:** how many parks are kept on this computer and when
+  they were downloaded, with **Download now**, so a computer going to the field can have them before it leaves. Once
+  downloaded, they're kept up to date weekly when QSOXchange starts with a connection, with or without a park log.
 
 ### Changed
 
