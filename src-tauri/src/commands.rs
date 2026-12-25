@@ -2095,7 +2095,7 @@ pub fn log_qso_inner(
         if log.def.general {
             q.details.dxcc = state.cty.guard().lookup(&q.call).map(|c| c.dxcc);
         }
-        q.id = log.store.insert(&q)?;
+        log.store.insert(&mut q)?;
         // A park or summit activation is usually out of reach of the internet: nothing is sent as it's logged.
         // Upload new contacts sends them all from home (each online log knows which it has).
         let app = app.filter(|_| !log.def.is_activation());
