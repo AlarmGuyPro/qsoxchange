@@ -14,7 +14,9 @@
 //!   The hand-off inside is the same signed file as by hand (`handoff`): the main logger checks it as it does a file,
 //!   adds the contacts it hasn't got and answers with how many.
 //! - **Shares lists:** over the same sealed connection, each side says when its lists (`lists`) were downloaded, and
-//!   the newer copy of each goes to the other: after pairing, after a send, and when a field computer starts.
+//!   the newer copy of each goes to the other: after pairing, after a send, and when a field computer starts. A list
+//!   isn't signed as a hand-off is, so the field computer first signs both one-off keys with its own key: the main
+//!   logger takes nothing from a connection until that checks out.
 
 use crate::commands::AppState;
 use crate::handoff;
@@ -104,6 +106,12 @@ fn commit(nonce: &str) -> String {
 /// What the main logger signs to show it's the one answering a hand-off: both one-off keys.
 fn hello_message(device_eph: &str, desktop_eph: &str) -> Vec<u8> {
     format!("qsoxchange-hello-1\0{device_eph}\0{desktop_eph}").into_bytes()
+}
+
+/// What the field computer signs to show it's the one paired, before the main logger takes anything from it: both
+/// one-off keys again, under another name, so neither signature stands for the other.
+fn proof_message(device_eph: &str, desktop_eph: &str) -> Vec<u8> {
+    format!("qsoxchange-device-1\0{device_eph}\0{desktop_eph}").into_bytes()
 }
 
 fn nonce() -> String {
@@ -361,6 +369,10 @@ async fn pair_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     let Some(desktop_id) = this_id(&state) else {
         return;
     };
+    if ask.device_id.trim() == desktop_id {
+        send(ws, json!({ "type": "refused", "why": handoff::SAME_DATABASE })).await;
+        return;
+    }
     let desktop_key = match state.database.guard().as_ref().map(handoff::desktop_key) {
         Some(Ok((_, public))) => public,
         _ => return,
@@ -452,20 +464,20 @@ async fn handoff_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin
     let device_id = hello["device_id"].as_str().unwrap_or_default();
     let their_eph = hello["eph"].as_str().unwrap_or_default().to_string();
     // What to say, worked out before anything is sent: the database isn't held across a wait.
-    let key: Result<String, &str> = {
+    let keys: Result<(String, String), &str> = {
         let db = state.database.guard();
         match db.as_ref() {
             None => Err("The main logger has no database open"),
             Some(db) => match handoff::device_key(db, device_id) {
-                Ok(Some(_)) => {
-                    handoff::desktop_key(db).map(|(key, _)| key).map_err(|_| "The main logger's key is damaged")
-                }
+                Ok(Some(device)) => handoff::desktop_key(db)
+                    .map(|(key, _)| (key, device))
+                    .map_err(|_| "The main logger's key is damaged"),
                 _ => Err("The main logger doesn't know this computer: pair it again"),
             },
         }
     };
-    let key = match key {
-        Ok(key) => key,
+    let (key, device_key) = match keys {
+        Ok(keys) => keys,
         Err(why) => {
             send(ws, json!({ "type": "refused", "why": why })).await;
             return;
@@ -477,6 +489,17 @@ async fn handoff_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin
         return;
     };
     send(ws, json!({ "type": "hello", "eph": mine, "sig": sig })).await;
+    // The field computer's ID goes in the open, so it alone proves nothing: it signs both one-off keys with its own key,
+    // as paired. A hand-off is signed besides, but a list isn't, so nothing is taken until this checks out.
+    let Some(proof) = next_json(ws, MESSAGE_WAIT).await else {
+        return;
+    };
+    if proof["type"] != "proof"
+        || !handoff::verify(&device_key, &proof_message(&their_eph, &mine), proof["sig"].as_str().unwrap_or_default())
+    {
+        send(ws, json!({ "type": "refused", "why": "This computer couldn't show it's the one paired: pair it again" })).await;
+        return;
+    }
     let Ok(mut channel) = eph.channel(&their_eph, false) else {
         return;
     };
@@ -694,6 +717,9 @@ pub async fn pair_start(state: &AppState, address: &str, device_name: &str) -> R
         return Err(reply["why"].as_str().unwrap_or("The main logger didn't take the pairing").to_string());
     }
     let desktop_id = reply["id"].as_str().unwrap_or_default().to_string();
+    if desktop_id == device_id {
+        return Err(handoff::SAME_DATABASE.into());
+    }
     let desktop_name = reply["name"]
         .as_str()
         .unwrap_or("Main logger")
@@ -832,6 +858,9 @@ async fn open_session(paired: &handoff::PairedWith, device_id: &str) -> Result<(
     if !handoff::verify(&paired.desktop_key, &hello_message(&mine, theirs), hello["sig"].as_str().unwrap_or_default()) {
         return Err(format!("Whatever answered at {} isn't the main logger this computer paired with", paired.address));
     }
+    // And this computer shows the main logger it's the one paired.
+    let proof = handoff::sign(&paired.key, &proof_message(&mine, theirs))?;
+    send(&mut ws, json!({ "type": "proof", "sig": proof })).await;
     let channel = eph.channel(theirs, true)?;
     Ok((ws, channel))
 }
@@ -1197,6 +1226,21 @@ mod tests {
         assert!(handoff::verify(&public, &hello_message("a", "b"), &sig));
         assert!(!handoff::verify(&public, &hello_message("a", "c"), &sig));
         assert!(!handoff::verify(&someone_else, &hello_message("a", "b"), &sig));
+    }
+
+    #[test]
+    fn the_field_computers_proof_is_its_own() {
+        let (device, device_public) = handoff::new_key().unwrap();
+        let (desktop, desktop_public) = handoff::new_key().unwrap();
+        let proof = handoff::sign(&device, &proof_message("a", "b")).unwrap();
+        assert!(handoff::verify(&device_public, &proof_message("a", "b"), &proof));
+        // Not for other one-off keys, nor from another key.
+        assert!(!handoff::verify(&device_public, &proof_message("a", "c"), &proof));
+        assert!(!handoff::verify(&desktop_public, &proof_message("a", "b"), &proof));
+        // The main logger's signed hello can't be passed off as a field computer's proof, nor the other way.
+        let hello = handoff::sign(&desktop, &hello_message("a", "b")).unwrap();
+        assert!(!handoff::verify(&desktop_public, &proof_message("a", "b"), &hello));
+        assert!(!handoff::verify(&device_public, &hello_message("a", "b"), &proof));
     }
 
     #[test]

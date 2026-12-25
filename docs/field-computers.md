@@ -10,7 +10,8 @@ You pair each field computer with the main logger **once**. After that, sending 
 
 ## What you need
 
-- QSOXchange on both computers. Both use their own database, as usual.
+- QSOXchange on both computers. Each uses its own database: a copy of the main logger's database won't pair. On the field
+  computer, start one of its own with **Log › New database…**.
 - For sending over the network, both computers must be on the same network, or reach each other through a VPN such as Tailscale.
   Without a network, you can use files instead (see [No network? Use files](#no-network-use-files)).
 - On the main logger, one port opened in its firewall: **7374**, TCP and UDP, for incoming connections. The field computer needs
@@ -56,6 +57,8 @@ On the field computer, with the log open: **Log ▾ › Send to main logger**.
 - It says how many new contacts the main logger took, and how many it already had.
 - If nothing is new, it says so: **Already sent: nothing new to send**.
 - Send as often as you like. Only contacts the main logger doesn't have yet are added, even if you send the same log ten times.
+- A change to a contact the main logger already has (a callsign corrected after sending, say) isn't sent: make it on the main
+  logger too.
 
 On the main logger:
 
@@ -75,13 +78,18 @@ If a service is set up but not "as they're logged", use that service's **Upload 
 
 ## Lists kept up to date
 
-A field computer needs some lists offline: POTA's and VKFF's park lists (to name and check parks), the country file
-and MASTER.SCP. The main logger, at home with the internet, keeps these up to date. Whenever a field computer talks to
+A field computer needs some lists offline: POTA's, VKFF's and AUSParks' park lists (to name and check parks), the
+country file and MASTER.SCP. The main logger, at home with the internet, keeps these up to date. Whenever a field computer talks to
 its main logger (when it pairs, after each send, and each time it starts up on the same network), the two compare
 when each list was downloaded, and the newer copy goes to the other, over the same sealed connection. So switching
 the laptop on at home before a trip is enough to bring its lists up to date. If the field computer has newer copies
 (it downloaded them somewhere with internet), they go to the main logger instead. Each send is noted in the
 connection log (in the diagnostics report).
+
+The main logger takes a list only from the field computer it paired with: each connection starts with the field
+computer signing with its own key, so nothing else on the network can pass a list off as its. A list dated later than
+now (a computer whose clock is wrong) counts as downloaded now, so it can't keep a newer one out. The AUSParks list built
+into QSOXchange isn't shared; one downloaded (Settings › Code and park lists › Download now) or loaded from a file is.
 
 ## The DX cluster
 

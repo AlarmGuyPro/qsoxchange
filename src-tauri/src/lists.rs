@@ -1,8 +1,9 @@
-//! The lists a field computer needs offline (POTA's and VKFF's parks, the country file and MASTER.SCP), kept the same
+//! The lists a field computer needs offline (POTA's, VKFF's and AUSParks' parks, the country file and MASTER.SCP), kept the same
 //! on the main logger and its field computers: whenever they talk, the newer copy of each goes to the other.
 //!
 //! A list keeps the time it was downloaded as its file's modified time, here and on the computer it's copied to, so
-//! the same list isn't sent back again.
+//! the same list isn't sent back again. The AUSParks list built into the app has no file, so only one downloaded or
+//! loaded goes across.
 
 use crate::commands::AppState;
 use chrono::{DateTime, Utc};
@@ -11,8 +12,13 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 /// Each list by the name the two computers use for it, and what to call it.
-pub const LISTS: [(&str, &str); 4] =
-    [("pota", "POTA park list"), ("vkff", "VKFF park list"), ("cty", "country file"), ("scp", "MASTER.SCP")];
+pub const LISTS: [(&str, &str); 5] = [
+    ("pota", "POTA park list"),
+    ("vkff", "VKFF park list"),
+    ("ausparks", "AUSParks park list"),
+    ("cty", "country file"),
+    ("scp", "MASTER.SCP"),
+];
 
 /// A copy counts as newer only by more than this, so clocks a little apart don't send a list back and forth.
 const SLACK_SECS: i64 = 120;
@@ -25,15 +31,25 @@ fn path(state: &AppState, name: &str) -> Option<PathBuf> {
     match name {
         "pota" => Some(state.parks.list_path()),
         "vkff" => Some(state.parks.vkff_path()),
+        "ausparks" => Some(state.parks.aus_path()),
         "cty" => Some(state.cty_path.clone()),
         "scp" => Some(state.scp_path.clone()),
         _ => None,
     }
 }
 
+/// When a list here was downloaded: its file's modified time, but never later than now. A file dated ahead (a clock
+/// set wrong when it was downloaded) is dated now, once, so it doesn't look newer than every other copy for years,
+/// nor the weekly refresh think it fresh.
 fn modified(state: &AppState, name: &str) -> Option<DateTime<Utc>> {
-    let t = std::fs::metadata(path(state, name)?).and_then(|m| m.modified()).ok()?;
-    Some(DateTime::<Utc>::from(t))
+    let p = path(state, name)?;
+    let t = DateTime::<Utc>::from(std::fs::metadata(&p).and_then(|m| m.modified()).ok()?);
+    let now = Utc::now();
+    if t <= now {
+        return Some(t);
+    }
+    let _ = std::fs::File::options().write(true).open(&p).and_then(|f| f.set_modified(SystemTime::from(now)));
+    Some(now)
 }
 
 /// When each list here was downloaded: `{"pota": "2026-12-20T…Z", "cty": null, …}`.
@@ -72,13 +88,15 @@ pub fn read(state: &AppState, name: &str) -> Option<(String, String)> {
 /// Keep a list the other computer sent, if it's newer than this one's and reads as that list; it keeps the time
 /// it was downloaded. Ok(false) if this one's is as new.
 pub fn install(state: &AppState, name: &str, text: &str, updated: &str) -> Result<bool, String> {
-    let when = time_of(&Value::String(updated.into())).ok_or("The list came without its date")?;
+    // From the other computer's clock: never later than now here.
+    let when = time_of(&Value::String(updated.into())).ok_or("The list came without its date")?.min(Utc::now());
     if !newer(Some(when), modified(state, name)) {
         return Ok(false);
     }
     match name {
         "pota" => state.parks.install_list(text).map(|_| ())?,
         "vkff" => state.parks.install_vkff(text)?,
+        "ausparks" => state.parks.install_ausparks(text).map(|_| ())?,
         "cty" => crate::commands::install_cty(state, text).map(|_| ())?,
         "scp" => crate::commands::install_scp(state, text).map(|_| ())?,
         _ => return Err(format!("Unknown list {name}")),
@@ -110,5 +128,6 @@ mod tests {
     fn every_list_has_a_name_people_know() {
         assert_eq!(label("cty"), "country file");
         assert_eq!(label("pota"), "POTA park list");
+        assert_eq!(label("ausparks"), "AUSParks park list");
     }
 }

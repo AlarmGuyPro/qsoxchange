@@ -351,6 +351,28 @@
     }
   }
 
+  // POTA's, VKFF's and AUSParks' lists of parks: downloaded, and kept up to date weekly once they're here.
+  let pota = $state<{ count: number; updated: string | null } | null>(null);
+  let potaMessage = $state<{ text: string; bad: boolean } | null>(null);
+  let potaBusy = $state(false);
+  $effect(() => {
+    if (section === "lists") api.potaListStatus().then((s) => (pota = s)).catch(() => {});
+  });
+  async function downloadParkLists() {
+    potaMessage = null;
+    potaBusy = true;
+    try {
+      pota = await api.potaListDownload();
+      potaMessage = { text: `Downloaded: ${pota.count.toLocaleString()} parks`, bad: false };
+      // AUSParks' came with them.
+      aus = await api.ausparksStatus().catch(() => aus);
+    } catch (e) {
+      potaMessage = { text: errorText(e), bad: true };
+    } finally {
+      potaBusy = false;
+    }
+  }
+
   // The AUSParks list: built in, or a newer one loaded from its directory's CSV.
   let aus = $state<{ count: number; updated: string | null } | null>(null);
   let ausMessage = $state<{ text: string; bad: boolean } | null>(null);
@@ -634,6 +656,26 @@
     </p>
     {/if}
     {#if section === "lists"}
+    <h3>POTA, VKFF and AUSParks park lists</h3>
+    <p class="status">
+      {#if pota}
+        {#if pota.count}
+          <span class="ok">{pota.count.toLocaleString()} parks</span>
+          {#if pota.updated}— downloaded {dateTimeText(pota.updated)} {zoneLabel()}{/if}
+        {:else}
+          Not downloaded yet
+        {/if}
+      {:else}…{/if}
+    </p>
+    <div class="row">
+      <button onclick={downloadParkLists} disabled={potaBusy}>{potaBusy ? "Downloading…" : "Download now"}</button>
+    </div>
+    {#if potaMessage}<p class="status" class:bad={potaMessage.bad} class:ok={!potaMessage.bad}>{potaMessage.text}</p>{/if}
+    <p class="hint">
+      Every POTA park in the world (from pota.app, about 10 MB), every VKFF one (from ParksnPeaks) and every active
+      AUSParks one (from ausparks.com), so a park typed in the field is named and checked with no internet. Once they're here, they're downloaded again each week when
+      QSOXchange starts with a connection. Download them before you head out on a computer that goes to the field.
+    </p>
     <h3>AUSParks park list</h3>
     <p class="status">
       {#if aus}
@@ -644,8 +686,8 @@
     <div class="row"><button onclick={loadAusParks}>Load a newer list…</button></div>
     {#if ausMessage}<p class="status" class:bad={ausMessage.bad} class:ok={!ausMessage.bad}>{ausMessage.text}</p>{/if}
     <p class="hint">
-      Names and places for AUSParks references (AUS-0133), for park logs and park-to-park contacts, offline. AUSParks has
-      no download for apps: for a newer list, open
+      Names and places for AUSParks references (AUS-0133), for park logs and park-to-park contacts, offline. Download
+      now above brings the latest with the other park lists. Or open
       <a href="https://ausparks.com/parks.php" onclick={(e) => link(e, "https://ausparks.com/parks.php")}>ausparks.com/parks.php</a>,
       click Download CSV with no filters, and load the file here.
     </p>

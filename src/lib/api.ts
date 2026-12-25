@@ -1363,6 +1363,8 @@ export interface ClusterStatus {
   /** "host:port", while enabled. */
   node: string;
   error: string | null;
+  /** After another program logged in with the same name: the name to use here instead (KQ4WLR-1). */
+  clash: string | null;
 }
 
 /** A DX cluster spot, with the spotted station's country when it's known. */

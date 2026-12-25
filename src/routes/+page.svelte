@@ -145,7 +145,7 @@
   let view = $state.raw<LogView | null>(null);
   let logVersion = $state(0);
   let rig = $state<RigStatus>({ connected: false, freq_hz: null, band: null, mode: null, rig_mode: null, error: null });
-  let clusterStatus = $state<ClusterStatus>({ connected: false, node: "", error: null });
+  let clusterStatus = $state<ClusterStatus>({ connected: false, node: "", error: null, clash: null });
   /** Stations that heard you, from the Reverse Beacon Network and PSK Reporter, for the map. */
   let heard = $state<HeardReport[]>([]);
   let heardStatus = $state<HeardStatus | null>(null);
@@ -542,6 +542,18 @@
     const mine = view?.setup.station.callsign || settings?.station.callsign || "";
     return spots.filter((s) => spotAllowed(s, cfg, mine));
   });
+
+  /** Log in to the DX cluster under another name (after a clash with another program), and keep it. */
+  async function useClusterLogin(login: string) {
+    if (!settings) return;
+    try {
+      settings.cluster = { ...settings.cluster, callsign: login };
+      clusterStatus = await api.clusterConnect($state.snapshot(settings.cluster));
+      say(`DX cluster: logging in as ${login} from now on`);
+    } catch (e) {
+      say(errorText(e), true);
+    }
+  }
 
   /** Open Settings on one of its tabs (the DX cluster tile's cog does). */
   function openSettings(tab: SettingsSection) {
@@ -1030,10 +1042,14 @@
     await Promise.all([
       update("country file", api.ctyStatus, api.ctyDownload),
       update("MASTER.SCP", api.scpStatus, api.scpDownload),
-      // POTA's list of parks (10 MB), so a park typed for park-to-park is named in the field: only for someone with a
-      // park log.
-      (database?.logs.some((l) => l.contest_id === "pota") || view?.contest.number_rules === "pota") &&
-        update("POTA park list", api.potaListStatus, api.potaListDownload),
+      // POTA's, VKFF's and AUSParks' lists of parks (10 MB in all), so a park typed for park-to-park is named in the
+      // field: only for someone with a park log, or who has downloaded the lists (Settings › Code and park lists), so
+      // they stay up to date.
+      api
+        .potaListStatus()
+        .then((s) => s.count > 0 || database?.logs.some((l) => l.contest_id === "pota") || view?.contest.number_rules === "pota")
+        .catch(() => false)
+        .then((wanted) => (wanted ? update("park lists", api.potaListStatus, api.potaListDownload) : undefined)),
     ]);
     // Code lists (e.g. the VK Shires list) change about once a year: only fetch missing ones.
     const lists = await api.codeLists().catch(() => []);
@@ -2324,6 +2340,7 @@
           place={check?.place ?? null}
           onlookup={(s) => (lookupSpot = s)}
           onsettings={() => openSettings("cluster")}
+          onclusterlogin={useClusterLogin}
           onspotbox={openSpotBox}
           alertSpotted={settings?.cluster.alert_spotted ?? true}
           {ownSpots}
@@ -2597,6 +2614,7 @@
                     onspot={(s) => entry?.workSpot(s)}
                     onlookup={(s) => (lookupSpot = s)}
                     onsettings={() => openSettings("cluster")}
+                    onlogin={useClusterLogin}
                     onspotbox={openSpotBox}
                     alertSpotted={settings?.cluster.alert_spotted ?? true}
                     myCall={myCall()}

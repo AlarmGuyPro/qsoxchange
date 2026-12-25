@@ -2513,8 +2513,9 @@ fn diagnostics_text(app: &AppHandle, state: &AppState) -> String {
     let mut secrets = Vec::new();
     crate::diag::secrets(&value, &mut secrets);
     secrets.extend(crate::handoff_net::secrets(state));
-    // Who and where you are, beyond the callsign and grid: left out too, here and wherever it turns up.
-    crate::diag::personal(&mut value, &mut secrets);
+    // Who and where you are, beyond the callsign and grid: left out too, here and wherever it turns up on its own.
+    let mut personal = Vec::new();
+    crate::diag::personal(&mut value, &mut personal);
     crate::diag::redact(&mut value);
     let _ = writeln!(out, "{}", serde_json::to_string_pretty(&value).unwrap_or_default());
     // The computer's own user name, in the folders above, as ~.
@@ -2522,7 +2523,7 @@ fn diagnostics_text(app: &AppHandle, state: &AppState) -> String {
         Some(home) if home.len() > 3 => out.replace(&home, "~"),
         _ => out,
     };
-    crate::diag::scrub(&out, &secrets)
+    crate::diag::scrub(&out, &secrets, &personal)
 }
 
 /// The user's home folder, as written in paths ("C:\Users\ana", "/home/ana").
@@ -2724,8 +2725,8 @@ pub fn pota_list_status(state: State<AppState>) -> crate::parks::ListStatus {
     state.parks.list_status()
 }
 
-/// Download POTA's list of parks (about 10 MB) and VKFF's (from ParksnPeaks, about 2.5 MB), so parks are named,
-/// and two-fers matched, offline.
+/// Download POTA's list of parks (about 10 MB), VKFF's (from ParksnPeaks, about 2.5 MB) and AUSParks' (under 1 MB), so
+/// parks are named, and two-fers matched, offline.
 #[tauri::command]
 pub async fn pota_list_download(state: State<'_, AppState>) -> CmdResult<crate::parks::ListStatus> {
     async fn get(url: &str, what: &str) -> CmdResult<String> {
@@ -2742,9 +2743,14 @@ pub async fn pota_list_download(state: State<'_, AppState>) -> CmdResult<crate::
             .await
             .map_err(fail)
     }
-    let (pota, vkff) = tokio::join!(get(crate::parks::POTA_LIST_URL, "The POTA park list"), get(crate::parks::VKFF_LIST_URL, "The VKFF park list"));
+    let (pota, vkff, aus) = tokio::join!(
+        get(crate::parks::POTA_LIST_URL, "The POTA park list"),
+        get(crate::parks::VKFF_LIST_URL, "The VKFF park list"),
+        get(crate::parks::AUSPARKS_LIST_URL, "The AUSParks park list")
+    );
     state.parks.install_list(&pota?)?;
     state.parks.install_vkff(&vkff?)?;
+    state.parks.install_ausparks(&aus?)?;
     Ok(state.parks.list_status())
 }
 
