@@ -522,7 +522,6 @@
     return spots.filter((s) => spotAllowed(s, cfg, mine));
   });
 
-  /** Open Settings on one of its tabs (the DX cluster tile's cog does). */
   /** Log in to the DX cluster under another name (after a clash with another program), and keep it. */
   async function useClusterLogin(login: string) {
     if (!settings) return;
@@ -535,6 +534,7 @@
     }
   }
 
+  /** Open Settings on one of its tabs (the DX cluster tile's cog does). */
   function openSettings(tab: SettingsSection) {
     setupDialog = { log: view ? { initial: view.setup, isNew: false } : null, tab };
   }

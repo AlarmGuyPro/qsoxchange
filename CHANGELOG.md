@@ -9,12 +9,18 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ## [Unreleased]
 
+### Added
+
+- **Record IDs.** Every contact now has its own ID, the same in every copy of it: the database's random ID and a number, as in `3f9c2a71b0d4-42`. Each log gets a random ID too. A database gets them the first time this version opens it, and contacts an older QSOXchange adds later get theirs the next time. Edits keep a contact's ID, and ADIF export and import carry it in `APP_QSOX_RECORD_ID`; an imported contact whose ID is already in the database is a copy and gets a new one. This is the groundwork for logging on a second device and handing the contacts to the desktop (#14).
+
 ### Fixed
 
+- **Edit QSO:** three boxes in a row (RST, Park and Locator, say) fit the window instead of running off its right edge.
 - **DX cluster, one callsign in two places:** when another program (another copy of QSOXchange on a field computer,
   say) logs in to the cluster with the same callsign, QSOXchange no longer logs in again every 5 minutes, knocking the
   other off each time. It stops, says so, and offers **Log in as KQ4WLR-1 here** (the next free number on your call),
-  which keeps that name for next time.
+  which keeps that name for next time. Where you're heard (the Reverse Beacon Network and PSK Reporter) still
+  listens for your callsign, without the -1.
 
 ## [26.12.40] - 2026-12-21
 
