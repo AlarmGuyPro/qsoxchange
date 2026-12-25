@@ -18,6 +18,8 @@ mod eqsl;
 mod export;
 mod geo;
 mod gps;
+mod handoff;
+mod handoff_net;
 mod here;
 mod heard;
 mod http;
@@ -240,6 +242,22 @@ pub fn run() {
             commands::pota_list_download,
             commands::export_adif,
             commands::import_adif,
+            commands::device_status,
+            commands::device_pairing_file,
+            commands::device_pair_from_file,
+            commands::device_unpair,
+            commands::handoff_write,
+            commands::handoff_inspect,
+            commands::handoff_receive,
+            commands::handoff_send,
+            commands::handoff_listen_status,
+            commands::handoff_set_listening,
+            commands::handoff_pair_answer,
+            commands::handoff_find,
+            commands::handoff_pair_start,
+            commands::handoff_pair_finish,
+            commands::handoff_check,
+            commands::handoff_history,
             commands::export_score_sheet,
             commands::rig_connect,
             commands::rig_disconnect,

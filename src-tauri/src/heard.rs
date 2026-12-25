@@ -423,7 +423,8 @@ impl Heard {
             t.abort();
         }
         let shared = Arc::new(Shared { app, status: self.status.clone(), reports: self.reports.clone(), skims: self.skims.clone() });
-        let me = callsign::normalize(login);
+        // The callsign, not the cluster login's number (VK2YI-1, a second program's): skimmers hear VK2YI.
+        let me = callsign::normalize(login.split('-').next().unwrap_or(login));
         if !callsign::is_plausible(&me) {
             let why = "Enter your callsign to see where you are heard".to_string();
             shared.publish(|s| {
