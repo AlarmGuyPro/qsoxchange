@@ -352,6 +352,10 @@ async fn pair_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     let Some(desktop_id) = this_id(&state) else {
         return;
     };
+    if ask.device_id.trim() == desktop_id {
+        send(ws, json!({ "type": "refused", "why": handoff::SAME_DATABASE })).await;
+        return;
+    }
     let desktop_key = match state.database.guard().as_ref().map(handoff::desktop_key) {
         Some(Ok((_, public))) => public,
         _ => return,
@@ -641,6 +645,9 @@ pub async fn pair_start(state: &AppState, address: &str, device_name: &str) -> R
         return Err(reply["why"].as_str().unwrap_or("The main logger didn't take the pairing").to_string());
     }
     let desktop_id = reply["id"].as_str().unwrap_or_default().to_string();
+    if desktop_id == device_id {
+        return Err(handoff::SAME_DATABASE.into());
+    }
     let desktop_name = reply["name"]
         .as_str()
         .unwrap_or("Main logger")

@@ -135,6 +135,10 @@ pub fn set_paired_with(db: &Database, paired: &PairedWith) -> Result<(), String>
     db.set_meta(PAIRED_WITH_KEY, &serde_json::to_string(paired).map_err(err)?)
 }
 
+/// Why two computers with one database (a copy of the main logger's, say) can't pair: their record IDs would clash.
+pub const SAME_DATABASE: &str = "That computer has a copy of this database, so the two can't pair: their contacts \
+     would get the same record IDs. On the field computer, start a database of its own (Log › New database…) and pair again";
+
 /// On the desktop: pair a device, by its ID, name and public key (base64). Pairing a device again replaces its key.
 pub fn pair_device(db: &Database, id: &str, name: &str, public_key: &str) -> Result<(), String> {
     let id = id.trim();
@@ -142,7 +146,7 @@ pub fn pair_device(db: &Database, id: &str, name: &str, public_key: &str) -> Res
         return Err("That isn't a QSOXchange device ID".into());
     }
     if id == db.origin() {
-        return Err("That's this computer: pair another device with it".into());
+        return Err(SAME_DATABASE.into());
     }
     let raw = B64.decode(public_key.trim()).map_err(|_| "That isn't a device key".to_string())?;
     if raw.len() != 32 {
@@ -581,7 +585,7 @@ mod tests {
         let desktop = Database::create(&d.join("desktop.qsodb")).unwrap();
         let (_, public) = new_key().unwrap();
         assert!(pair_device(&desktop, "not-an-id", "X", &public).is_err());
-        assert!(pair_device(&desktop, desktop.origin(), "Me", &public).is_err(), "not itself");
+        assert_eq!(pair_device(&desktop, desktop.origin(), "Me", &public).unwrap_err(), SAME_DATABASE, "not a copy of itself");
         assert!(pair_device(&desktop, "0a1b2c3d4e5f", "X", "short").is_err());
         pair_device(&desktop, "0a1b2c3d4e5f", "  ", &public).unwrap();
         assert_eq!(paired_devices(&desktop).unwrap()[0].name, "Device 0a1b2c3d4e5f");

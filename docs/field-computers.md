@@ -10,7 +10,8 @@ You pair each field computer with the main logger **once**. After that, sending 
 
 ## What you need
 
-- QSOXchange on both computers. Both use their own database, as usual.
+- QSOXchange on both computers. Each uses its own database: a copy of the main logger's database won't pair. On the field
+  computer, start one of its own with **Log › New database…**.
 - For sending over the network, both computers must be on the same network, or reach each other through a VPN such as Tailscale.
   Without a network, you can use files instead (see [No network? Use files](#no-network-use-files)).
 - On the main logger, one port opened in its firewall: **7374**, TCP and UDP, for incoming connections. The field computer needs
@@ -56,6 +57,8 @@ On the field computer, with the log open: **Log ▾ › Send to main logger**.
 - It says how many new contacts the main logger took, and how many it already had.
 - If nothing is new, it says so: **Already sent: nothing new to send**.
 - Send as often as you like. Only contacts the main logger doesn't have yet are added, even if you send the same log ten times.
+- A change to a contact the main logger already has (a callsign corrected after sending, say) isn't sent: make it on the main
+  logger too.
 
 On the main logger:
 

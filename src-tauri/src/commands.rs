@@ -2510,8 +2510,9 @@ fn diagnostics_text(app: &AppHandle, state: &AppState) -> String {
     let mut secrets = Vec::new();
     crate::diag::secrets(&value, &mut secrets);
     secrets.extend(crate::handoff_net::secrets(state));
-    // Who and where you are, beyond the callsign and grid: left out too, here and wherever it turns up.
-    crate::diag::personal(&mut value, &mut secrets);
+    // Who and where you are, beyond the callsign and grid: left out too, here and wherever it turns up on its own.
+    let mut personal = Vec::new();
+    crate::diag::personal(&mut value, &mut personal);
     crate::diag::redact(&mut value);
     let _ = writeln!(out, "{}", serde_json::to_string_pretty(&value).unwrap_or_default());
     // The computer's own user name, in the folders above, as ~.
@@ -2519,7 +2520,7 @@ fn diagnostics_text(app: &AppHandle, state: &AppState) -> String {
         Some(home) if home.len() > 3 => out.replace(&home, "~"),
         _ => out,
     };
-    crate::diag::scrub(&out, &secrets)
+    crate::diag::scrub(&out, &secrets, &personal)
 }
 
 /// The user's home folder, as written in paths ("C:\Users\ana", "/home/ana").

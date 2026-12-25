@@ -41,7 +41,7 @@
   let place = $state<Place | null>(null);
   let heard = $state<HeardReport[]>([]);
   let heardStatus = $state<HeardStatus | null>(null);
-  let clusterStatus = $state<ClusterStatus>({ connected: false, node: "", error: null });
+  let clusterStatus = $state<ClusterStatus>({ connected: false, node: "", error: null, clash: null });
 
   async function reload() {
     view = await api.getLog();
