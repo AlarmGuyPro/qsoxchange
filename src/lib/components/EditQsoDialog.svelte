@@ -313,6 +313,16 @@
     grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
+  /* A box can be narrower than an input's own width: three in a row then fit the window, not run off it. */
+  .row > label {
+    min-width: 0;
+  }
+  .row input,
+  .row select {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
   .row.three {
     grid-template-columns: 1fr 1fr 1fr;
   }

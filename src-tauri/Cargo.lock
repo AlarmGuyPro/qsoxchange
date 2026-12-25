@@ -3273,6 +3273,7 @@ dependencies = [
  "objc2",
  "objc2-core-location",
  "reqwest",
+ "ring",
  "rodio",
  "rusqlite",
  "serde",
