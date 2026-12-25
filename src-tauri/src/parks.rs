@@ -559,7 +559,8 @@ pub fn parse_pnp_spots(text: &str) -> Vec<ParkSpot> {
             let name = r.name.split(['[', '{']).next().unwrap_or_default().trim().to_string();
             Some(ParkSpot {
                 activator: r.activator.trim().to_ascii_uppercase(),
-                program: if rules::is_wwff(&reference) { "WWFF" } else { "POTA" }.into(),
+                // ParksnPeaks spots AUSParks parks (AUS-0133) as well as WWFF ones: each by its own program.
+                program: rules::park_program(&reference).into(),
                 reference,
                 park_name: name,
                 freq_khz: r.frequency.trim().parse().ok().filter(|f: &f64| *f > 0.0)?,
@@ -811,6 +812,9 @@ mod tests {
         let pnp = r#"[{"id":20892,"comments":"","referenced_time":"2026-12-11T23:49:50.529Z","name":"Heathcote National Park [VKFF-0232] {QF55lv}","reference":"VKFF-0232","frequency":"7144.0","mode":"SSB","activator":"VK2HBG","spotter":"VK2BYF"}]"#;
         let p = parse_pnp_spots(pnp);
         assert_eq!((p[0].program.as_str(), p[0].park_name.as_str(), p[0].freq_khz), ("WWFF", "Heathcote National Park", 7144.0));
+        // An AUSParks park spotted there is AUSParks', not POTA's.
+        let aus = r#"[{"referenced_time":"2026-12-11T23:49:50Z","name":"Aranda Bushland Nature Reserve [AUS-0133]","reference":"AUS-0133","frequency":"7144.0","mode":"SSB","activator":"VK1AO"}]"#;
+        assert_eq!(parse_pnp_spots(aus)[0].program, "AUSPARKS");
     }
 
     #[test]

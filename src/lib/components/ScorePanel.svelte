@@ -120,6 +120,7 @@
     onwidth,
     heights = {},
     onheight,
+    onparkspots,
     collapsed = false,
     contests = [],
     onstartcontest,
@@ -209,6 +210,8 @@
     heights?: Record<string, number>;
     /** A tile's height dragged (null: back to its own). */
     onheight?: (id: string, height: number | null) => void;
+    /** Whether the Park spots tile is showing in this panel, for the entry line's park lookup. */
+    onparkspots?: (shown: boolean) => void;
     /** Out of sight altogether (Minimal, with nothing to show), but still there, so Chat stays connected. */
     collapsed?: boolean;
     /** Every contest QSOXchange knows, for the contests on now and coming up. */
@@ -467,6 +470,11 @@
   );
   $effect(() => {
     if (!strip) shown = tiles.length;
+  });
+  // The side column and the row under the log each say whether the Park spots tile is in them.
+  $effect(() => {
+    onparkspots?.(tiles.includes("parkspots"));
+    return () => onparkspots?.(false);
   });
 
   // ---- Double-click a tile's title: it fills the column; double-click again and it opens in a window of its own. ----

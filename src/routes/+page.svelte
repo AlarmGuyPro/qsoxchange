@@ -2223,6 +2223,10 @@
   let tilesKey = $state(0);
   /** How many tiles the side column is showing: in Minimal, none means no column at all. */
   let sideShown = $state(1);
+  /** Whether the Park spots tile is showing, in the side column or the row under the log: a typed call is looked up
+   * in the park spots only then. */
+  let parkSpotsSide = $state(false);
+  let parkSpotsMiddle = $state(false);
   let noSide = $derived(viewMode.mode === "minimal" && sideShown === 0);
   let currentView = $derived(VIEW_MODES.find((m) => m.id === viewMode.mode)!);
 
@@ -2316,6 +2320,7 @@
   {#if view}
         <ScorePanel
           {strip}
+          onparkspots={(on) => (strip ? (parkSpotsMiddle = on) : (parkSpotsSide = on))}
           middle={view.contest.general ? [] : middleTiles}
           onmiddle={moveTile}
           onmiddleorder={orderMiddle}
@@ -2592,6 +2597,7 @@
                   onspotbox={(s) => (spotBox = { ...s, quick: true })}
                   onlookup={(s) => (lookupSpot = s)}
                   contest={view.contest}
+                  huntSpots={parkSpotsSide || parkSpotsMiddle}
                   setup={view.setup}
                   {rig}
                   {logVersion}
