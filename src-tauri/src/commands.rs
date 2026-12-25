@@ -2095,7 +2095,7 @@ pub fn log_qso_inner(
         if log.def.general {
             q.details.dxcc = state.cty.guard().lookup(&q.call).map(|c| c.dxcc);
         }
-        q.id = log.store.insert(&q)?;
+        log.store.insert(&mut q)?;
         // A park or summit activation is usually out of reach of the internet: nothing is sent as it's logged.
         // Upload new contacts sends them all from home (each online log knows which it has).
         let app = app.filter(|_| !log.def.is_activation());
@@ -2500,8 +2500,9 @@ fn diagnostics_text(app: &AppHandle, state: &AppState) -> String {
     // Every secret kept out of the rest too: a service's error can quote what it was sent.
     let mut secrets = Vec::new();
     crate::diag::secrets(&value, &mut secrets);
-    // Who and where you are, beyond the callsign and grid: left out too, here and wherever it turns up.
-    crate::diag::personal(&mut value, &mut secrets);
+    // Who and where you are, beyond the callsign and grid: left out too, here and wherever it turns up on its own.
+    let mut personal = Vec::new();
+    crate::diag::personal(&mut value, &mut personal);
     crate::diag::redact(&mut value);
     let _ = writeln!(out, "{}", serde_json::to_string_pretty(&value).unwrap_or_default());
     // The computer's own user name, in the folders above, as ~.
@@ -2509,7 +2510,7 @@ fn diagnostics_text(app: &AppHandle, state: &AppState) -> String {
         Some(home) if home.len() > 3 => out.replace(&home, "~"),
         _ => out,
     };
-    crate::diag::scrub(&out, &secrets)
+    crate::diag::scrub(&out, &secrets, &personal)
 }
 
 /// The user's home folder, as written in paths ("C:\Users\morgan", "/home/morgan").

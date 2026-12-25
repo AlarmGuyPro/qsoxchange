@@ -85,6 +85,8 @@ pub struct ClusterStatus {
     /// "host:port" of the node, while enabled.
     pub node: String,
     pub error: Option<String>,
+    /// After another program logged in with the same name: the next name to use here instead (KQ4WLR-1).
+    pub clash: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -280,27 +282,41 @@ pub(crate) fn strip_telnet(bytes: &[u8]) -> Vec<u8> {
     Telnet::default().strip(bytes)
 }
 
-/// Why the node turned the login away, or cut the session, if this line says it did.
-/// Either way only the operator can fix it, by logging in under a different name.
-fn login_refused(line: &str, login: &str) -> Option<String> {
+/// The next login to try after a clash: KQ4WLR → KQ4WLR-1, KQ4WLR-1 → KQ4WLR-2.
+pub fn next_login(login: &str) -> String {
+    match login.rsplit_once('-') {
+        Some((base, n)) if !base.is_empty() && n.parse::<u32>().is_ok() => format!("{base}-{}", n.parse::<u32>().unwrap_or(0) + 1),
+        _ => format!("{login}-1"),
+    }
+}
+
+/// Why the node turned the login away, or cut the session, if this line says it did, and the name to log in as
+/// instead when it's because another program has this one. Either way only the operator can fix it.
+fn login_refused(line: &str, login: &str) -> Option<(String, Option<String>)> {
     let l = line.to_ascii_lowercase();
-    let base = login.split('-').next().unwrap_or(login);
+    let next = next_login(login);
     if l.contains("already connected") {
         // Some nodes keep the first session and turn the second away.
-        return Some(format!(
-            "{login} is already logged in to this cluster from another program. \
-             Log in as {base}-1 (or another number) under Settings → DX cluster"
+        return Some((
+            format!(
+                "{login} is already logged in to this cluster from another program (another copy of QSOXchange, say). \
+                 Log in here as {next}, or another name under Settings → DX cluster"
+            ),
+            Some(next),
         ));
     }
     if l.contains("replaced this connection") {
         // DXSpider keeps the newest session and drops the older one, so two programs
         // using one callsign would knock each other off for ever.
-        return Some(format!(
-            "Another program logged in as {login} on this cluster and replaced this connection. \
-             Give each program its own name, e.g. {base}-1 here, under Settings → DX cluster"
+        return Some((
+            format!(
+                "Another program (another copy of QSOXchange, say) logged in as {login} on this cluster and replaced \
+                 this connection. Give each its own name: {next} here, or another under Settings → DX cluster"
+            ),
+            Some(next),
         ));
     }
-    l.contains("not a valid callsign").then(|| format!("The cluster doesn't accept {login} as a callsign"))
+    l.contains("not a valid callsign").then(|| (format!("The cluster doesn't accept {login} as a callsign"), None))
 }
 
 pub(crate) fn asks_for_login(text: &str) -> bool {
@@ -374,6 +390,9 @@ impl Shared {
 enum End {
     Retry(String),
     Stop(String),
+    /// Another program has this name: logging in again would only knock it off in turn, so stop, and say which name
+    /// to use instead.
+    Clash(String, String),
 }
 
 impl From<String> for End {
@@ -434,11 +453,7 @@ async fn session(
             stream.write_all(hello.as_bytes()).await.map_err(|e| format!("{node}: {e}"))?;
             logged_in = true;
             pending.clear();
-            shared.publish(ClusterStatus {
-                connected: true,
-                node: node.to_string(),
-                error: None,
-            });
+            shared.publish(ClusterStatus { connected: true, node: node.to_string(), ..Default::default() });
             continue;
         }
         while let Some(end) = pending.find('\n') {
@@ -446,8 +461,11 @@ async fn session(
             let line = line.trim_end();
             if let Some(s) = parse_live(line, Utc::now()).or_else(|| parse_show_dx(line)) {
                 shared.add(s);
-            } else if let Some(e) = login_refused(line, login) {
-                return Err(End::Stop(e));
+            } else if let Some((e, next)) = login_refused(line, login) {
+                return Err(match next {
+                    Some(next) => End::Clash(e, next),
+                    None => End::Stop(e),
+                });
             } else if !line.trim().is_empty() {
                 last_said = line.trim().chars().take(140).collect();
             }
@@ -499,17 +517,18 @@ impl Cluster {
                     // Refused (another program has the same callsign, say): trying again at
                     // once would only knock that program off in turn, so wait a while.
                     Err(End::Stop(e)) => (format!("{e}. Trying again in {} minutes.", RETRY_REFUSED.as_secs() / 60), RETRY_REFUSED),
+                    Err(End::Clash(e, next)) => {
+                        // Not again by itself: the operator picks the name (one click on the suggestion).
+                        shared.publish(ClusterStatus { node: node.clone(), error: Some(e), clash: Some(next), ..Default::default() });
+                        return;
+                    }
                 };
                 // What was queued for the session that ended (a spot, sh/dx) isn't sent at the next login, minutes later
                 // and maybe for a station that's gone: dropped. A spot was said to be sent, so it's said that it wasn't.
                 // New ones aren't taken while it's down (`spot` checks).
                 let dropped: Vec<String> = std::iter::from_fn(|| rx.try_recv().ok()).filter(|l| l.starts_with("DX ")).collect();
                 let error = if dropped.is_empty() { error } else { format!("{error}. Not sent, as the connection went: {}", dropped.join("; ")) };
-                shared.publish(ClusterStatus {
-                    connected: false,
-                    node: node.clone(),
-                    error: Some(error),
-                });
+                shared.publish(ClusterStatus { connected: false, node: node.clone(), error: Some(error), ..Default::default() });
                 tokio::time::sleep(wait).await;
             }
         });
@@ -577,15 +596,27 @@ mod tests {
     }
 
     #[test]
+    fn the_next_name_after_a_clash() {
+        assert_eq!(next_login("KQ4WLR"), "KQ4WLR-1");
+        assert_eq!(next_login("KQ4WLR-1"), "KQ4WLR-2");
+        assert_eq!(next_login("KQ4WLR-9"), "KQ4WLR-10");
+        assert_eq!(next_login("VK2YI/P"), "VK2YI/P-1");
+    }
+
+    #[test]
     fn a_second_login_is_explained() {
         // What WA9PIE-2 (DXSpider) really sends the older session.
         let said = "Another authenticated session for VK2YI has replaced this connection.";
-        let why = login_refused(said, "VK2YI").unwrap();
+        let (why, next) = login_refused(said, "VK2YI").unwrap();
         assert!(why.contains("replaced this connection") && why.contains("VK2YI-1"), "{why}");
-        // An SSID already there: the suggestion is a number on the base call.
-        assert!(login_refused(said, "VK2YI-1").unwrap().contains("VK2YI-1 here"));
+        assert_eq!(next.as_deref(), Some("VK2YI-1"));
+        // A number already there: the next one.
+        let (why, next) = login_refused(said, "VK2YI-1").unwrap();
+        assert!(why.contains("VK2YI-2 here"), "{why}");
+        assert_eq!(next.as_deref(), Some("VK2YI-2"));
         // Nodes that turn the second session away say so another way.
-        assert!(login_refused("Sorry, VK2YI is already connected", "VK2YI").unwrap().contains("another program"));
+        assert!(login_refused("Sorry, VK2YI is already connected", "VK2YI").unwrap().0.contains("another program"));
+        assert_eq!(login_refused("VK2Y1 is not a valid callsign", "VK2Y1").unwrap().1, None);
         // Spots and chatter aren't refusals.
         assert!(login_refused("DX de RW4WI:     14028.2  R4WD         CQ WW CW DX Contest            0419Z", "VK2YI").is_none());
         assert!(login_refused("Hello VK2YI, this is WA9PIE-2 in Prosper, TX", "VK2YI").is_none());
@@ -653,8 +684,8 @@ mod tests {
         assert!(asks_for_login("Please enter your call: "));
         assert!(!asks_for_login("Welcome to the cluster"));
         let busy = "login: Another session on 1.2.3.4 for VK2YI from 5.6.7.8 is already connected. Existing session preserved.";
-        assert!(login_refused(busy, "VK2YI").unwrap().contains("VK2YI-1"));
-        assert!(login_refused(busy, "VK2YI-1").unwrap().contains("VK2YI-1 is already"));
+        assert!(login_refused(busy, "VK2YI").unwrap().0.contains("VK2YI-1"));
+        assert!(login_refused(busy, "VK2YI-1").unwrap().0.contains("VK2YI-1 is already"));
         assert_eq!(login_refused("Hello VK2YI-9, this is WA9PIE-2", "VK2YI-9"), None);
     }
 }

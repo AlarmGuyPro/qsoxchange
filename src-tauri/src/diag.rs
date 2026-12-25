@@ -156,11 +156,11 @@ pub fn secrets(value: &Value, out: &mut Vec<String>) {
     }
 }
 
-/// The station's personal details (name, street address, city, postcode, phone) replaced by whether they're set,
-/// and their values added to `found`, to be hidden wherever else they turn up.
+/// The station's personal details (name, email, street address, city, postcode) replaced by whether they're set,
+/// and their values added to `found`, to be hidden wherever else they turn up as words of their own.
 pub fn personal(settings: &mut Value, found: &mut Vec<String>) {
     let Some(station) = settings.get_mut("station").and_then(Value::as_object_mut) else { return };
-    for field in ["name", "address", "city", "postcode", "phone"] {
+    for field in ["name", "email", "address", "city", "postcode"] {
         if let Some(v) = station.get_mut(field) {
             let text = v.as_str().unwrap_or_default().trim().to_string();
             if text.chars().count() >= 4 {
@@ -177,14 +177,20 @@ const SECRET_PARAMS: [&str; 14] = [
     "access_token", "code",
 ];
 
-/// `text` with the `secrets` given, and any value given to a secret-named parameter, replaced by "(hidden)".
-pub fn scrub(text: &str, secrets: &[String]) -> String {
+/// `text` with the `secrets` given, the `personal` details where they're words of their own, and any value given to
+/// a secret-named parameter, replaced by "(hidden)".
+pub fn scrub(text: &str, secrets: &[String], personal: &[String]) -> String {
     let mut out = text.to_string();
     let mut known: Vec<&String> = secrets.iter().filter(|s| !s.is_empty()).collect();
     // Longest first, so a secret inside another goes with it.
     known.sort_by_key(|s| std::cmp::Reverse(s.len()));
     for s in known {
         out = out.replace(s.as_str(), "(hidden)");
+    }
+    let mut known: Vec<&String> = personal.iter().filter(|s| !s.is_empty()).collect();
+    known.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    for s in known {
+        out = replace_words(&out, s);
     }
     // name=value, where name follows the start, a space, ? or & (or a quote or bracket), and the value runs to the
     // next separator.
@@ -214,6 +220,35 @@ pub fn scrub(text: &str, secrets: &[String]) -> String {
         i += c.len_utf8();
     }
     result
+}
+
+/// `text` with `word` replaced by "(hidden)" where it's not part of a longer word or number: a postcode of 2026 is
+/// hidden, not the year in 2026-12-26; a city of Sale, not the start of Sales.
+fn replace_words(text: &str, word: &str) -> String {
+    let joined = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric());
+    let mut out = String::with_capacity(text.len());
+    let mut rest = 0;
+    let mut from = 0;
+    while let Some(n) = text[from..].find(word) {
+        let at = from + n;
+        let end = at + word.len();
+        if !joined(text[..at].chars().next_back()) && !joined(text[end..].chars().next()) && !next_to_dash_digit(text, at, end) {
+            out.push_str(&text[rest..at]);
+            out.push_str("(hidden)");
+            rest = end;
+        }
+        from = at + word.chars().next().map_or(1, char::len_utf8);
+    }
+    out.push_str(&text[rest..]);
+    out
+}
+
+/// Whether a number found at `at..end` runs on into a date or a range (2026-12-26, 12-2026): part of something else.
+fn next_to_dash_digit(text: &str, at: usize, end: usize) -> bool {
+    let digits = text[at..end].chars().all(|c| c.is_ascii_digit());
+    let after = text[end..].starts_with('-') && text[end + 1..].chars().next().is_some_and(|c| c.is_ascii_digit());
+    let before = text[..at].ends_with('-') && text[..at - 1].chars().next_back().is_some_and(|c| c.is_ascii_digit());
+    digits && (after || before)
 }
 
 /// Which Windows (or other system) this is.
@@ -281,7 +316,7 @@ mod tests {
         assert!(!found.contains(&"N0CALL".to_string()), "the callsign isn't a secret");
         let report = "QRZ said: bad KEY=ABCD-1234-EFGH; eQSL https://eqsl.cc/x?user=N0CALL&password=hunter22&x=1 \
                       key=zzzz9999 s=0123abcd keyer=COM3 password=";
-        let clean = scrub(report, &found);
+        let clean = scrub(report, &found, &[]);
         assert!(!clean.contains("ABCD-1234") && !clean.contains("hunter22") && !clean.contains("zzzz9999") && !clean.contains("0123abcd"), "{clean}");
         assert!(clean.contains("user=N0CALL") && clean.contains("keyer=COM3") && clean.contains("x=1"), "{clean}");
     }
@@ -296,7 +331,23 @@ mod tests {
         assert_eq!(v["station"]["postcode"], "(set, not shown)");
         assert_eq!(v["station"]["callsign"], "N0CALL");
         assert_eq!(v["station"]["state"], "TN");
-        let clean = scrub("Opened C:/Users/x/Maryville/log for Pat Example at 1 Test St", &found);
+        let clean = scrub("Opened C:/Users/x/Maryville/log for Pat Example at 1 Test St", &[], &found);
         assert!(!clean.contains("Maryville") && !clean.contains("Pat Example") && !clean.contains("1 Test St"), "{clean}");
+    }
+
+    #[test]
+    fn a_postcode_or_city_is_hidden_only_where_its_a_word_of_its_own() {
+        let mut v = serde_json::json!({"station": {"callsign": "VK2YI", "email": "vk2yi@example.com", "city": "Sale",
+            "postcode": "2026"}});
+        let mut found = Vec::new();
+        personal(&mut v, &mut found);
+        assert_eq!(v["station"]["email"], "(set, not shown)");
+        let report = "Made 2026-12-26 03:00:00Z\nQRZ said: no such user vk2yi@example.com\n\
+                      14026.5 kHz, 12026 bytes, Sales, Sale 2026, (2026)";
+        let clean = scrub(report, &[], &found);
+        assert!(clean.contains("Made 2026-12-26 03:00:00Z"), "a date isn't a postcode: {clean}");
+        assert!(clean.contains("14026.5 kHz, 12026 bytes, Sales,"), "{clean}");
+        assert!(clean.contains(", (hidden) (hidden), ((hidden))"), "{clean}");
+        assert!(!clean.contains("vk2yi@example.com"), "{clean}");
     }
 }
