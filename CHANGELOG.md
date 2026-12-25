@@ -24,9 +24,16 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   1,000 are kept), and the diagnostics report has a section for it, with the keys left out. A field computer takes
   its own DX cluster name when it pairs (KQ4WLR-1), so it and the main logger don't knock each other off the
   cluster. The whole guide is in `docs/field-computers.md`.
-- **POTA and VKFF park lists in Settings › Code and park lists:** how many parks are kept on this computer and when
-  they were downloaded, with **Download now**, so a computer going to the field can have them before it leaves. Once
+- **POTA, VKFF and AUSParks park lists in Settings › Code and park lists:** how many parks are kept on this computer
+  and when they were downloaded, with **Download now**, so a computer going to the field can have them before it
+  leaves. AUSParks' list now downloads with the others, from ausparks.com, as well as loading from a file. Once
   downloaded, they're kept up to date weekly when QSOXchange starts with a connection, with or without a park log.
+- **Lists kept up to date on field computers.** A field computer and its main logger share their POTA, VKFF and
+  AUSParks park lists, country file and MASTER.SCP whenever they talk (pairing, after a send, and when the field
+  computer starts up on the same network): the newer copy of each goes to the other, keeping when it was downloaded,
+  so a laptop switched on at home before a trip has them all for the field. The main logger takes a list only once
+  the field computer has shown, with its own key, that it's the one paired, and a list dated in the future is dated
+  today.
 
 ### Changed
 

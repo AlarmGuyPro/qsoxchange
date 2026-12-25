@@ -22,6 +22,8 @@ use std::time::Duration;
 pub const POTA_LIST_URL: &str = "https://pota.app/all_parks_ext.csv";
 /// VKFF's parks (WWFF in Australia), from ParksnPeaks: names and positions.
 pub const VKFF_LIST_URL: &str = "https://parksnpeaks.org/api/assets?asset_type=wwff%20park";
+/// AUSParks' active parks: what its directory's Download CSV gives with no filters, in the same form as the one built in.
+pub const AUSPARKS_LIST_URL: &str = "https://ausparks.com/parks.php?status=active&download=csv";
 const POTA_SPOT_URL: &str = "https://api.pota.app/spot/";
 const POTA_SPOTS_URL: &str = "https://api.pota.app/spot/activator";
 const PNP_SPOTS_URL: &str = "https://parksnpeaks.org/api/spots";
@@ -94,7 +96,7 @@ impl Parks {
         Parks { dir, known: Mutex::new(known), list: Mutex::new(None), vkff: Mutex::new(None), aus: Mutex::new(None) }
     }
 
-    fn aus_path(&self) -> PathBuf {
+    pub fn aus_path(&self) -> PathBuf {
         self.dir.join("ausparks.csv")
     }
 
@@ -139,7 +141,7 @@ impl Parks {
         }
     }
 
-    fn list_path(&self) -> PathBuf {
+    pub fn list_path(&self) -> PathBuf {
         self.dir.join("all_parks_ext.csv")
     }
 
@@ -153,7 +155,7 @@ impl Parks {
         list
     }
 
-    fn vkff_path(&self) -> PathBuf {
+    pub fn vkff_path(&self) -> PathBuf {
         self.dir.join("vkff_parks.json")
     }
 
@@ -167,15 +169,18 @@ impl Parks {
         list
     }
 
-    /// The downloaded lists: how many parks (POTA's and VKFF's), and when the older was fetched.
+    /// The downloaded lists: how many parks (POTA's, VKFF's and AUSParks', not counting the AUSParks list built in),
+    /// and when the oldest was fetched (None until all three are here).
     pub fn list_status(&self) -> ListStatus {
         let when = |p: PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-        let updated = match (when(self.list_path()), when(self.vkff_path())) {
-            (Some(a), Some(b)) => Some(a.min(b)),
+        let aus = when(self.aus_path());
+        let updated = match (when(self.list_path()), when(self.vkff_path()), aus) {
+            (Some(a), Some(b), Some(c)) => Some(a.min(b).min(c)),
             _ => None,
         }
         .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
-        ListStatus { count: self.pota_list().len() + self.vkff_list().len(), updated }
+        let aus_count = if aus.is_some() { self.aus_list().len() } else { 0 };
+        ListStatus { count: self.pota_list().len() + self.vkff_list().len() + aus_count, updated }
     }
 
     /// Keep a newly downloaded VKFF list, if it reads as one.

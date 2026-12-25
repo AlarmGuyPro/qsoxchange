@@ -20,6 +20,7 @@ mod geo;
 mod gps;
 mod handoff;
 mod handoff_net;
+mod lists;
 mod here;
 mod heard;
 mod http;

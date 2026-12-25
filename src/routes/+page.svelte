@@ -74,6 +74,7 @@
     PAIR_REQUEST_EVENT,
     PAIR_CLOSED_EVENT,
     HANDOFF_RECEIVED_EVENT,
+    HANDOFF_LISTS_EVENT,
     fillView,
   } from "$lib/api";
   import RoleBanner from "$lib/components/RoleBanner.svelte";
@@ -829,6 +830,15 @@
       if (!r.view && r.added > 0) received = r;
       refreshDatabase().catch(() => {});
     });
+    // Newer lists from the main logger or a field computer: in use already; the log's countries follow a new
+    // country file.
+    const unlistenLists = listen<{ got: string[] }>(HANDOFF_LISTS_EVENT, async (e) => {
+      if (!notice) say(`Brought over from the other computer: the newer ${e.payload.got.join(" and ")}`);
+      if (e.payload.got.includes("country file")) {
+        const v = await api.getLog().catch(() => null);
+        if (v) setView(v);
+      }
+    });
     const unlistenOpen = listen(OPEN_FILE_EVENT, async () => {
       const path = await api.takePendingOpen();
       if (path) await openPath(path);
@@ -976,6 +986,7 @@
       unlistenPairAsk.then((f) => f());
       unlistenPairClosed.then((f) => f());
       unlistenReceived.then((f) => f());
+      unlistenLists.then((f) => f());
       unlistenSpots.then((f) => f());
       unlistenCluster.then((f) => f());
       unlistenClubLog.then((f) => f());
@@ -1031,13 +1042,14 @@
     await Promise.all([
       update("country file", api.ctyStatus, api.ctyDownload),
       update("MASTER.SCP", api.scpStatus, api.scpDownload),
-      // POTA's list of parks (10 MB), so a park typed for park-to-park is named in the field: only for someone with a
-      // park log, or who has downloaded the lists (Settings › Code and park lists), so they stay up to date.
+      // POTA's, VKFF's and AUSParks' lists of parks (10 MB in all), so a park typed for park-to-park is named in the
+      // field: only for someone with a park log, or who has downloaded the lists (Settings › Code and park lists), so
+      // they stay up to date.
       api
         .potaListStatus()
         .then((s) => s.count > 0 || database?.logs.some((l) => l.contest_id === "pota") || view?.contest.number_rules === "pota")
         .catch(() => false)
-        .then((wanted) => (wanted ? update("POTA park list", api.potaListStatus, api.potaListDownload) : undefined)),
+        .then((wanted) => (wanted ? update("park lists", api.potaListStatus, api.potaListDownload) : undefined)),
     ]);
     // Code lists (e.g. the VK Shires list) change about once a year: only fetch missing ones.
     const lists = await api.codeLists().catch(() => []);
