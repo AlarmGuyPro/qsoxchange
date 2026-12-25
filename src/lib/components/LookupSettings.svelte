@@ -17,7 +17,8 @@
     | "lotw"
     | "eqsl"
     | "pnp"
-    | "connections";
+    | "connections"
+    | "devices";
   /** The tabs for the station's equipment: drawn by the Settings window's caller (they connect as well as save). */
   export type DeviceTab = "radio" | "rotator" | "antenna" | "keyer";
   export const isDevice = (s: string): s is DeviceTab => s === "radio" || s === "rotator" || s === "antenna" || s === "keyer";
@@ -48,6 +49,7 @@
     ["scp", "Check partial"],
     ["lists", "Code and park lists"],
     ["connections", "Connections"],
+    ["devices", "Other devices"],
   ];
 </script>
 

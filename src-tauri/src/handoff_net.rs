@@ -1,0 +1,1129 @@
+//! Pairing and hand-offs over the network: the home network, or a VPN such as Tailscale.
+//!
+//! The main logger (the desktop) listens on one port (`PORT` unless the person chose another), over TCP for a WebSocket and over UDP for "is a main logger
+//! there?". A field computer finds it with a UDP broadcast (or is given its address), then:
+//!
+//! - **Pairs:** each side has its own Ed25519 signing key, and they swap the public halves. Both work out a 6-digit
+//!   code from everything exchanged (both IDs, both keys, and a random number from each side) and show it, and the
+//!   pairing is made only when both people accept. The field computer commits to its random number (sends its hash)
+//!   before it sees the main logger's, and reveals it after, so nobody in between can choose numbers to make the two
+//!   codes match: they get one blind guess in a million, and both people still have to accept.
+//! - **Sends a hand-off:** each side makes a one-off X25519 key; the main logger signs both with its own key, so the
+//!   field computer knows it's talking to the main logger it paired with. From the two one-off keys comes a key that
+//!   seals (ChaCha20-Poly1305) the hand-off and the answer, so nobody else on the network can read or change them.
+//!   The hand-off inside is the same signed file as by hand (`handoff`): the main logger checks it as it does a file,
+//!   adds the contacts it hasn't got and answers with how many.
+
+use crate::commands::AppState;
+use crate::handoff;
+use crate::lock::LockExt;
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::{oneshot, watch};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+
+/// The main logger's port, TCP and UDP.
+pub const PORT: u16 = 7374;
+/// Where the main logger keeps a port chosen in place of `PORT`.
+const PORT_KEY: &str = "handoff_port";
+/// What a field computer broadcasts to find main loggers.
+const FIND: &[u8] = b"QSOXCHANGE-FIND-1";
+/// How long both people have to accept a pairing.
+const PAIR_WAIT: Duration = Duration::from_secs(180);
+/// How long a connection may take to say what it wants, and a hand-off to arrive.
+const MESSAGE_WAIT: Duration = Duration::from_secs(30);
+/// The most a message can be: a hand-off of a big log.
+const MAX_MESSAGE: usize = 32 << 20;
+/// Where the main logger keeps whether it's listening, and its name (the database's meta table).
+const LISTEN_KEY: &str = "handoff_listen";
+const NAME_KEY: &str = "handoff_name";
+
+/// The page's events: a pairing to accept or refuse, one that's over, and a hand-off taken.
+pub const PAIR_REQUEST_EVENT: &str = "handoff-pair-request";
+pub const PAIR_CLOSED_EVENT: &str = "handoff-pair-closed";
+pub const RECEIVED_EVENT: &str = "handoff-received";
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// The main logger's listener while it runs, and the pairings waiting for this computer's answer.
+#[derive(Default)]
+struct Listener {
+    /// The listener's stop switch, and the port it's on.
+    running: Mutex<Option<(watch::Sender<bool>, u16)>>,
+    answers: Mutex<HashMap<u64, oneshot::Sender<bool>>>,
+}
+
+fn listener() -> &'static Listener {
+    static L: OnceLock<Listener> = OnceLock::new();
+    L.get_or_init(Listener::default)
+}
+
+/// The 6-digit code both screens show, from everything the pairing exchanged.
+fn code(
+    desktop_id: &str,
+    device_id: &str,
+    device_key: &str,
+    desktop_key: &str,
+    device_nonce: &str,
+    desktop_nonce: &str,
+) -> String {
+    let mut h = Sha256::new();
+    for part in ["qsoxchange-pair-2", desktop_id, device_id, device_key, desktop_key, device_nonce, desktop_nonce] {
+        h.update(part.as_bytes());
+        h.update([0]);
+    }
+    let d = h.finalize();
+    let n = u32::from_be_bytes([d[0], d[1], d[2], d[3]]) % 1_000_000;
+    format!("{:03} {:03}", n / 1000, n % 1000)
+}
+
+/// The field computer's commitment to its random number: its hash, sent before it sees the main logger's.
+fn commit(nonce: &str) -> String {
+    Sha256::digest(format!("qsoxchange-commit-1\0{nonce}").as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// What the main logger signs to show it's the one answering a hand-off: both one-off keys.
+fn hello_message(device_eph: &str, desktop_eph: &str) -> Vec<u8> {
+    format!("qsoxchange-hello-1\0{device_eph}\0{desktop_eph}").into_bytes()
+}
+
+fn nonce() -> String {
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).expect("the system's random numbers");
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// The main logger's name as field computers see it: chosen, or the station's callsign.
+fn main_name(state: &AppState) -> String {
+    let chosen = state.database.guard().as_ref().and_then(|db| db.meta(NAME_KEY).ok().flatten()).unwrap_or_default();
+    if !chosen.trim().is_empty() {
+        return chosen;
+    }
+    let call = state.settings.guard().station.callsign.trim().to_ascii_uppercase();
+    if call.is_empty() { "Main logger".into() } else { format!("{call} main logger") }
+}
+
+fn this_id(state: &AppState) -> Option<String> {
+    state.database.guard().as_ref().map(|db| db.origin().to_string())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The main logger.
+
+/// Whether this computer is listening for its field computers, its name, and the addresses it can be reached at.
+#[derive(Serialize)]
+pub struct ListenStatus {
+    pub on: bool,
+    pub name: String,
+    /// The port it listens on: 7374 unless chosen otherwise.
+    pub port: u16,
+    pub addresses: Vec<String>,
+}
+
+/// The main logger's port: the one chosen, or `PORT`.
+fn chosen_port(state: &AppState) -> u16 {
+    state
+        .database
+        .guard()
+        .as_ref()
+        .and_then(|db| db.meta(PORT_KEY).ok().flatten())
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(PORT)
+}
+
+fn addresses(port: u16) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(s) = std::net::UdpSocket::bind("0.0.0.0:0")
+        && s.connect("192.0.2.1:9").is_ok()
+        && let Ok(a) = s.local_addr()
+        && !a.ip().is_unspecified()
+    {
+        out.push(if port == PORT { a.ip().to_string() } else { format!("{}:{port}", a.ip()) });
+    }
+    out
+}
+
+pub fn listen_status(state: &AppState) -> ListenStatus {
+    let port = chosen_port(state);
+    ListenStatus { on: listener().running.guard().is_some(), name: main_name(state), port, addresses: addresses(port) }
+}
+
+/// Start or stop listening, and remember it with the database so it starts again when the database opens.
+pub fn set_listening(
+    app: &AppHandle,
+    on: bool,
+    name: Option<String>,
+    port: Option<u16>,
+) -> Result<ListenStatus, String> {
+    let state = app.state::<AppState>();
+    if let Some(p) = port
+        && p < 1024
+    {
+        return Err("Choose a port from 1024 to 65535 (7374 unless something else uses it)".into());
+    }
+    {
+        let db = state.database.guard();
+        let db = db.as_ref().ok_or("Open your database first")?;
+        db.set_meta(LISTEN_KEY, if on { "1" } else { "" })?;
+        if let Some(name) = name {
+            db.set_meta(NAME_KEY, name.trim())?;
+        }
+        if let Some(port) = port {
+            db.set_meta(PORT_KEY, &if port == PORT { String::new() } else { port.to_string() })?;
+        }
+    }
+    if on {
+        start(app)?
+    } else {
+        stop()
+    }
+    Ok(listen_status(&state))
+}
+
+/// After the database opens: listen if it was listening before.
+pub fn autostart(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let on =
+        state.database.guard().as_ref().and_then(|db| db.meta(LISTEN_KEY).ok().flatten()).is_some_and(|v| v == "1");
+    if on {
+        if let Err(e) = start(app) {
+            eprintln!("Other devices: can't listen: {e}");
+        }
+    } else {
+        stop();
+    }
+}
+
+fn stop() {
+    if let Some((stop, _)) = listener().running.guard().take() {
+        let _ = stop.send(true);
+        crate::netlog::note("handoff", true, "Stopped listening for field computers");
+    }
+}
+
+/// Listen on the chosen port; already listening on another, move to it.
+fn start(app: &AppHandle) -> Result<(), String> {
+    let r = start_listening(app);
+    if let Err(e) = &r {
+        crate::netlog::note("handoff", false, e.clone());
+    }
+    r
+}
+
+fn start_listening(app: &AppHandle) -> Result<(), String> {
+    let port = chosen_port(&app.state::<AppState>());
+    let mut running = listener().running.guard();
+    match running.as_ref() {
+        Some((_, on)) if *on == port => return Ok(()),
+        Some(_) => {
+            if let Some((stop, _)) = running.take() {
+                let _ = stop.send(true);
+            }
+        }
+        None => {}
+    }
+    let tcp = std::net::TcpListener::bind(("0.0.0.0", port))
+        .map_err(|e| format!("Can't listen on port {port} (is another program or QSOXchange using it?): {e}"))?;
+    tcp.set_nonblocking(true).map_err(err)?;
+    let udp = std::net::UdpSocket::bind(("0.0.0.0", port)).map_err(|e| format!("Can't listen on port {port}: {e}"))?;
+    udp.set_nonblocking(true).map_err(err)?;
+    let (stop, stopped) = watch::channel(false);
+    *running = Some((stop, port));
+    crate::netlog::note("handoff", true, format!("Listening for field computers on port {port}"));
+    tauri::async_runtime::spawn(serve_tcp(app.clone(), tcp, stopped.clone()));
+    tauri::async_runtime::spawn(serve_udp(app.clone(), udp, stopped));
+    Ok(())
+}
+
+async fn serve_udp(app: AppHandle, udp: std::net::UdpSocket, mut stopped: watch::Receiver<bool>) {
+    let Ok(udp) = tokio::net::UdpSocket::from_std(udp) else {
+        return;
+    };
+    let mut buf = [0u8; 64];
+    loop {
+        tokio::select! {
+            got = udp.recv_from(&mut buf) => {
+                let Ok((n, from)) = got else { continue };
+                if &buf[..n] != FIND {
+                    continue;
+                }
+                let state = app.state::<AppState>();
+                let Some(id) = this_id(&state) else { continue };
+                let answer = json!({ "qsoxchange": 1, "id": id, "name": main_name(&state), "port": chosen_port(&state) }).to_string();
+                let _ = udp.send_to(answer.as_bytes(), from).await;
+            }
+            _ = stopped.changed() => break,
+        }
+    }
+}
+
+async fn serve_tcp(app: AppHandle, tcp: std::net::TcpListener, mut stopped: watch::Receiver<bool>) {
+    let Ok(tcp) = tokio::net::TcpListener::from_std(tcp) else {
+        return;
+    };
+    loop {
+        tokio::select! {
+            accepted = tcp.accept() => {
+                let Ok((stream, _)) = accepted else {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    continue;
+                };
+                tauri::async_runtime::spawn(session(app.clone(), stream));
+            }
+            _ = stopped.changed() => break,
+        }
+    }
+}
+
+type Ws<S> = tokio_tungstenite::WebSocketStream<S>;
+
+async fn next_json<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    ws: &mut Ws<S>,
+    wait: Duration,
+) -> Option<Value> {
+    loop {
+        match tokio::time::timeout(wait, ws.next()).await {
+            Ok(Some(Ok(Message::Text(t)))) => return serde_json::from_str(&t).ok(),
+            Ok(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => continue,
+            _ => return None,
+        }
+    }
+}
+
+async fn send<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(ws: &mut Ws<S>, v: Value) {
+    let _ = ws.send(Message::text(v.to_string())).await;
+}
+
+#[derive(Deserialize)]
+struct PairAsk {
+    device_id: String,
+    name: String,
+    public_key: String,
+    /// The hash of the field computer's random number, revealed once it has the main logger's.
+    commit: String,
+}
+
+/// One connection from a field computer: a pairing, or a hand-off.
+async fn session(app: AppHandle, stream: tokio::net::TcpStream) {
+    let config = WebSocketConfig::default().max_message_size(Some(MAX_MESSAGE)).max_frame_size(Some(MAX_MESSAGE));
+    let Ok(Ok(mut ws)) =
+        tokio::time::timeout(MESSAGE_WAIT, tokio_tungstenite::accept_async_with_config(stream, Some(config))).await
+    else {
+        return;
+    };
+    let Some(first) = next_json(&mut ws, MESSAGE_WAIT).await else {
+        return;
+    };
+    let state = app.state::<AppState>();
+    match first["type"].as_str() {
+        Some("about") => {
+            let id = this_id(&state).unwrap_or_default();
+            send(&mut ws, json!({ "type": "about", "id": id, "name": main_name(&state) })).await;
+        }
+        Some("pair") => {
+            let Ok(ask) = serde_json::from_value::<PairAsk>(first) else {
+                return;
+            };
+            pair_session(&app, &mut ws, ask).await;
+        }
+        Some("hello") => handoff_session(&app, &mut ws, first).await,
+        _ => {}
+    }
+    let _ = ws.close(None).await;
+}
+
+/// A pairing on the main logger: show the code, and pair once both people accept.
+async fn pair_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    app: &AppHandle,
+    ws: &mut Ws<S>,
+    ask: PairAsk,
+) {
+    let state = app.state::<AppState>();
+    let Some(desktop_id) = this_id(&state) else {
+        return;
+    };
+    if ask.device_id.trim() == desktop_id {
+        send(ws, json!({ "type": "refused", "why": handoff::SAME_DATABASE })).await;
+        return;
+    }
+    let desktop_key = match state.database.guard().as_ref().map(handoff::desktop_key) {
+        Some(Ok((_, public))) => public,
+        _ => return,
+    };
+    let mine = nonce();
+    send(ws, json!({ "type": "pair_code", "id": desktop_id, "name": main_name(&state), "public_key": desktop_key, "nonce": mine })).await;
+    // Now the field computer reveals its number, which must be the one it committed to before it saw ours.
+    let Some(reveal) = next_json(ws, MESSAGE_WAIT).await else {
+        return;
+    };
+    let theirs = reveal["nonce"].as_str().unwrap_or_default();
+    if reveal["type"] != "pair_reveal" || theirs.is_empty() || commit(theirs) != ask.commit {
+        send(ws, json!({ "type": "refused", "why": "The pairing didn't check out: try again" })).await;
+        return;
+    }
+    let code = code(&desktop_id, &ask.device_id, &ask.public_key, &desktop_key, theirs, &mine);
+
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let (tx, rx) = oneshot::channel();
+    listener().answers.guard().insert(id, tx);
+    let name: String = ask.name.chars().filter(|c| !c.is_control()).take(60).collect();
+    let _ = app.emit(PAIR_REQUEST_EVENT, json!({ "id": id, "device_name": name, "code": code }));
+
+    // Both answers, in either order, within the time allowed.
+    let mut here: Option<bool> = None;
+    let mut there: Option<bool> = None;
+    let deadline = tokio::time::Instant::now() + PAIR_WAIT;
+    let mut rx = rx;
+    while here.is_none() || there.is_none() {
+        if here == Some(false) || there == Some(false) {
+            break;
+        }
+        tokio::select! {
+            answer = &mut rx, if here.is_none() => here = Some(answer.unwrap_or(false)),
+            msg = next_json(ws, PAIR_WAIT), if there.is_none() => {
+                there = Some(msg.is_some_and(|m| m["type"] == "pair_accept"));
+            }
+            _ = tokio::time::sleep_until(deadline) => break,
+        }
+    }
+    listener().answers.guard().remove(&id);
+    if here == Some(true) && there == Some(true) {
+        let paired = {
+            let db = state.database.guard();
+            match db.as_ref() {
+                Some(db) => handoff::pair_device(db, &ask.device_id, &name, &ask.public_key),
+                None => Err("No database is open".into()),
+            }
+        };
+        // Closed once the pairing is kept, so a list read on hearing it has the new device.
+        let _ = app.emit(PAIR_CLOSED_EVENT, json!({ "id": id, "paired": paired.is_ok() }));
+        crate::netlog::note("handoff", paired.is_ok(), match &paired {
+            Ok(()) => format!("Paired \"{name}\""),
+            Err(e) => format!("Pairing \"{name}\" failed: {e}"),
+        });
+        match paired {
+            Ok(()) => send(ws, json!({ "type": "paired" })).await,
+            Err(e) => send(ws, json!({ "type": "refused", "why": e })).await,
+        }
+    } else {
+        let _ = app.emit(PAIR_CLOSED_EVENT, json!({ "id": id, "paired": false }));
+        let why = if here == Some(false) {
+            "The main logger refused the pairing"
+        } else if there == Some(false) {
+            "Refused on this computer"
+        } else {
+            "Nobody accepted in time"
+        };
+        crate::netlog::note("handoff", false, format!("Pairing \"{name}\": {why}"));
+        send(ws, json!({ "type": "refused", "why": why })).await;
+    }
+}
+
+/// The person at the main logger accepts or refuses a pairing.
+pub fn answer(id: u64, accept: bool) {
+    if let Some(tx) = listener().answers.guard().remove(&id) {
+        let _ = tx.send(accept);
+    }
+}
+
+/// A hand-off: prove this is the main logger, agree a key with the field computer, and take the sealed hand-off.
+async fn handoff_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    app: &AppHandle,
+    ws: &mut Ws<S>,
+    hello: Value,
+) {
+    let state = app.state::<AppState>();
+    let device_id = hello["device_id"].as_str().unwrap_or_default();
+    let their_eph = hello["eph"].as_str().unwrap_or_default().to_string();
+    // What to say, worked out before anything is sent: the database isn't held across a wait.
+    let key: Result<String, &str> = {
+        let db = state.database.guard();
+        match db.as_ref() {
+            None => Err("The main logger has no database open"),
+            Some(db) => match handoff::device_key(db, device_id) {
+                Ok(Some(_)) => {
+                    handoff::desktop_key(db).map(|(key, _)| key).map_err(|_| "The main logger's key is damaged")
+                }
+                _ => Err("The main logger doesn't know this computer: pair it again"),
+            },
+        }
+    };
+    let key = match key {
+        Ok(key) => key,
+        Err(why) => {
+            send(ws, json!({ "type": "refused", "why": why })).await;
+            return;
+        }
+    };
+    let Ok(eph) = seal::Eph::new() else { return };
+    let mine = eph.public();
+    let Ok(sig) = handoff::sign(&key, &hello_message(&their_eph, &mine)) else {
+        return;
+    };
+    send(ws, json!({ "type": "hello", "eph": mine, "sig": sig })).await;
+    let Ok(mut channel) = eph.channel(&their_eph, false) else {
+        return;
+    };
+    let Some(sealed) = next_json(ws, MESSAGE_WAIT).await else {
+        return;
+    };
+    let Some(Ok(plain)) = sealed["data"].as_str().map(|d| channel.open(d)) else {
+        return;
+    };
+    let Ok(msg) = serde_json::from_slice::<Value>(&plain) else {
+        return;
+    };
+    let answer = if msg["type"] == "handoff" {
+        take(app, msg["text"].as_str().unwrap_or_default())
+    } else {
+        json!({ "type": "error", "why": "The main logger didn't understand that" })
+    };
+    send(ws, json!({ "type": "sealed", "data": channel.seal(answer.to_string().as_bytes()) })).await;
+}
+
+/// Take a hand-off sent over the network: into the log its log went to before, or a new one the first time.
+fn take(app: &AppHandle, text: &str) -> Value {
+    let state = app.state::<AppState>();
+    let first_time = {
+        let db = state.database.guard();
+        match db.as_ref().map(|db| handoff::inspect(db, text)) {
+            None => {
+                return json!({ "type": "error", "why": "The main logger has no database open" });
+            }
+            Some(Err(e)) => {
+                if let Some(db) = db.as_ref() {
+                    handoff::record(
+                        db,
+                        handoff::HistoryEntry {
+                            network: true,
+                            other: handoff::inspect_device_name(text),
+                            log_name: handoff::inspect_log_name(text),
+                            problem: e.clone(),
+                            ..Default::default()
+                        },
+                    );
+                }
+                return json!({ "type": "error", "why": e });
+            }
+            Some(Ok(i)) => i.log_id.is_none().then_some(i),
+        }
+    };
+    let into = first_time.as_ref().map(|_| handoff::Destination::NewLog);
+    match crate::commands::take_handoff(app, &state, text, into, true) {
+        Ok(r) => {
+            let log_name = state
+                .database
+                .guard()
+                .as_ref()
+                .and_then(|db| db.read_log(r.received.log_id).ok())
+                .map(|(_, _, name)| name)
+                .unwrap_or_default();
+            let device_name = handoff::inspect_device_name(text);
+            let _ = app.emit(
+                RECEIVED_EVENT,
+                json!({
+                    "device_name": device_name,
+                    "log_id": r.received.log_id,
+                    "log_name": log_name,
+                    "added": r.received.added,
+                    "repeats": r.received.repeats,
+                    "new_log": first_time.is_some(),
+                    "view": r.view,
+                }),
+            );
+            json!({ "type": "received", "added": r.received.added, "repeats": r.received.repeats, "log_name": log_name })
+        }
+        Err(e) => json!({ "type": "error", "why": e }),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The field computer.
+
+/// A main logger answering on the network.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Found {
+    pub name: String,
+    pub address: String,
+}
+
+/// The main loggers on the home network: a broadcast, and whoever answers within a moment.
+pub async fn find() -> Result<Vec<Found>, String> {
+    let udp = tokio::net::UdpSocket::bind("0.0.0.0:0").await.map_err(err)?;
+    udp.set_broadcast(true).map_err(err)?;
+    let _ = udp.send_to(FIND, ("255.255.255.255", PORT)).await;
+    // This computer too, for trying both ends on one machine.
+    let _ = udp.send_to(FIND, ("127.0.0.1", PORT)).await;
+    let mut found: Vec<Found> = Vec::new();
+    let mut buf = [0u8; 512];
+    let until = tokio::time::Instant::now() + Duration::from_millis(1500);
+    while let Ok(Ok((n, from))) = tokio::time::timeout_at(until, udp.recv_from(&mut buf)).await {
+        let Ok(v) = serde_json::from_slice::<Value>(&buf[..n]) else {
+            continue;
+        };
+        if v["qsoxchange"] != 1 {
+            continue;
+        }
+        let port = v["port"].as_u64().unwrap_or(PORT as u64);
+        let address = if port == PORT as u64 { from.ip().to_string() } else { format!("{}:{port}", from.ip()) };
+        let name = v["name"].as_str().unwrap_or("Main logger").chars().take(60).collect();
+        if !found.iter().any(|f| f.address == address) {
+            found.push(Found { name, address });
+        }
+    }
+    Ok(found)
+}
+
+fn url(address: &str) -> String {
+    let a = address.trim().trim_start_matches("ws://").trim_end_matches('/');
+    let has_port = a.rsplit_once(':').is_some_and(|(_, p)| p.parse::<u16>().is_ok()) && !a.ends_with(']');
+    if has_port { format!("ws://{a}") } else { format!("ws://{a}:{PORT}") }
+}
+
+type Client = Ws<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn connect(address: &str) -> Result<Client, String> {
+    let config = WebSocketConfig::default().max_message_size(Some(MAX_MESSAGE)).max_frame_size(Some(MAX_MESSAGE));
+    match tokio::time::timeout(
+        Duration::from_secs(8),
+        tokio_tungstenite::connect_async_with_config(url(address), Some(config), false),
+    )
+    .await
+    {
+        Ok(Ok((ws, _))) => Ok(ws),
+        _ => Err(format!("Can't reach the main logger at {address}: is it on, with Other devices listening?")),
+    }
+}
+
+/// A pairing under way on the field computer: the connection, kept until both people have answered.
+struct Pairing {
+    ws: Client,
+    address: String,
+    desktop_id: String,
+    desktop_name: String,
+    desktop_key: String,
+    device_name: String,
+    key: String,
+}
+
+fn pairing() -> &'static tokio::sync::Mutex<Option<Pairing>> {
+    static P: OnceLock<tokio::sync::Mutex<Option<Pairing>>> = OnceLock::new();
+    P.get_or_init(|| tokio::sync::Mutex::new(None))
+}
+
+/// The code to compare, and the main logger's name.
+#[derive(Serialize)]
+pub struct PairCode {
+    pub code: String,
+    pub desktop_name: String,
+}
+
+/// Ask the main logger at `address` to pair: returns the code both screens show.
+pub async fn pair_start(state: &AppState, address: &str, device_name: &str) -> Result<PairCode, String> {
+    let device_name = device_name.trim();
+    if device_name.is_empty() {
+        return Err("Give this computer a name, such as Field laptop".into());
+    }
+    let device_id = this_id(state).ok_or("Open your database first")?;
+    let (key, public_key) = handoff::new_key()?;
+    let mine = nonce();
+    let mut ws = connect(address).await?;
+    send(&mut ws, json!({ "type": "pair", "device_id": device_id, "name": device_name, "public_key": public_key, "commit": commit(&mine) })).await;
+    let reply = next_json(&mut ws, MESSAGE_WAIT).await.ok_or("The main logger didn't answer")?;
+    if reply["type"] != "pair_code" {
+        return Err(reply["why"].as_str().unwrap_or("The main logger didn't take the pairing").to_string());
+    }
+    let desktop_id = reply["id"].as_str().unwrap_or_default().to_string();
+    if desktop_id == device_id {
+        return Err(handoff::SAME_DATABASE.into());
+    }
+    let desktop_name = reply["name"]
+        .as_str()
+        .unwrap_or("Main logger")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(60)
+        .collect::<String>();
+    let desktop_key = reply["public_key"].as_str().unwrap_or_default().to_string();
+    let theirs = reply["nonce"].as_str().unwrap_or_default();
+    if desktop_key.is_empty() || theirs.is_empty() {
+        return Err("That main logger is an older QSOXchange: update it first".into());
+    }
+    // Only now, having its number, reveal ours.
+    send(&mut ws, json!({ "type": "pair_reveal", "nonce": mine })).await;
+    let code = code(&desktop_id, &device_id, &public_key, &desktop_key, &mine, theirs);
+    *pairing().lock().await = Some(Pairing {
+        ws,
+        address: address.trim().to_string(),
+        desktop_id,
+        desktop_name: desktop_name.clone(),
+        desktop_key,
+        device_name: device_name.to_string(),
+        key,
+    });
+    Ok(PairCode { code, desktop_name })
+}
+
+/// The person at the field computer accepts (or refuses) the code: once the main logger has too, they're paired.
+pub async fn pair_finish(state: &AppState, accept: bool) -> Result<String, String> {
+    let Some(mut p) = pairing().lock().await.take() else {
+        return Err("No pairing is under way".into());
+    };
+    send(&mut p.ws, json!({ "type": if accept { "pair_accept" } else { "pair_refuse" } })).await;
+    if !accept {
+        let _ = p.ws.close(None).await;
+        return Err("Pairing cancelled".into());
+    }
+    let reply = next_json(&mut p.ws, PAIR_WAIT).await.ok_or("The main logger didn't answer in time")?;
+    let _ = p.ws.close(None).await;
+    if reply["type"] != "paired" {
+        return Err(reply["why"].as_str().unwrap_or("The main logger refused the pairing").to_string());
+    }
+    let db = state.database.guard();
+    let db = db.as_ref().ok_or("Open your database first")?;
+    handoff::set_paired_with(
+        db,
+        &handoff::PairedWith {
+            desktop_id: p.desktop_id,
+            desktop_name: p.desktop_name.clone(),
+            device_name: p.device_name,
+            key: p.key,
+            address: p.address,
+            desktop_key: p.desktop_key,
+            paired: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        },
+    )?;
+    Ok(p.desktop_name)
+}
+
+/// What the main logger did with a hand-off sent to it.
+#[derive(Serialize, Debug)]
+pub struct Sent {
+    pub added: u64,
+    pub repeats: u64,
+    pub log_name: String,
+}
+
+/// Send a hand-off to the main logger this computer is paired with: sealed, to the main logger only.
+pub async fn send_handoff(paired: &handoff::PairedWith, device_id: &str, text: String) -> Result<Sent, String> {
+    if paired.address.trim().is_empty() || paired.desktop_key.is_empty() {
+        return Err("This computer was paired with a file, so it can't send over the network: pair it again in Settings › Other devices".into());
+    }
+    let mut ws = connect(&paired.address).await?;
+    let eph = seal::Eph::new()?;
+    let mine = eph.public();
+    send(&mut ws, json!({ "type": "hello", "device_id": device_id, "eph": mine })).await;
+    let hello = next_json(&mut ws, MESSAGE_WAIT).await.ok_or("The main logger didn't answer")?;
+    if hello["type"] != "hello" {
+        return Err(hello["why"].as_str().unwrap_or("The main logger didn't take it").to_string());
+    }
+    let theirs = hello["eph"].as_str().unwrap_or_default();
+    if !handoff::verify(&paired.desktop_key, &hello_message(&mine, theirs), hello["sig"].as_str().unwrap_or_default()) {
+        return Err(format!("Whatever answered at {} isn't the main logger this computer paired with", paired.address));
+    }
+    let mut channel = eph.channel(theirs, true)?;
+    let sealed = channel.seal(json!({ "type": "handoff", "text": text }).to_string().as_bytes());
+    send(&mut ws, json!({ "type": "sealed", "data": sealed })).await;
+    let reply = next_json(&mut ws, Duration::from_secs(120)).await.ok_or("The main logger didn't answer")?;
+    let _ = ws.close(None).await;
+    let plain = channel.open(reply["data"].as_str().unwrap_or_default())?;
+    let reply: Value = serde_json::from_slice(&plain).map_err(err)?;
+    match reply["type"].as_str() {
+        Some("received") => Ok(Sent {
+            added: reply["added"].as_u64().unwrap_or(0),
+            repeats: reply["repeats"].as_u64().unwrap_or(0),
+            log_name: reply["log_name"].as_str().unwrap_or_default().to_string(),
+        }),
+        _ => Err(reply["why"].as_str().unwrap_or("The main logger didn't take it").to_string()),
+    }
+}
+
+/// One step of checking the connection to a main logger: what was tried, whether it worked (None for a note, not a
+/// test), and what it means.
+#[derive(Serialize, Debug)]
+pub struct Check {
+    pub step: String,
+    pub ok: Option<bool>,
+    pub detail: String,
+}
+
+fn step(out: &mut Vec<Check>, step: &str, ok: Option<bool>, detail: impl Into<String>) {
+    out.push(Check { step: step.into(), ok, detail: detail.into() });
+}
+
+/// The host and port in an address typed or remembered ("192.168.1.20", "shack-pc:7400", "[fd00::1]:7374").
+fn host_port(address: &str) -> (String, u16) {
+    let a = address.trim().trim_start_matches("ws://").trim_end_matches('/');
+    if let Some((h, p)) = a.rsplit_once(':')
+        && let Ok(p) = p.parse::<u16>()
+        && (!h.contains(':') || h.ends_with(']'))
+    {
+        return (h.trim_matches(['[', ']']).to_string(), p);
+    }
+    (a.trim_matches(['[', ']']).to_string(), PORT)
+}
+
+/// On a field computer: check, step by step, whether the main logger at `address` (or the one this computer is
+/// paired with) can be reached, and say what's wrong if not. Stops at the first step that fails.
+pub async fn check(state: &AppState, address: Option<String>) -> Vec<Check> {
+    let mut out = Vec::new();
+    let paired = state.database.guard().as_ref().and_then(|db| handoff::paired_with(db).ok().flatten());
+    let address = address.filter(|a| !a.trim().is_empty()).or_else(|| paired.as_ref().map(|p| p.address.clone()));
+    let Some(address) = address.filter(|a| !a.trim().is_empty()) else {
+        step(&mut out, "Which main logger", Some(false), "Type the main logger's address (it shows it under Settings › Other devices), such as 192.168.1.20.");
+        return out;
+    };
+    let (host, port) = host_port(&address);
+
+    // 1. This computer on a network.
+    let mine = addresses(PORT).into_iter().next();
+    match &mine {
+        Some(ip) => step(&mut out, "This computer is on a network", Some(true), format!("Its address is {ip}.")),
+        None => {
+            step(&mut out, "This computer is on a network", Some(false), "It doesn't seem to be on any network. Connect to Wi-Fi or a cable (the same network as the main logger, or a VPN such as Tailscale that reaches it), then check again.");
+            return out;
+        }
+    }
+
+    // 2. The address.
+    let target = match tokio::time::timeout(Duration::from_secs(5), tokio::net::lookup_host((host.as_str(), port))).await {
+        Ok(Ok(mut found)) => found.next(),
+        _ => None,
+    };
+    let Some(target) = target else {
+        step(&mut out, &format!("Find {host}"), Some(false), format!("This computer can't find “{host}”. Check the spelling, or use the main logger's number address (Settings › Other devices on the main logger shows it, such as 192.168.1.20)."));
+        return out;
+    };
+    step(&mut out, &format!("Find {host}"), Some(true), format!("It's at {}.", target.ip()));
+
+    // 3. The same network or not: a note, for why Find may not have found it.
+    if let (Some(mine), std::net::IpAddr::V4(theirs)) = (mine.as_ref().and_then(|m| m.parse::<std::net::Ipv4Addr>().ok()), target.ip()) {
+        let same = mine.octets()[..3] == theirs.octets()[..3];
+        let note = if theirs.is_loopback() {
+            "That's this computer itself.".to_string()
+        } else if same {
+            "Both look to be on the same network, so Find my main logger should find it too.".to_string()
+        } else {
+            format!("This computer ({mine}) and the main logger ({theirs}) look to be on different networks (such as separate VLANs, or over a VPN). That's fine, but Find my main logger can't see across networks: type the address, as here. A router or firewall between the networks must let TCP port {port} through to the main logger.")
+        };
+        step(&mut out, "Same network?", None, note);
+    }
+
+    // 4. TCP to the port.
+    match tokio::time::timeout(Duration::from_secs(6), tokio::net::TcpStream::connect(target)).await {
+        Ok(Ok(_)) => step(&mut out, &format!("Connect to port {port} (TCP)"), Some(true), "The main logger's port is open."),
+        Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+            step(&mut out, &format!("Connect to port {port} (TCP)"), Some(false), format!("The computer at {} answered, but nothing is listening on port {port}. On the main logger: is QSOXchange running, with your database open? In Settings › Other devices, is “Let my field computers pair and send here” ticked, and is its port {port}?", target.ip()));
+            return out;
+        }
+        Ok(Err(e)) => {
+            step(&mut out, &format!("Connect to port {port} (TCP)"), Some(false), format!("This computer couldn't get there ({e}). Check that both are on a network that reaches the other, and the address is right."));
+            return out;
+        }
+        Err(_) => {
+            step(&mut out, &format!("Connect to port {port} (TCP)"), Some(false), format!("No answer at all from {}. Either the address is wrong, the main logger is off or asleep, or a firewall is quietly dropping port {port}: the main logger's own firewall (most often), or a router between networks. See “Firewall help” below.", target.ip()));
+            return out;
+        }
+    }
+
+    // 5. QSOXchange, and the one paired with.
+    let url_address = format!("{}:{port}", if target.is_ipv6() { format!("[{}]", target.ip()) } else { target.ip().to_string() });
+    let about = match connect(&url_address).await {
+        Ok(mut ws) => {
+            send(&mut ws, json!({ "type": "about" })).await;
+            let a = next_json(&mut ws, Duration::from_secs(5)).await;
+            let _ = ws.close(None).await;
+            a
+        }
+        Err(_) => None,
+    };
+    match about.filter(|a| a["type"] == "about") {
+        Some(a) => {
+            let name = a["name"].as_str().unwrap_or("Main logger");
+            let id = a["id"].as_str().unwrap_or_default();
+            match paired.as_ref().filter(|p| !p.desktop_id.is_empty()) {
+                Some(p) if p.desktop_id != id => {
+                    step(&mut out, "It's your main logger", Some(false), format!("“{name}” answered, but it isn't the main logger this computer paired with (“{}”): it has another database open, or it's another computer. Open the right database there, or pair again.", p.desktop_name));
+                    return out;
+                }
+                Some(_) => step(&mut out, "It's your main logger", Some(true), format!("“{name}” answered: the one this computer is paired with.")),
+                None => step(&mut out, "It's QSOXchange", Some(true), format!("“{name}” answered. You can pair with it.")),
+            }
+        }
+        None => {
+            step(&mut out, "It's QSOXchange", Some(false), format!("Something answered on port {port}, but not QSOXchange. Another program may use that port: on the main logger, choose another port in Settings › Other devices, and use it here (address:port)."));
+            return out;
+        }
+    }
+
+    // 6. Find (UDP): only matters for finding it by name.
+    let udp_ok = async {
+        let udp = tokio::net::UdpSocket::bind(if target.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" }).await.ok()?;
+        udp.send_to(FIND, target).await.ok()?;
+        let mut buf = [0u8; 512];
+        tokio::time::timeout(Duration::from_secs(2), udp.recv_from(&mut buf)).await.ok()?.ok()
+    }
+    .await
+    .is_some();
+    if udp_ok {
+        step(&mut out, &format!("Find on port {port} (UDP)"), Some(true), "Find my main logger can hear it too, on the same network.");
+    } else {
+        step(&mut out, &format!("Find on port {port} (UDP)"), None, format!("Find didn't get an answer over UDP port {port}. Sending works without it; only finding the main logger by name needs it. To fix, allow UDP {port} as well as TCP on the main logger's firewall."));
+    }
+    step(&mut out, "All set", Some(true), "Pairing and sending should work.");
+    out
+}
+
+/// The hand-off part of the diagnostics report: what this computer is (main logger, field computer), how it's set
+/// up, who it's paired with and the latest hand-offs. No key of any kind, public or private, goes in it.
+pub fn report(state: &AppState) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let l = listen_status(state);
+    let _ = writeln!(out, "Main logger     {}", if l.on { "listening" } else { "not listening (switch off)" });
+    let _ = writeln!(out, "  Name          {}", l.name);
+    let _ = writeln!(out, "  Port          {} (TCP and UDP){}", l.port, if l.port == PORT { "" } else { ", chosen" });
+    let _ = writeln!(out, "  Addresses     {}", if l.addresses.is_empty() { "none found".to_string() } else { l.addresses.join(", ") });
+    let db = state.database.guard();
+    let Some(db) = db.as_ref() else {
+        let _ = writeln!(out, "No database open");
+        return out;
+    };
+    let _ = writeln!(out, "This database  {}", db.origin());
+    match handoff::paired_devices(db) {
+        Ok(devices) if devices.is_empty() => {
+            let _ = writeln!(out, "Field computers paired here: none");
+        }
+        Ok(devices) => {
+            let _ = writeln!(out, "Field computers paired here:");
+            for d in devices {
+                let state = d.unpaired.map_or("paired".to_string(), |u| format!("unpaired {u}"));
+                let _ = writeln!(out, "  {} ({}), paired {}, {state}", d.name, d.id, d.paired);
+            }
+        }
+        Err(e) => {
+            let _ = writeln!(out, "Field computers: can't read: {e}");
+        }
+    }
+    match handoff::paired_with(db) {
+        Ok(Some(p)) => {
+            let how = if p.desktop_key.is_empty() { "by file" } else { "over the network" };
+            let at = if p.address.is_empty() { "no address (paired by file)".to_string() } else { p.address.clone() };
+            let _ = writeln!(
+                out,
+                "This field computer: \"{}\", paired {how} {} with \"{}\" ({}) at {at}",
+                p.device_name, p.paired, p.desktop_name, if p.desktop_id.is_empty() { "?" } else { &p.desktop_id }
+            );
+        }
+        Ok(None) => {
+            let _ = writeln!(out, "This field computer: not paired with a main logger");
+        }
+        Err(e) => {
+            let _ = writeln!(out, "This field computer: can't read: {e}");
+        }
+    }
+    let _ = writeln!(out, "Latest hand-offs (newest first):");
+    match handoff::history(db, 20) {
+        Ok(h) if h.is_empty() => {
+            let _ = writeln!(out, "  (none)");
+        }
+        Ok(h) => {
+            for e in h {
+                let what = if e.sent { "sent" } else { "received" };
+                let how = if e.network { "network" } else { "file" };
+                let result = if !e.problem.is_empty() {
+                    format!("FAILED: {}", e.problem)
+                } else {
+                    match (e.added, e.repeats, e.contacts) {
+                        (Some(a), Some(r), _) => format!("{a} new, {r} already there"),
+                        (_, _, Some(c)) => format!("{c} in the file"),
+                        _ => String::new(),
+                    }
+                };
+                let _ = writeln!(out, "  {}  {what} by {how}, {}, \"{}\": {result}", e.at, e.other, e.log_name);
+            }
+        }
+        Err(e) => {
+            let _ = writeln!(out, "  can't read: {e}");
+        }
+    }
+    out
+}
+
+/// This computer's hand-off keys (the private ones, and the public ones too), for the report to be sure to leave out.
+pub fn secrets(state: &AppState) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(db) = state.database.guard().as_ref() {
+        if let Ok(Some(p)) = handoff::paired_with(db) {
+            out.push(p.key);
+            out.push(p.desktop_key);
+        }
+        if let Ok(Some(k)) = db.meta("handoff_desktop_key") {
+            out.push(k);
+        }
+        if let Ok(devices) = handoff::device_keys(db) {
+            out.extend(devices);
+        }
+    }
+    out.retain(|k| k.len() >= 16);
+    out
+}
+
+/// The sealed connection for a hand-off: one-off X25519 keys, and ChaCha20-Poly1305 with a key from both.
+mod seal {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as B64;
+    use ring::{aead, agreement, hkdf, rand::SystemRandom};
+
+    const NO_KEY: &str = "Couldn't make a key for the connection";
+
+    /// A one-off key, for one connection.
+    pub struct Eph {
+        key: agreement::EphemeralPrivateKey,
+        public: Vec<u8>,
+    }
+
+    impl Eph {
+        pub fn new() -> Result<Self, String> {
+            let key = agreement::EphemeralPrivateKey::generate(&agreement::X25519, &SystemRandom::new())
+                .map_err(|_| NO_KEY.to_string())?;
+            let public = key.compute_public_key().map_err(|_| NO_KEY.to_string())?.as_ref().to_vec();
+            Ok(Self { key, public })
+        }
+
+        pub fn public(&self) -> String {
+            B64.encode(&self.public)
+        }
+
+        /// The connection's key, from this one-off key and the other side's. The field computer starts it.
+        pub fn channel(self, theirs: &str, field_computer: bool) -> Result<Channel, String> {
+            let theirs = B64.decode(theirs.trim()).map_err(|_| "The other side's key is damaged".to_string())?;
+            let (first, second) = if field_computer { (&self.public, &theirs) } else { (&theirs, &self.public) };
+            let salt = [first.as_slice(), second.as_slice()].concat();
+            let key = agreement::agree_ephemeral(
+                self.key,
+                &agreement::UnparsedPublicKey::new(&agreement::X25519, &theirs),
+                |shared| {
+                    let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, &salt).extract(shared);
+                    prk.expand(&[b"qsoxchange-handoff-1"], &aead::CHACHA20_POLY1305).map(aead::UnboundKey::from)
+                },
+            )
+            .map_err(|_| "The other side's key doesn't work".to_string())?
+            .map_err(|_| NO_KEY.to_string())?;
+            Ok(Channel {
+                key: aead::LessSafeKey::new(key),
+                mine: if field_computer { 1 } else { 2 },
+                sent: 0,
+                received: 0,
+            })
+        }
+    }
+
+    /// Sealing and opening messages, each with its own nonce: who sent it, and how many they'd sent before.
+    pub struct Channel {
+        key: aead::LessSafeKey,
+        mine: u8,
+        sent: u64,
+        received: u64,
+    }
+
+    fn nonce(from: u8, n: u64) -> aead::Nonce {
+        let mut b = [0u8; 12];
+        b[0] = from;
+        b[4..].copy_from_slice(&n.to_be_bytes());
+        aead::Nonce::assume_unique_for_key(b)
+    }
+
+    impl Channel {
+        pub fn seal(&mut self, plain: &[u8]) -> String {
+            let mut data = plain.to_vec();
+            let n = nonce(self.mine, self.sent);
+            self.sent += 1;
+            self.key.seal_in_place_append_tag(n, aead::Aad::empty(), &mut data).expect("sealing in memory");
+            B64.encode(data)
+        }
+
+        pub fn open(&mut self, data: &str) -> Result<Vec<u8>, String> {
+            let mut data = B64.decode(data.trim()).map_err(|_| "The other side's answer is damaged".to_string())?;
+            let n = nonce(3 - self.mine, self.received);
+            self.received += 1;
+            let plain = self
+                .key
+                .open_in_place(n, aead::Aad::empty(), &mut data)
+                .map_err(|_| "The other side's answer was changed on the way, or isn't from it".to_string())?;
+            Ok(plain.to_vec())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_ends_work_out_the_same_code_and_a_change_shows() {
+        let a = code("aaaaaaaaaaaa", "bbbbbbbbbbbb", "key", "dkey", "n1", "n2");
+        assert_eq!(a, code("aaaaaaaaaaaa", "bbbbbbbbbbbb", "key", "dkey", "n1", "n2"));
+        assert_eq!(a.len(), 7, "two groups of three: {a}");
+        assert_ne!(a, code("aaaaaaaaaaaa", "bbbbbbbbbbbb", "another key", "dkey", "n1", "n2"));
+        assert_ne!(a, code("aaaaaaaaaaaa", "bbbbbbbbbbbb", "key", "another", "n1", "n2"));
+        assert_ne!(a, code("aaaaaaaaaaaa", "bbbbbbbbbbbb", "key", "dkey", "n1", "n3"));
+        assert_ne!(commit("n1"), commit("n2"));
+    }
+
+    #[test]
+    fn both_ends_of_a_connection_get_the_same_key_and_nobody_else_can_open_it() {
+        let field = seal::Eph::new().unwrap();
+        let main = seal::Eph::new().unwrap();
+        let (fp, mp) = (field.public(), main.public());
+        let mut f = field.channel(&mp, true).unwrap();
+        let mut m = main.channel(&fp, false).unwrap();
+        let sealed = f.seal(b"the hand-off");
+        assert!(!sealed.contains("hand-off"));
+        assert_eq!(m.open(&sealed).unwrap(), b"the hand-off");
+        let answer = m.seal(b"took 2");
+        assert_eq!(f.open(&answer).unwrap(), b"took 2");
+        // Someone else's key can't open it; nor can a changed message be opened.
+        let mut other = seal::Eph::new().unwrap().channel(&fp, false).unwrap();
+        assert!(other.open(&f.seal(b"more")).is_err());
+        let mut bad = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, f.seal(b"more")).unwrap();
+        bad[0] ^= 1;
+        assert!(m.open(&base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bad)).is_err());
+    }
+
+    #[test]
+    fn the_main_loggers_signature_shows_its_the_one_paired() {
+        let (key, public) = handoff::new_key().unwrap();
+        let (_, someone_else) = handoff::new_key().unwrap();
+        let sig = handoff::sign(&key, &hello_message("a", "b")).unwrap();
+        assert!(handoff::verify(&public, &hello_message("a", "b"), &sig));
+        assert!(!handoff::verify(&public, &hello_message("a", "c"), &sig));
+        assert!(!handoff::verify(&someone_else, &hello_message("a", "b"), &sig));
+    }
+
+    #[test]
+    fn an_address_gets_the_port_unless_it_has_one() {
+        assert_eq!(url("192.168.1.20"), "ws://192.168.1.20:7374");
+        assert_eq!(url("shack-pc:9000"), "ws://shack-pc:9000");
+        assert_eq!(url(" shack-pc.tail1234.ts.net "), "ws://shack-pc.tail1234.ts.net:7374");
+    }
+
+    #[test]
+    fn an_address_splits_into_host_and_port() {
+        assert_eq!(host_port("192.168.1.20"), ("192.168.1.20".into(), 7374));
+        assert_eq!(host_port(" shack-pc:7400 "), ("shack-pc".into(), 7400));
+        assert_eq!(host_port("[fd00::1]:7400"), ("fd00::1".into(), 7400));
+        assert_eq!(host_port("fd00::1"), ("fd00::1".into(), 7374));
+    }
+}

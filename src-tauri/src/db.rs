@@ -143,7 +143,34 @@ fn ensure_ids(conn: &Connection) -> rusqlite::Result<String> {
     if !has("log", "uid")? {
         tx.execute_batch("ALTER TABLE log ADD COLUMN uid TEXT NOT NULL DEFAULT ''")?;
     }
-    tx.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS qso_record_id ON qso(record_id) WHERE record_id != ''")?;
+    tx.execute_batch(
+        "CREATE UNIQUE INDEX IF NOT EXISTS qso_record_id ON qso(record_id) WHERE record_id != '';
+         CREATE TABLE IF NOT EXISTS paired_device (
+             id TEXT PRIMARY KEY,
+             name TEXT NOT NULL,
+             public_key TEXT NOT NULL,
+             paired TEXT NOT NULL,
+             unpaired TEXT
+         );
+         CREATE TABLE IF NOT EXISTS handoff_log (
+             device_id TEXT NOT NULL,
+             log_uid TEXT NOT NULL,
+             log_id INTEGER NOT NULL,
+             PRIMARY KEY (device_id, log_uid)
+         );
+         CREATE TABLE IF NOT EXISTS handoff_history (
+             id INTEGER PRIMARY KEY,
+             at TEXT NOT NULL,
+             sent INTEGER NOT NULL,
+             network INTEGER NOT NULL,
+             other TEXT NOT NULL,
+             log_name TEXT NOT NULL,
+             contacts INTEGER,
+             added INTEGER,
+             repeats INTEGER,
+             problem TEXT NOT NULL DEFAULT ''
+         );",
+    )?;
     let origin = match tx.query_row("SELECT value FROM meta WHERE key = ?1", [ORIGIN_KEY], |r| r.get::<_, String>(0)).optional()? {
         Some(id) => id,
         None => {
@@ -264,14 +291,33 @@ impl Database {
         &self.path
     }
 
-    fn meta(&self, key: &str) -> Result<Option<String>, String> {
+    /// This database's random ID: the first part of its record IDs, and its ID as a paired device.
+    pub fn origin(&self) -> &str {
+        &self.origin
+    }
+
+    /// The connection, for the hand-off's own tables (`handoff`).
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
+    /// A log's own random ID.
+    pub fn log_uid(&self, id: i64) -> Result<String, String> {
+        self.conn
+            .query_row("SELECT uid FROM log WHERE id = ?1 AND deleted = 0", [id], |r| r.get(0))
+            .optional()
+            .map_err(err)?
+            .ok_or_else(|| "That log isn't in this database any more".to_string())
+    }
+
+    pub(crate) fn meta(&self, key: &str) -> Result<Option<String>, String> {
         self.conn
             .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
             .optional()
             .map_err(err)
     }
 
-    fn set_meta(&self, key: &str, value: &str) -> Result<(), String> {
+    pub(crate) fn set_meta(&self, key: &str, value: &str) -> Result<(), String> {
         self.conn
             .execute(
                 "INSERT INTO meta (key, value) VALUES (?1, ?2)
@@ -728,6 +774,23 @@ impl LogStore {
 
     pub fn update(&self, q: &Qso) -> Result<(), String> {
         update_with(&self.conn, self.log_id, q)
+    }
+
+    /// Add the contacts whose record IDs aren't in the database yet, in any log or deleted, in one transaction; returns
+    /// how many were added. A hand-off sent twice adds nothing the second time.
+    pub fn insert_new(&mut self, qsos: &mut Vec<Qso>) -> Result<usize, String> {
+        {
+            let mut known = self.conn.prepare("SELECT 1 FROM qso WHERE record_id = ?1").map_err(err)?;
+            let mut fresh = Vec::with_capacity(qsos.len());
+            for q in qsos.drain(..) {
+                if q.details.record_id.is_empty() || !known.exists([&q.details.record_id]).map_err(err)? {
+                    fresh.push(q);
+                }
+            }
+            *qsos = fresh;
+        }
+        self.insert_all(qsos)?;
+        Ok(qsos.len())
     }
 
     /// Save changes to many contacts in one transaction.
