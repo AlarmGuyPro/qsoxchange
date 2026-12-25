@@ -9,6 +9,7 @@
     wide = false,
     huge = false,
     inline = false,
+    top = false,
   }: {
     title: string;
     onclose: () => void;
@@ -20,6 +21,8 @@
     /** Shown in place, inside another window (a tab of Settings): no frame, title or backdrop, and Escape is left to
      * the window it's in. */
     inline?: boolean;
+    /** Above any other window that's open: for a question that can come at any time (a field computer asking to pair). */
+    top?: boolean;
   } = $props();
 
   /** How far the window has been dragged from the middle, by its title. */
@@ -73,7 +76,7 @@
     {/if}
   </div>
 {:else}
-  <div class="backdrop">
+  <div class="backdrop" class:top>
     <div class="modal" class:wide class:huge role="dialog" aria-modal="true" aria-label={title} bind:this={box} style:translate="{at.x}px {at.y}px">
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <header onpointerdown={drag} ondblclick={() => (at = { x: 0, y: 0 })} title="Drag to move; double-click to centre">
@@ -106,6 +109,9 @@
     display: grid;
     place-items: center;
     z-index: 10;
+  }
+  .backdrop.top {
+    z-index: 20;
   }
   .modal {
     background: var(--panel);

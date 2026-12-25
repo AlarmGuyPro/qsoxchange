@@ -3,7 +3,8 @@
 These tests drive the real QSOXchange (a debug build) the way a person does: they start it from its opening page,
 click the same buttons, type into the same boxes, and read what's on the screen. They use
 [tauri-driver](https://v2.tauri.app/develop/tests/webdriver/) with WebKitWebDriver, which runs on Linux. They run
-on Linux, and in CI on `ubuntu-latest` (the `e2e` job in `.github/workflows/ci.yml`).
+on Linux, and on GitHub when started by hand: Actions › End-to-end tests › Run workflow
+(`.github/workflows/e2e.yml`). They don't run on every push, as each run builds the whole app.
 
 Every test starts the same way:
 
@@ -24,7 +25,7 @@ Nothing needs the internet. The app's downloads fail quietly, which also covers 
 Once:
 
 ```sh
-sudo apt-get install webkit2gtk-driver xvfb socat
+sudo apt-get install webkitgtk-webdriver xvfb socat   # webkit2gtk-driver before Ubuntu 24.04
 cargo install tauri-driver --locked
 cd e2e && npm install
 ```

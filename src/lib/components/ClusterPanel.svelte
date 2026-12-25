@@ -17,6 +17,7 @@
     onspot,
     onlookup,
     onsettings,
+    onlogin,
     onspotbox,
     myCall = "",
     alertSpotted = true,
@@ -39,6 +40,8 @@
     onlookup?: (spot: Spot) => void;
     /** Open the DX cluster settings: the login, and the band and mode filters. */
     onsettings?: () => void;
+    /** Log in as another name: the one a clash suggests. */
+    onlogin?: (login: string) => void;
     /** Open the box to spot a station by typing its call, frequency and comment; none in a window of its own. */
     onspotbox?: () => void;
     /** Your own callsign: when it's spotted, its row is marked here. */
@@ -391,6 +394,9 @@
     <p class="muted">Off. Turn it on under Settings.</p>
   {:else if status.error}
     <p class="bad">{status.error}</p>
+    {#if status.clash && onlogin}
+      <p><button class="small" onclick={() => onlogin(status.clash!)}>Log in as {status.clash} here</button></p>
+    {/if}
   {:else if !status.connected}
     <p class="muted">Connecting to {status.node}…</p>
   {:else if unknownCountries && !query}

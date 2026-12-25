@@ -83,6 +83,10 @@ OpenVKCL's contests and adds to them on its own release schedule. It's built wit
   SOTA database takes.
 - **Online logbooks:** QRZ.com lookups and the QRZ Logbook, Club Log, LoTW (through TQSL) and
   eQSL: uploads as you log or in a batch, and confirmations fetched back.
+- **Field computers:** log on a laptop away from home, then send the log to the computer that
+  keeps your log, over the network (paired once, with a code on both screens) or as a file.
+  Each contact comes over once, and the main logger does the uploads.
+  [How to set it up](docs/field-computers.md).
 - **Import and export:** ADIF (any log; extra fields are kept), N1MM+, Cabrillo 3.0 and score
   sheets.
 

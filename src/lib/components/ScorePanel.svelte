@@ -102,6 +102,7 @@
     heardStatus = null,
     onlookup,
     onsettings,
+    onclusterlogin,
     onspotbox,
     alertSpotted = true,
     entryCall = "",
@@ -173,6 +174,8 @@
     onlookup?: (spot: Spot) => void;
     /** Open the DX cluster settings, from its tile. */
     onsettings?: () => void;
+    /** Log in to the DX cluster as another name, after a clash with another program. */
+    onclusterlogin?: (login: string) => void;
     onspotbox?: () => void;
     /** Mark your own callsign when it's spotted. */
     alertSpotted?: boolean;
@@ -809,6 +812,7 @@
       {onspot}
       {onlookup}
       {onsettings}
+      onlogin={onclusterlogin}
       onspotbox={only ? undefined : onspotbox}
       {alertSpotted}
       myCall={stationCall}
