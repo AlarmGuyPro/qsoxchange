@@ -45,6 +45,7 @@ getrandom = "0.3"
 ring = "0.17"
 zip = { version = "9", default-features = false }
 cognito_srp = "0.1.2"
+mdns-sd = "0.23.1"
 
 
 # Android: web requests trust Mozilla's root certificates (reqwest's own verifier needs the app's Java side set up).

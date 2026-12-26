@@ -47,6 +47,8 @@ const PAIR_WAIT: Duration = Duration::from_secs(180);
 const MESSAGE_WAIT: Duration = Duration::from_secs(30);
 /// The most a message can be: a hand-off of a big log.
 const MAX_MESSAGE: usize = 32 << 20;
+/// How long finding main loggers by name waits for answers.
+const FIND_WAIT: Duration = Duration::from_millis(1500);
 /// The most a field logger asks in one connection: a hand-off, the lists, and each list it sends back.
 const MAX_ASKS: usize = 8;
 /// How long a list (the POTA park list is about 10 MB) may take to come over.
@@ -200,7 +202,12 @@ pub fn set_listening(
         }
     }
     if on {
-        start(app)?
+        start(app)?;
+        // A new name, on the same port: say it.
+        let port = chosen_port(&state);
+        if let Some(id) = this_id(&state) {
+            name::advertise(&main_name(&state), &id, port);
+        }
     } else {
         stop()
     }
@@ -222,6 +229,7 @@ pub fn autostart(app: &AppHandle) {
 }
 
 fn stop() {
+    name::withdraw();
     if let Some((stop, _)) = listener().running.guard().take() {
         let _ = stop.send(true);
         crate::netlog::note("handoff", true, "Stopped listening for field loggers");
@@ -257,6 +265,10 @@ fn start_listening(app: &AppHandle) -> Result<(), String> {
     let (stop, stopped) = watch::channel(false);
     *running = Some((stop, port));
     crate::netlog::note("handoff", true, format!("Listening for field loggers on port {port}"));
+    let state = app.state::<AppState>();
+    if let Some(id) = this_id(&state) {
+        name::advertise(&main_name(&state), &id, port);
+    }
     tauri::async_runtime::spawn(serve_tcp(app.clone(), tcp, stopped.clone()));
     tauri::async_runtime::spawn(serve_udp(app.clone(), udp, stopped));
     Ok(())
@@ -628,6 +640,9 @@ fn take(app: &AppHandle, text: &str) -> Value {
 pub struct Found {
     pub name: String,
     pub address: String,
+    /// Its database's ID, to know it again at another address.
+    #[serde(skip)]
+    pub id: String,
 }
 
 /// This device's own address on the network, as the route to the internet goes (on a phone, its Wi-Fi's).
@@ -648,11 +663,24 @@ fn subnet(me: std::net::Ipv4Addr) -> (std::net::Ipv4Addr, Vec<std::net::Ipv4Addr
     (std::net::Ipv4Addr::new(a, b, c, 255), hosts)
 }
 
-/// The main loggers on the home network: whoever answers a broadcast within a moment, and if no one does, whoever
+/// The main loggers on the home network, asked by name (mDNS, on any port) and by broadcast at once: whoever answers
+/// by name, and whoever answers a broadcast within a moment, and if no one does, whoever
 /// answers when each address on the network is asked. A phone's broadcast to 255.255.255.255 often never reaches the
 /// Wi-Fi (Android sends it by the mobile network, or not at all), and some routers pass no broadcasts between devices:
 /// the network's own broadcast address (10.43.10.255), then each address, find the main logger all the same.
 pub async fn find() -> Result<Vec<Found>, String> {
+    let (broadcast, named) = tokio::join!(find_by_broadcast(), name::browse(FIND_WAIT));
+    let mut found = broadcast.unwrap_or_default();
+    for f in named {
+        // The same main logger answering both ways: once.
+        if !found.iter().any(|g| g.address == f.address || (!f.id.is_empty() && g.id == f.id)) {
+            found.push(f);
+        }
+    }
+    Ok(found)
+}
+
+async fn find_by_broadcast() -> Result<Vec<Found>, String> {
     let udp = tokio::net::UdpSocket::bind("0.0.0.0:0").await.map_err(err)?;
     udp.set_broadcast(true).map_err(err)?;
     let me = own_ipv4();
@@ -690,9 +718,10 @@ async fn listen_for(udp: &tokio::net::UdpSocket, found: &mut Vec<Found>, wait: D
         let port = v["port"].as_u64().unwrap_or(PORT as u64);
         let address = if port == PORT as u64 { from.ip().to_string() } else { format!("{}:{port}", from.ip()) };
         let name = v["name"].as_str().unwrap_or("Main logger").chars().take(60).collect();
+        let id = v["id"].as_str().unwrap_or_default().to_string();
         // The same main logger answering twice (on its address and on 127.0.0.1) is listed once, by its address.
         if !found.iter().any(|f| f.address == address) {
-            found.push(Found { name, address });
+            found.push(Found { name, address, id });
         }
     }
 }
@@ -828,8 +857,8 @@ pub struct Sent {
 }
 
 /// Send a hand-off to the main logger this computer is paired with: sealed, to the main logger only.
-pub async fn send_handoff(paired: &handoff::PairedWith, device_id: &str, text: String) -> Result<Sent, String> {
-    let (mut ws, mut channel) = open_session(paired, device_id).await?;
+pub async fn send_handoff(state: &AppState, paired: &handoff::PairedWith, device_id: &str, text: String) -> Result<Sent, String> {
+    let (mut ws, mut channel) = open_session(state, paired, device_id).await?;
     say(&mut ws, &mut channel, &json!({ "type": "handoff", "text": text })).await;
     let reply = hear(&mut ws, &mut channel, Duration::from_secs(120)).await.ok_or("The main logger didn't answer")?;
     let _ = ws.close(None).await;
@@ -852,7 +881,7 @@ pub struct Synced {
 
 /// Bring this computer's lists and the main logger's level: each newer one to the other.
 pub async fn sync_lists(state: &AppState, paired: &handoff::PairedWith, device_id: &str) -> Result<Synced, String> {
-    let (mut ws, mut channel) = open_session(paired, device_id).await?;
+    let (mut ws, mut channel) = open_session(state, paired, device_id).await?;
     let mut out = Synced::default();
     say(&mut ws, &mut channel, &json!({ "type": "lists", "have": lists::have(state) })).await;
     let reply = hear(&mut ws, &mut channel, MESSAGE_WAIT).await.ok_or("The main logger didn't answer")?;
@@ -882,11 +911,35 @@ pub async fn sync_lists(state: &AppState, paired: &handoff::PairedWith, device_i
 }
 
 /// Connect to the main logger this computer is paired with, check it's that one, and open the sealed channel.
-async fn open_session(paired: &handoff::PairedWith, device_id: &str) -> Result<(Client, seal::Channel), String> {
+async fn open_session(
+    state: &AppState,
+    paired: &handoff::PairedWith,
+    device_id: &str,
+) -> Result<(Client, seal::Channel), String> {
     if paired.address.trim().is_empty() || paired.desktop_key.is_empty() {
         return Err("This computer was paired with a file, so it can't send over the network: pair it again in Settings › Other devices".into());
     }
-    let mut ws = connect(&paired.address).await?;
+    let mut ws = match connect(&paired.address).await {
+        Ok(ws) => ws,
+        // Not at its old address (a new one from the router, say): look for it by its name and ID, and keep where
+        // it is now. Its key, checked below, still has to match.
+        Err(e) => {
+            let moved = find().await.unwrap_or_default().into_iter().find(|f| !f.id.is_empty() && f.id == paired.desktop_id);
+            let Some(moved) = moved.filter(|m| m.address != paired.address) else { return Err(e) };
+            let ws = connect(&moved.address).await?;
+            if let Some(db) = state.database.guard().as_ref() {
+                let mut now = paired.clone();
+                now.address = moved.address.clone();
+                let _ = handoff::set_paired_with(db, &now);
+            }
+            crate::netlog::note(
+                "handoff",
+                true,
+                format!("\"{}\" moved from {} to {}: found it there", paired.desktop_name, paired.address, moved.address),
+            );
+            ws
+        }
+    };
     let eph = seal::Eph::new()?;
     let mine = eph.public();
     send(&mut ws, json!({ "type": "hello", "device_id": device_id, "eph": mine })).await;
@@ -1137,6 +1190,124 @@ pub fn secrets(state: &AppState) -> Vec<String> {
 }
 
 /// The sealed connection for a hand-off: one-off X25519 keys, and ChaCha20-Poly1305 with a key from both.
+/// Finding the main logger by its name, with mDNS (DNS-SD), as printers are found: it says "_qsoxchange._tcp" with
+/// its name, port and database ID, and a field logger asks who's there. It works on any port, and finds the main
+/// logger again if the router has given it a new address. Phones only hear it while they hold a multicast lock
+/// (`MainActivity`).
+mod name {
+    use super::Found;
+    use crate::lock::LockExt;
+    use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Duration;
+
+    const SERVICE: &str = "_qsoxchange._tcp.local.";
+
+    /// The daemon, started when first needed, and the full name of what this computer says, if anything.
+    fn daemon() -> &'static Mutex<(Option<ServiceDaemon>, Option<String>)> {
+        static D: OnceLock<Mutex<(Option<ServiceDaemon>, Option<String>)>> = OnceLock::new();
+        D.get_or_init(|| Mutex::new((None, None)))
+    }
+
+    fn running(slot: &mut Option<ServiceDaemon>) -> Option<ServiceDaemon> {
+        if slot.is_none() {
+            *slot = ServiceDaemon::new().map_err(|e| eprintln!("Other devices: no mDNS: {e}")).ok();
+        }
+        slot.clone()
+    }
+
+    /// The name as mDNS takes it: up to 63 bytes, the dots it can't hold as spaces.
+    pub(super) fn instance(name: &str) -> String {
+        let mut out = String::new();
+        for c in name.trim().replace('.', " ").chars() {
+            if out.len() + c.len_utf8() > 63 {
+                break;
+            }
+            out.push(c);
+        }
+        if out.trim().is_empty() { "QSOXchange main logger".into() } else { out.trim().to_string() }
+    }
+
+    /// Say this computer is a main logger, with its name, ID and port; again with the new ones if they change.
+    pub fn advertise(name: &str, id: &str, port: u16) {
+        let mut d = daemon().guard();
+        let Some(daemon) = running(&mut d.0) else { return };
+        if let Some(old) = d.1.take() {
+            let _ = daemon.unregister(&old);
+        }
+        // A host name of its own (the computer's may hold anything), from the database ID.
+        let host = format!("qsoxchange-{}.local.", id.chars().filter(char::is_ascii_alphanumeric).take(12).collect::<String>());
+        let props = [("id", id), ("name", name)];
+        match ServiceInfo::new(SERVICE, &instance(name), &host, "", port, &props[..]) {
+            Ok(info) => {
+                let info = info.enable_addr_auto();
+                let full = info.get_fullname().to_string();
+                match daemon.register(info) {
+                    Ok(()) => d.1 = Some(full),
+                    Err(e) => crate::netlog::note("handoff", false, format!("Can't announce this main logger by name: {e}")),
+                }
+            }
+            Err(e) => crate::netlog::note("handoff", false, format!("Can't announce this main logger by name: {e}")),
+        }
+    }
+
+    /// Stop saying it.
+    pub fn withdraw() {
+        let mut d = daemon().guard();
+        let old = d.1.take();
+        if let (Some(daemon), Some(old)) = (d.0.as_ref(), old) {
+            let _ = daemon.unregister(&old);
+        }
+    }
+
+    /// The main loggers that answer by name within `wait`.
+    pub async fn browse(wait: Duration) -> Vec<Found> {
+        let daemon = running(&mut daemon().guard().0);
+        let Some(daemon) = daemon else { return Vec::new() };
+        let Ok(events) = daemon.browse(SERVICE) else { return Vec::new() };
+        // Each main logger by its full name: its addresses can come in over several answers (loopback first, say),
+        // so they're all gathered before one is chosen.
+        let mut seen: Vec<(String, String, String, u16, Vec<std::net::Ipv4Addr>)> = Vec::new();
+        let until = tokio::time::Instant::now() + wait;
+        while let Ok(Ok(event)) = tokio::time::timeout_at(until, events.recv_async()).await {
+            let ServiceEvent::ServiceResolved(s) = event else { continue };
+            let id = s.txt_properties.get_property_val_str("id").unwrap_or_default().to_string();
+            let name: String = s
+                .txt_properties
+                .get_property_val_str("name")
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or("Main logger")
+                .chars()
+                .take(60)
+                .collect();
+            let v4 = s.get_addresses_v4();
+            match seen.iter_mut().find(|e| e.0 == s.fullname) {
+                Some(e) => {
+                    for ip in v4 {
+                        if !e.4.contains(&ip) {
+                            e.4.push(ip);
+                        }
+                    }
+                    e.3 = s.port;
+                }
+                None => seen.push((s.fullname.clone(), name, id, s.port, v4.into_iter().collect())),
+            }
+        }
+        let mut found: Vec<Found> = Vec::new();
+        for (_, name, id, port, mut v4) in seen {
+            // Its address on the network before loopback or a link-local one (this computer, or no router).
+            v4.sort_by_key(|ip| (ip.is_loopback(), ip.is_link_local(), *ip));
+            let Some(ip) = v4.first() else { continue };
+            let address = if port == super::PORT { ip.to_string() } else { format!("{ip}:{port}") };
+            if !found.iter().any(|f| f.address == address) {
+                found.push(Found { name, address, id });
+            }
+        }
+        let _ = daemon.stop_browse(SERVICE);
+        found
+    }
+}
+
 mod seal {
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD as B64;
@@ -1297,6 +1468,15 @@ mod tests {
         assert_eq!(url("192.168.1.20"), "ws://192.168.1.20:7374");
         assert_eq!(url("shack-pc:9000"), "ws://shack-pc:9000");
         assert_eq!(url(" shack-pc.tail1234.ts.net "), "ws://shack-pc.tail1234.ts.net:7374");
+    }
+
+    #[test]
+    fn a_name_fits_mdns() {
+        assert_eq!(name::instance("KQ4WLR main logger"), "KQ4WLR main logger");
+        assert_eq!(name::instance("Radio room v2.1"), "Radio room v2 1");
+        assert_eq!(name::instance("  "), "QSOXchange main logger");
+        assert!(name::instance(&"x".repeat(100)).len() <= 63);
+        assert!(name::instance(&"é".repeat(40)).len() <= 63, "cut between characters, not in one");
     }
 
     #[test]

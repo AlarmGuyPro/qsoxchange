@@ -4,6 +4,9 @@
     <!-- Devices on your own network (Android 17 on): the main logger at home, a radio's TCI, FLRig or rigctld, a
          FlexRadio, a shared log. Without it, Android stops every connection to them. Asked the first time it's needed. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Finding the main logger on the home network: the multicast lock lets the phone hear its mDNS answer. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Where you are: the grid locator and the nearest parks and summits. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

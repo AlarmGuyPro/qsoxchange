@@ -7,6 +7,15 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [Unreleased]
+
+### Added
+
+- **Field loggers find the main logger by name (mDNS),** the way printers are found, as well as by broadcast: on any
+  port, and on phones and tablets (which now let the app hear the answer while it's in front). If the main logger's
+  address changes (a new one from the router), a field logger finds it again by its name and ID the next time it
+  sends, and keeps the new address; the main logger's key still has to match.
+
 ## [26.12.46] - 2026-12-29
 
 ### Added
