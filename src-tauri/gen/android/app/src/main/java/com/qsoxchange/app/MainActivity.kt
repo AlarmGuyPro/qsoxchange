@@ -1,5 +1,7 @@
 package com.qsoxchange.app
 
+import android.content.Context
+import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.view.View
 import androidx.activity.enableEdgeToEdge
@@ -7,6 +9,24 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
+  /** Wi-Fi drops multicast to save battery, and with it the main logger's answer when it's looked for by name
+   * (mDNS) or by broadcast: held while QSOXchange is in front. */
+  private var multicast: WifiManager.MulticastLock? = null
+
+  override fun onResume() {
+    super.onResume()
+    if (multicast == null) {
+      val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+      multicast = wifi?.createMulticastLock("qsoxchange-find")?.apply { setReferenceCounted(false) }
+    }
+    multicast?.acquire()
+  }
+
+  override fun onPause() {
+    multicast?.release()
+    super.onPause()
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)

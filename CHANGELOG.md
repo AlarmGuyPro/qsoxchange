@@ -21,6 +21,10 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   your main logger. It used to go straight to Start an activation. With a log, QSOXchange still opens on the last one.
 - **The radio on that screen:** connected, with its frequency and mode, or why not, with Connect to try again. With no
   radio set up, Connect a radio… goes to Settings › Radio.
+- **Field loggers find the main logger by name (mDNS),** the way printers are found, as well as by broadcast: on any
+  port, and on phones and tablets (which now let the app hear the answer while it's in front). If the main logger's
+  address changes (a new one from the router), a field logger finds it again by its name and ID the next time it
+  sends, and keeps the new address; the main logger's key still has to match.
 
 ### Fixed
 
