@@ -1567,6 +1567,8 @@ export const api = {
   diagnostics: () => invoke<string>("diagnostics"),
   /** The same, saved as a .txt file at `path`. */
   diagnosticsSave: (path: string) => invoke<void>("diagnostics_save", { path }),
+  /** The diagnostics report to another app (email, Drive, a browser): on a phone or tablet. */
+  diagnosticsShare: () => invoke<void>("diagnostics_share"),
   /** Note what happened to the chat's connection, for Settings › Connections. */
   noteChat: (ok: boolean, text: string) => invoke<void>("connection_log_note", { service: "chat", ok, text }).catch(() => {}),
   exportCabrillo: (path: string) => invoke<void>("export_cabrillo", { path }),

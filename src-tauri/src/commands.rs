@@ -2617,6 +2617,18 @@ pub fn diagnostics_save(app: AppHandle, state: State<AppState>, path: String) ->
     std::fs::write(&path, diagnostics_text(&app, &state)).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// The diagnostics report to another app (email, Drive, a browser for a GitHub issue): on a phone or tablet, where
+/// there's no folder to save it in. Written to the cache's share folder, as the log's files are.
+#[tauri::command(async)]
+pub fn diagnostics_share(app: AppHandle, state: State<AppState>) -> CmdResult<()> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("share");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let path = dir.join(format!("QSOXchange diagnostics {}.txt", chrono::Local::now().format("%Y-%m-%d %H%M")));
+    std::fs::write(&path, diagnostics_text(&app, &state)).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(crate::share::share(&app, &[path], "QSOXchange diagnostics report")?)
+}
+
 /// Note what happened to a connection the page makes itself (the chat).
 #[tauri::command]
 pub fn connection_log_note(service: String, ok: bool, text: String) -> CmdResult<()> {

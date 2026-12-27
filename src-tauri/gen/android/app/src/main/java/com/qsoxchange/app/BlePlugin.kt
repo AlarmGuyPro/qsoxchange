@@ -72,6 +72,8 @@ class BlePlugin(private val activity: Activity) : Plugin(activity) {
   private val inbox = ByteArrayOutputStream()
   private val outbox = ArrayDeque<ByteArray>()
   private var writing = false
+  /** Tries of the piece at the head of the queue that Android turned down (busy): it's tried again, a few times. */
+  private var refused = 0
   private var mtu = 23
   @Volatile private var connected = false
   /** The radio being connected, and the tries so far: Android's first try often fails (status 133), the next works. */
@@ -130,15 +132,22 @@ class BlePlugin(private val activity: Activity) : Plugin(activity) {
     } catch (e: IllegalArgumentException) {
       return invoke.reject("${args.address} isn't a Bluetooth address")
     }
+    // A connect still under way is given up for this one, and told so: left pending, its caller waited for ever.
+    pendingConnect?.let {
+      pendingConnect = null
+      it.reject("Connecting again")
+    }
     close()
     pendingConnect = invoke
     connecting = device
     tries = 1
+    // This connect's own timeout: one made since (choosing the radio again, after Forget) has its own. Checking only
+    // that a connect was pending, an earlier one's timer closed the later connection mid-way.
     main.postDelayed({
-      pendingConnect?.let {
+      if (pendingConnect === invoke) {
         pendingConnect = null
         close()
-        it.reject("The radio didn't answer over Bluetooth: is its Bluetooth on, and in range?")
+        invoke.reject("The radio didn't answer over Bluetooth: is its Bluetooth on, and in range?")
       }
     }, CONNECT_TIMEOUT_MS)
     gatt = device.connectGatt(activity, false, callback, BluetoothDevice.TRANSPORT_LE)
@@ -185,6 +194,7 @@ class BlePlugin(private val activity: Activity) : Plugin(activity) {
     synchronized(outbox) {
       outbox.clear()
       writing = false
+      refused = 0
     }
     gatt?.let {
       try {
@@ -217,10 +227,19 @@ class BlePlugin(private val activity: Activity) : Plugin(activity) {
       g.writeCharacteristic(c)
     }
     if (!ok) {
-      synchronized(outbox) { writing = false }
+      // Android was busy (a write or a read still going): the piece goes back to the head of the queue and is tried
+      // again shortly. Dropped, a CI-V command lost its bytes and the radio never answered it.
+      synchronized(outbox) {
+        writing = false
+        if (refused++ < 20) outbox.addFirst(next) else refused = 0
+      }
+      if (refused > 0) main.postDelayed({ pump() }, 15)
     } else if (type == BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
       // Without a response there's no onCharacteristicWrite on older versions: the next goes now.
-      synchronized(outbox) { writing = false }
+      synchronized(outbox) {
+        writing = false
+        refused = 0
+      }
       main.post { pump() }
     }
   }
@@ -302,7 +321,10 @@ class BlePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
-      synchronized(outbox) { writing = false }
+      synchronized(outbox) {
+        writing = false
+        refused = 0
+      }
       main.post { pump() }
     }
 

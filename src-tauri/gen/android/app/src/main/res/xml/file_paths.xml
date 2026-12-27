@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- What another app may be given to read, and only when it's shared with it: the files QSOXchange writes to share
+     (the log's upload files and ADIF, the diagnostics report), in the cache's share folder. Nothing else: the whole
+     of the phone's storage was named here before, which the sharing never needed. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-  <external-path name="my_images" path="." />
-  <cache-path name="my_cache_images" path="." />
+  <cache-path name="share" path="share/" />
 </paths>

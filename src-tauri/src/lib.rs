@@ -232,6 +232,7 @@ pub fn run() {
             commands::connection_log,
             commands::diagnostics,
             commands::diagnostics_save,
+            commands::diagnostics_share,
             commands::connection_log_note,
             commands::export_cabrillo,
             commands::export_pota,

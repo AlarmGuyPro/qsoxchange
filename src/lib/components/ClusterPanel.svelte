@@ -662,7 +662,8 @@
     box-sizing: border-box;
     width: 100%;
     display: grid;
-    grid-template-columns: 4.2em 6.6em 1fr auto;
+    /* Room for a VHF spot's frequency (144174.0): at 4.2em it ran into the call. */
+    grid-template-columns: 4.9em 6.6em 1fr auto;
     gap: 6px;
     align-items: center;
     padding: 2px 4px;

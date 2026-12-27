@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isMobile } from "$lib/platform";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import Brand from "./Brand.svelte";
   import Modal from "./Modal.svelte";
@@ -48,12 +49,16 @@
   let diagBad = $state(false);
   let diagBusy = $state(false);
 
-  async function diagnostics(how: "copy" | "save") {
+  async function diagnostics(how: "copy" | "save" | "share") {
     diagBusy = true;
     diagSaid = "";
     diagBad = false;
     try {
-      if (how === "copy") {
+      if (how === "share") {
+        // On a phone: the share sheet, to email it or save it for a GitHub issue.
+        await api.diagnosticsShare();
+        diagSaid = "Send it by email, or save it and attach it to a GitHub issue (Report a problem, above).";
+      } else if (how === "copy") {
         await navigator.clipboard.writeText(await api.diagnostics());
         diagSaid = "Copied: paste it into an email or a GitHub issue.";
       } else {
@@ -117,6 +122,9 @@
         </button>
       {:else if STORE_BUILD}
         <span class="small">New versions come from the Microsoft Store, which installs them by itself.</span>
+      {:else if isMobile}
+        <!-- No updater on Android: a new version is a new APK, installed over this one. -->
+        <button onclick={() => openUrl(`${github}/releases/latest`)}>Newest version (APK)…</button>
       {:else}
         <button onclick={() => checkForUpdate(false)} disabled={updates.checking}>
           {updates.checking ? "Looking…" : "Check for updates"}
@@ -125,7 +133,7 @@
       {#if updates.message}<span class:bad={updates.error}>{updates.message}</span>{/if}
     </div>
     {#if updates.available?.body}<p class="notes small">{plainNotes(updates.available.body)}</p>{/if}
-    {#if oncheckupdates && !STORE_BUILD}
+    {#if oncheckupdates && !STORE_BUILD && !isMobile}
       <label class="check small">
         <input type="checkbox" checked={checkUpdates} onchange={(e) => oncheckupdates(e.currentTarget.checked)} />
         Look for a new version when QSOXchange starts
@@ -137,7 +145,8 @@
         Open my database (and its last log) when QSOXchange starts
       </label>
     {/if}
-    {#if onsetup || onresetlayout}
+    <!-- The setup guide and the panel layout are the desktop's: a phone has its quick start and field view. -->
+    {#if !isMobile && (onsetup || onresetlayout)}
       <p class="actions">
         {#if onsetup}<button onclick={onsetup}>Run the setup guide…</button>{/if}
         {#if onresetlayout}
@@ -153,8 +162,13 @@
         connections, recent messages and errors, and your settings. Passwords, keys and tokens are left out.
       </p>
       <p class="actions">
-        <button onclick={() => diagnostics("copy")} disabled={diagBusy}>Copy diagnostics report</button>
-        <button onclick={() => diagnostics("save")} disabled={diagBusy}>Save as a file…</button>
+        {#if isMobile}
+          <button onclick={() => diagnostics("share")} disabled={diagBusy}>Share diagnostics report</button>
+          <button onclick={() => diagnostics("copy")} disabled={diagBusy}>Copy it</button>
+        {:else}
+          <button onclick={() => diagnostics("copy")} disabled={diagBusy}>Copy diagnostics report</button>
+          <button onclick={() => diagnostics("save")} disabled={diagBusy}>Save as a file…</button>
+        {/if}
       </p>
       {#if diagSaid}<p class="small" class:bad={diagBad}>{diagSaid}</p>{/if}
     </div>
