@@ -7,7 +7,40 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
-## [Unreleased]
+## [26.12.42] - 2026-12-27
+
+### Added
+
+- **QSOXchange on Android phones and tablets.** The release has an APK (`QSOXchange_26.12.42_android-arm64.apk`,
+  Android 8 or later). It opens on a **field view** made for activating with one thumb: the entry docked at the foot
+  of the screen, above the keyboard, with the contacts above it, newest at the bottom; the activation, the park spots
+  and a map a tab away (beside the log on a tablet); and the screen kept on while QSOXchange is in front. The header
+  counts down to a valid activation (10 for POTA and VKFF, 44 for the rest of WWFF, 4 for SOTA). The same logging, checks and log files
+  as the desktop's.
+- **Start an activation in a few taps.** The quick start finds you and lists the parks near you (POTA, WWFF, AUSParks
+  and SiOTA silos), with each one's map and **Directions in Google Maps**; choose one or several, and the grid comes
+  from the park. Summits are typed by their reference: SOTA's summit list isn't used until SOTA has approved
+  QSOXchange.
+- **Commands in the call box**, instead of reaching for buttons: a band (20m, 1.2G), a mode (CW, FT8), a frequency
+  (14.074, or .247 for only the kHz), the next contact's time (1432Z, -5m, NOW), the power (5W, kept with each
+  contact as TX_PWR), another operator (OP/VK2ABC), **SPOT** yourself (and QRT, QRV, QSY, QRX 10), **NOTE** on the
+  last contact, **TODO** reminders for the activation, **WEATHER** (now, and rain or thunderstorms in the next six
+  hours), **UNDO**, **SHARE**, LIGHT and DARK, BIGGER and SMALLER. Several in one line (14.074 FT8), and several calls
+  at once with commas (VK3ABC,ZL1XYZ). Type **?** for the list.
+- **Who's heard you.** Your activation's spots on POTA and ParksnPeaks, every two minutes: the people who spotted you,
+  and how many RBN skimmers heard you in the last half hour, and the strongest. The log says when someone spotted
+  you in the last half hour.
+- **Hold a contact down** for Edit or Delete (Delete asks for a second tap). A tap still opens it.
+- **Icom IC-705 over Bluetooth.** Find it, choose it, and QSOXchange connects: the first time, put the radio in
+  Pairing Reception and accept QSOXchange on it. The entry follows the radio's band, frequency and mode; the band and
+  mode buttons and the kHz box tune it; and the keyer sends CW through it. **Forget this IC-705** drops it to choose
+  afresh, and the radio still knows the phone. The CI-V traffic is shown for when something won't work.
+- **Send the log's files from the phone:** **Share log files** in the Activation tab (or SHARE) hands the park's upload files and the ADIF to
+  email, Drive or a browser.
+- **A light theme for bright sun, accent colours, and five text sizes**, bigger for older eyes.
+- **Edit QSO: the contact's country** (#54). A country logged or imported wrong (HRD Logbook gave A35TV Australia)
+  is put right from the Country list, or worked out again from the call's prefix. The imported continent and zones
+  go with it; the right country's come from the country file, in the log, the awards and an ADIF export.
 
 ### Changed
 
@@ -18,8 +51,14 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   QSOXchange opens); the title bar's button says **Restart to update** meanwhile. On Windows the installer closes
   QSOXchange and opens it again itself, as before.
 
+- **Park spots: countries by name.** POTA's references now start with the country's code (AU-1961, JP-0123), so
+  Japan, China and Thailand were listed as JP, CN and TH, and Australia twice (POTA's AU and WWFF's VK). Each country
+  is now listed once, by name.
+
 ### Fixed
 
+- **Settings › Keyer no longer shows "500 Internal Error"** when two of the computer's or phone's audio devices have
+  the same name: each name is listed once.
 - **The main window opens where you can see it:** left on a screen that's no longer there (a second screen or a
   Sidecar iPad, since unplugged), it opened out of sight. It's put back on the main screen at start.
 - **Show main window, in a window popped out** (the chat, a panel): it brings the main window back in front, out of
