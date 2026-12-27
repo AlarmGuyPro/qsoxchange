@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import Modal from "./Modal.svelte";
   import { isMobile } from "$lib/platform";
   import {
@@ -12,6 +12,7 @@
     zoneLabel,
     type ContestDef,
     type Qso,
+    type DxccEntity,
     type PlaceEdit,
     type QsoRow,
   } from "$lib/api";
@@ -28,8 +29,9 @@
     contest: ContestDef;
     /** Whether QRZ.com lookups are on in Settings. */
     qrzEnabled: boolean;
-    /** The edited contact, the contact as the edit began, and its state and IOTA reference if they were changed. */
-    onsave: (qso: Qso, was: Qso, places?: PlaceEdit) => void;
+    /** The edited contact, the contact as the edit began, its state and IOTA reference if they were changed, and its
+     * country (DXCC number; 0 for the call's own) if that was. */
+    onsave: (qso: Qso, was: Qso, places?: PlaceEdit, country?: number) => void;
     ondelete: (id: number) => void;
     onclose: () => void;
   } = $props();
@@ -69,6 +71,17 @@
   const sotaLog = untrack(() => contest.number_rules === "sota");
   const placesWas: PlaceEdit = { state: r.state ?? "", iota: r.iota ?? "", park: (r.park ?? "").replaceAll(",", ", "), summit: r.summit ?? "" };
   let places = $state<PlaceEdit>({ ...placesWas });
+  /** The country, for when the one logged or imported is wrong (HRD Logbook gave A35TV Australia, #54): sent only if
+   * changed. 0 is the call's own, from the country file. */
+  const countryWas = r.dxcc ?? 0;
+  let country = $state(countryWas);
+  let entities = $state<DxccEntity[]>([]);
+  onMount(() => {
+    api
+      .dxccEntities()
+      .then((e) => (entities = [...e].sort((a, b) => a.name.localeCompare(b.name))))
+      .catch(() => {});
+  });
   // As the edit began: a QSL status left as it was keeps whatever is stored by the time it's saved.
   const was = $state.snapshot(qso) as Qso;
   let timeText = $state(dateTimeText(r.time));
@@ -183,6 +196,7 @@
       $state.snapshot(qso) as Qso,
       was,
       changed ? { state: places.state.trim(), iota: places.iota.trim(), park: places.park.trim(), summit: places.summit.trim() } : undefined,
+      country !== countryWas ? country : undefined,
     );
   }
 
@@ -255,6 +269,14 @@
         <label>Name <input bind:value={qso.name} /></label>
         <label>QTH <input bind:value={qso.qth} /></label>
       </div>
+      <label title="The station's country (DXCC entity): set it when the one logged or imported is wrong. From the call's prefix works it out again.">
+        Country
+        <select bind:value={country}>
+          <option value={0}>From the call's prefix</option>
+          {#if countryWas && !entities.some((e) => e.dxcc === countryWas)}<option value={countryWas}>{r.country ?? `DXCC ${countryWas}`}</option>{/if}
+          {#each entities as e (e.dxcc)}<option value={e.dxcc}>{e.name} ({e.prefix})</option>{/each}
+        </select>
+      </label>
       <div class="row">
         <label title="A US state or Canadian province code (CT, ON), for Worked All States; any other country's code is kept too">
           State <input class="mono" bind:value={places.state} maxlength="3" placeholder="CT" spellcheck="false" />

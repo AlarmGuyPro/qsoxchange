@@ -1552,7 +1552,9 @@ export const api = {
             ? { ...l, rows: l.rows.map(fillRow) }
             : { kind: "view", view: fillView(l.view) },
     ),
-  updateQso: (qso: Qso, was?: Qso, places?: PlaceEdit) => routed<Changed>("update_qso", { qso, was, places }).then(fillChanged),
+  /** `country`: a country chosen by hand (its DXCC number; 0 for the call's own), only when it was changed. */
+  updateQso: (qso: Qso, was?: Qso, places?: PlaceEdit, country?: number) =>
+    routed<Changed>("update_qso", { qso, was, places, country }).then(fillChanged),
   deleteQso: (id: number) => routed<Changed>("delete_qso", { id }).then(fillChanged),
   /** Several contacts at once: the whole log comes back, scored again. */
   deleteQsos: (ids: number[]) => routed<Changed>("delete_qsos", { ids }).then(fillChanged),

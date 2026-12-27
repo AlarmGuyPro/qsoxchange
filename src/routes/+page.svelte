@@ -1482,9 +1482,9 @@
     }
   }
 
-  async function saveQso(qso: Qso, was: Qso, places?: PlaceEdit) {
+  async function saveQso(qso: Qso, was: Qso, places?: PlaceEdit, country?: number) {
     try {
-      const change = await api.updateQso(qso, was, places);
+      const change = await api.updateQso(qso, was, places, country);
       if (view) setView(applyChange(view, change), change);
       editRow = null;
       refocus();

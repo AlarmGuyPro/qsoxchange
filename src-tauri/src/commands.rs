@@ -513,6 +513,23 @@ fn set_hunted_parks(adif: &mut std::collections::BTreeMap<String, String>, refs:
     }
 }
 
+/// The country chosen in the edit window: DXCC entity `n`, or with 0 the call's own (the country file's). The
+/// imported country's name, continent and zones go with it: they were the wrong country's.
+fn set_country(d: &mut crate::model::QsoDetails, n: u32, cty: &Cty, call: &str) -> CmdResult<()> {
+    let dxcc = if n == 0 {
+        cty.lookup(call).map(|c| c.dxcc)
+    } else {
+        Some(cty.by_number(n).ok_or_else(|| format!("Country: no DXCC entity {n} in the country file"))?.dxcc)
+    };
+    if dxcc != d.dxcc {
+        for k in ["DXCC", "COUNTRY", "CONT", "CQZ", "ITUZ"] {
+            d.adif.remove(k);
+        }
+        d.dxcc = dxcc;
+    }
+    Ok(())
+}
+
 /// Put an edit's state and IOTA reference in a contact's ADIF fields, or say what's wrong with them.
 fn set_places(adif: &mut std::collections::BTreeMap<String, String>, p: &PlaceEdit) -> CmdResult<()> {
     for (key, typed, value, problem) in [
@@ -2247,8 +2264,8 @@ pub fn log_qso_inner(
 }
 
 #[tauri::command(async)]
-pub fn update_qso(state: State<AppState>, qso: Qso, was: Option<Qso>, places: Option<PlaceEdit>) -> CmdResult<Changed> {
-    let change = update_qso_inner(&state, qso, was, places)?;
+pub fn update_qso(state: State<AppState>, qso: Qso, was: Option<Qso>, places: Option<PlaceEdit>, country: Option<u32>) -> CmdResult<Changed> {
+    let change = update_qso_inner(&state, qso, was, places, country)?;
     shared::announce_changed(&state, None, &shared::host_name(&state), &change);
     Ok(change)
 }
@@ -2256,7 +2273,8 @@ pub fn update_qso(state: State<AppState>, qso: Qso, was: Option<Qso>, places: Op
 /// Save an edited contact. `was` is the contact as the edit began: a QSL status the edit
 /// left as it was keeps what's stored now, which an upload or a fetch of confirmations
 /// may have changed while the edit was open.
-pub fn update_qso_inner(state: &AppState, qso: Qso, was: Option<Qso>, places: Option<PlaceEdit>) -> CmdResult<Changed> {
+/// `country`: a country chosen by hand in the edit window (its DXCC number; 0, the call's own), sent only if changed.
+pub fn update_qso_inner(state: &AppState, qso: Qso, was: Option<Qso>, places: Option<PlaceEdit>, country: Option<u32>) -> CmdResult<Changed> {
     with_log(state, |log| {
         let mut qso = qso;
         qso.call = callsign::normalize(&qso.call);
@@ -2296,6 +2314,10 @@ pub fn update_qso_inner(state: &AppState, qso: Qso, was: Option<Qso>, places: Op
             } else {
                 None
             };
+        }
+        // A country chosen by hand (HRD said Australia for A35TV, #54), after the call's: it's what was meant.
+        if let Some(n) = country {
+            set_country(&mut qso.details, n, &state.cty.guard(), &qso.call)?;
         }
         // A new time can move the contact, so only an edit in place sends just rows.
         let moved = stored.time != qso.time;
@@ -5238,6 +5260,38 @@ mod tests {
         assert_eq!(log.evaluation(&Cty::default()).score.qsos, 1);
         log.changed();
         assert_eq!(log.evaluation(&Cty::default()).score.qsos, 2);
+    }
+
+    #[test]
+    fn a_wrong_imported_country_is_put_right_in_the_edit_window() {
+        let cty = Cty::parse(
+            "VK,Australia,150,OC,30,59,-23.70,-132.33,-10.0,VK;\nA3,Tonga,160,OC,32,62,-21.22,175.13,-13.0,A3;\n",
+        );
+        let template = general_log(&["A35TV"]).qsos.remove(0);
+        // HRD Logbook's import (#54): A35TV as Australia, with Australia's zones.
+        let mut q = Qso {
+            call: "A35TV".into(),
+            details: crate::model::QsoDetails {
+                dxcc: Some(150),
+                adif: [("COUNTRY", "Australia"), ("CQZ", "30"), ("ITUZ", "59"), ("CONT", "OC"), ("NAME", "Tevita")]
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                ..Default::default()
+            },
+            ..template
+        };
+        assert_eq!(country_of(&cty, &q).map(|c| (c.country, c.cqz)), Some(("Australia".into(), 30)));
+        set_country(&mut q.details, 160, &cty, &q.call).unwrap();
+        // Tonga, with Tonga's zones: the imported ones were Australia's.
+        assert_eq!(country_of(&cty, &q).map(|c| (c.country, c.cqz, c.ituz)), Some(("Tonga".into(), 32, 62)));
+        assert!(!q.details.adif.contains_key("COUNTRY") && !q.details.adif.contains_key("CQZ"));
+        assert_eq!(q.details.adif.get("NAME").map(String::as_str), Some("Tevita"), "the rest is kept");
+        // Back to the call's own (0), and a number the file doesn't know is refused.
+        q.details.dxcc = Some(150);
+        set_country(&mut q.details, 0, &cty, &q.call).unwrap();
+        assert_eq!(q.details.dxcc, Some(160));
+        assert!(set_country(&mut q.details, 999, &cty, &q.call).unwrap_err().starts_with("Country"));
     }
 
     #[test]

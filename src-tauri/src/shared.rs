@@ -542,9 +542,11 @@ fn dispatch(host: &dyn Host, session: u64, operator: &str, cmd: &str, a: Value) 
                 was: Option<Qso>,
                 #[serde(default)]
                 places: Option<commands::PlaceEdit>,
+                #[serde(default)]
+                country: Option<u32>,
             }
             let a = args::<A>(a)?;
-            let change = commands::update_qso_inner(state, a.qso, a.was, a.places)?;
+            let change = commands::update_qso_inner(state, a.qso, a.was, a.places, a.country)?;
             tell_changed(&change);
             out(change)
         }
