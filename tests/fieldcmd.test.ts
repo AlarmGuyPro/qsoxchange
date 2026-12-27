@@ -104,3 +104,48 @@ test("several calls at once, with commas", () => {
   assert.equal(multipleCalls("VK3ABC,20m"), null);
   assert.equal(multipleCalls("NOTE a,b"), null);
 });
+
+test("the power, in watts, from the next contact", () => {
+  assert.deepEqual(parse("5W"), [{ kind: "power", watts: 5 }]);
+  assert.deepEqual(parse("100w"), [{ kind: "power", watts: 100 }]);
+  assert.deepEqual(parse("0.5W"), [{ kind: "power", watts: 0.5 }]);
+  assert.deepEqual(parse("20m 10W"), [{ kind: "band", band: "20m" }, { kind: "power", watts: 10 }]);
+  assert.equal(parse("0W"), null);
+  assert.equal(parse("50000W"), null);
+  // A call with a W in it isn't power.
+  assert.equal(parse("5W1ABC"), null);
+});
+
+test("another operator, and back to you", () => {
+  assert.deepEqual(parse("OP/VK2ABC"), [{ kind: "operator", call: "VK2ABC" }]);
+  assert.deepEqual(parse("op.vk2abc"), [{ kind: "operator", call: "VK2ABC" }]);
+  assert.deepEqual(parse("OPER/ZL1XYZ"), [{ kind: "operator", call: "ZL1XYZ" }]);
+  assert.deepEqual(parse("OP"), [{ kind: "operator", call: "" }]);
+  assert.equal(parse("OP/X"), null);
+});
+
+test("QRV, QSY and QRX spot you, with a comment", () => {
+  assert.deepEqual(parse("QRV"), [{ kind: "spot", comment: "QRV" }]);
+  assert.deepEqual(parse("QSY up 5"), [{ kind: "spot", comment: "QSY up 5" }]);
+  assert.deepEqual(parse("QRX 10"), [{ kind: "spot", comment: "QRX 10 min" }]);
+  assert.deepEqual(parse("QRX 10 lunch"), [{ kind: "spot", comment: "QRX 10 min, lunch" }]);
+  assert.deepEqual(parse("QRX"), [{ kind: "spot", comment: "QRX" }]);
+});
+
+test("a reminder, and the weather", () => {
+  assert.deepEqual(parse("TODO photo of the sign"), [{ kind: "todo", text: "photo of the sign" }]);
+  assert.equal(parse("TODO"), null);
+  assert.deepEqual(parse("weather"), [{ kind: "weather" }]);
+});
+
+test("bands above 1 GHz by their frequency, when the log takes them", () => {
+  const c = { bands: [...ctx.bands, "23cm", "13cm", "3cm"] };
+  assert.deepEqual(parse("1.2G", c), [{ kind: "band", band: "23cm" }]);
+  assert.deepEqual(parse("2.4ghz", c), [{ kind: "band", band: "13cm" }]);
+  assert.deepEqual(parse("10G", c), [{ kind: "band", band: "3cm" }]);
+  assert.equal(parse("10G"), null, "not a band this log takes");
+  assert.equal(parse("5.7G", c), null);
+  // Or by their frequency, as Cabrillo names them.
+  assert.deepEqual(parse("1.2g", { bands: ["2m", "70cm", "1.2G", "10G"] }), [{ kind: "band", band: "1.2G" }]);
+  assert.deepEqual(parse("10GHz", { bands: ["2m", "70cm", "1.2G", "10G"] }), [{ kind: "band", band: "10G" }]);
+});

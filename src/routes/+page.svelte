@@ -1419,7 +1419,8 @@
 
   async function logQso(input: QsoInput) {
     const before = view?.qsos ?? [];
-    const logged = await api.logQso({ ...input, operator: operators.includes(operator) ? operator : "" });
+    // The field view's OP/VK2ABC first; else who's picked at the entry line, in a multi-operator log.
+    const logged = await api.logQso({ ...input, operator: input.operator || (operators.includes(operator) ? operator : "") });
     if (logged.kind === "view") {
       setView(logged.view);
     } else if (view) {

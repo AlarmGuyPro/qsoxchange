@@ -8,7 +8,13 @@
 //   1432Z, @1432, 14:32    the next contact's time (UTC, today; the day before if that's still to come)
 //   -5m, -1h, -90          the next contact's time, that long ago (minutes, unless it ends in h)
 //   NOW                    the next contact's time back to now
+//   1.2G, 2.3G, 10G        a band above 1 GHz by its frequency (23cm, 13cm, 3cm), as the log takes it
+//   5W, 100W, 0.5W         the power, from the next contact on (kept with each, as TX_PWR)
+//   OP/VK2ABC              the operator, from the next contact on (a shared activation); OP alone, back to you
 //   SPOT [comment]         spot yourself (SPOTME and SPME too); QRT spots you as gone
+//   QRV, QSY, QRX [mins]   spot yourself as on the air, as moved (to the frequency now), or as back in a while
+//   TODO text              a reminder for this activation, listed until it's ticked off
+//   WEATHER                the weather where you are: now, and the next six hours' rain and storms
 //   NOTE text              the text added to the last contact's comment (NOTES too)
 //   LIGHT, DARK            the light theme (for bright sun) or the dark one
 //   BIGGER, SMALLER        everything a size bigger or smaller
@@ -24,7 +30,11 @@ export type FieldCommand =
   | { kind: "freq"; khz: number; band: string }
   | { kind: "time"; time: string }
   | { kind: "now" }
+  | { kind: "power"; watts: number }
+  | { kind: "operator"; call: string }
   | { kind: "spot"; comment: string }
+  | { kind: "todo"; text: string }
+  | { kind: "weather" }
   | { kind: "note"; text: string }
   | { kind: "theme"; mode: "light" | "dark" }
   | { kind: "size"; step: 1 | -1 }
@@ -49,6 +59,12 @@ export const FIELD_HELP: [string, string][] = [
   ["1432Z  ·  -5m  ·  NOW", "The next contact's time"],
   ["SPOT  ·  SPOT QRP 5W", "Spot yourself, with a comment"],
   ["QRT", "Spot yourself as gone"],
+  ["QRV  ·  QSY  ·  QRX 10", "Spot yourself: on air, moved, back in 10"],
+  ["5W  ·  100W", "The power, from the next contact"],
+  ["OP/VK2ABC  ·  OP", "Another operator, or back to you"],
+  ["TODO photo the sign", "A reminder for this activation"],
+  ["WEATHER", "Now, and rain or storms coming"],
+  ["1.2G  ·  10G", "A band above 1 GHz"],
   ["NOTE QSB, big pileup", "A note on the last contact"],
   ["VK3ABC,ZL1XYZ", "Several calls, logged at once"],
   ["LIGHT  ·  DARK", "Light screen for bright sun, or dark"],
@@ -65,8 +81,33 @@ function timeOfDay(h: number, m: number, now: Date): string | null {
   return at.toISOString();
 }
 
+/** The bands above 1 GHz, by their frequency (1.2G) as well as their length. */
+const GIG_BANDS: Record<string, string> = {
+  "1.2": "23cm",
+  "2.3": "13cm",
+  "2.4": "13cm",
+  "3.4": "9cm",
+  "5.7": "6cm",
+  "10": "3cm",
+  "24": "1.25cm",
+  "47": "6mm",
+  "76": "4mm",
+};
+
 function one(token: string, ctx: FieldContext): FieldCommand | null {
   const t = token.toUpperCase();
+  const gig = /^(\d{1,2}(?:\.\d)?)G(?:HZ)?$/.exec(t);
+  if (gig) {
+    // A log names these bands one way or the other: 1.2G (as Cabrillo does) or 23cm (as ADIF does).
+    const b = ctx.bands.find((x) => x.toUpperCase() === `${gig[1]}G` || x.toLowerCase() === GIG_BANDS[gig[1]]);
+    return b ? { kind: "band", band: b } : null;
+  }
+  // The power: 5W, 100W, 0.5W (up to the legal limit and then some, for a typo's sake no more).
+  const w = /^(\d{1,4}(?:\.\d{1,2})?)W$/.exec(t);
+  if (w) {
+    const watts = Number(w[1]);
+    return watts > 0 && watts <= 2000 ? { kind: "power", watts } : null;
+  }
   const band = ctx.bands.find((b) => b.toUpperCase() === t);
   if (band) return { kind: "band", band };
   const mode = ctx.modes.find((m) => m.toUpperCase() === t);
@@ -108,6 +149,19 @@ export function parseFieldCommand(text: string, ctx: FieldContext): FieldCommand
   const first = words[0].toUpperCase();
   if (["SPOT", "SPOTME", "SPME"].includes(first)) return [{ kind: "spot", comment: words.slice(1).join(" ") }];
   if (first === "QRT" && words.length === 1) return [{ kind: "spot", comment: "QRT" }];
+  // QRV (on the air), QSY (moved: to the frequency on the card), QRX 10 (back in ten minutes), each with a comment too.
+  if (first === "QRV" || first === "QSY") return [{ kind: "spot", comment: [first, ...words.slice(1)].join(" ") }];
+  if (first === "QRX") {
+    const mins = /^\d{1,3}$/.test(words[1] ?? "") ? words[1] : "";
+    const rest = words.slice(mins ? 2 : 1).join(" ");
+    return [{ kind: "spot", comment: [mins ? `QRX ${mins} min` : "QRX", rest].filter(Boolean).join(", ") }];
+  }
+  // OP/VK2ABC (OP.VK2ABC as typed with the full stop for the slash), or OP alone: back to the station's own call.
+  const op = /^(?:OP|OPER)[/.]([A-Z0-9/]{3,})$/.exec(first);
+  if (op && words.length === 1) return [{ kind: "operator", call: op[1] }];
+  if ((first === "OP" || first === "OPER") && words.length === 1) return [{ kind: "operator", call: "" }];
+  if (first === "TODO" && words.length > 1) return [{ kind: "todo", text: words.slice(1).join(" ") }];
+  if (first === "WEATHER" && words.length === 1) return [{ kind: "weather" }];
   if ((first === "NOTE" || first === "NOTES") && words.length > 1) return [{ kind: "note", text: words.slice(1).join(" ") }];
   if (first === "UNDO" && words.length === 1) return [{ kind: "undo" }];
   if ((first === "BIGGER" || first === "SMALLER") && words.length === 1) return [{ kind: "size", step: first === "BIGGER" ? 1 : -1 }];
@@ -143,6 +197,14 @@ export function describeFieldCommands(cmds: FieldCommand[], now = new Date()): s
           return "next contact at the time it's logged";
         case "spot":
           return c.comment ? `spot yourself: “${c.comment}”` : "spot yourself";
+        case "power":
+          return `${c.watts} W`;
+        case "operator":
+          return c.call ? `operator ${c.call}` : "operator back to you";
+        case "todo":
+          return `reminder: “${c.text}”`;
+        case "weather":
+          return "the weather here";
         case "note":
           return `note on the last contact: “${c.text}”`;
         case "undo":

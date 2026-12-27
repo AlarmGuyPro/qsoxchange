@@ -31,6 +31,8 @@ const POTA_SPOTS_URL: &str = "https://api.pota.app/spot/activator";
 const PNP_SPOTS_URL: &str = "https://parksnpeaks.org/api/spots";
 const PNP_SPOT_URL: &str = "https://parksnpeaks.org/api/spots";
 const POTA_PARK_URL: &str = "https://api.pota.app/park/";
+/// POTA's spots of an activation so far, people's and the Reverse Beacon Network's: /{call}/{park}.
+const POTA_SPOT_HISTORY_URL: &str = "https://api.pota.app/spot/comments/";
 const WWFF_REF_URL: &str = "https://www.gma.rocks/api/ref/?";
 const TILE_URL: &str = "https://tile.openstreetmap.org";
 pub const MAP_ZOOM: u32 = 12;
@@ -550,6 +552,87 @@ pub async fn activator_spots() -> Result<Vec<ParkSpot>, String> {
     Ok(out)
 }
 
+/// The spots of `call`'s activation at `references`, newest first: POTA's history of each POTA park's (by people and
+/// by the RBN's skimmers), and ParksnPeaks' current ones for the rest. For the activator to see they're being heard,
+/// and where. A feed that can't be reached is left out; none reached is an error.
+pub async fn spots_of(call: &str, references: &[String]) -> Result<Vec<ParkSpot>, String> {
+    let call = call.trim().to_ascii_uppercase();
+    if call.is_empty() {
+        return Ok(Vec::new());
+    }
+    let client = crate::commands::shared_http();
+    let pota: Vec<&String> = references.iter().filter(|r| rules::park_program(r) == "POTA").collect();
+    // A park or two, three at most: one after the other.
+    let mut histories = Vec::new();
+    for r in pota {
+        let url = format!("{POTA_SPOT_HISTORY_URL}{call}/{r}");
+        histories.push(fetch_text(&client, &url, "POTA").await.map(|t| parse_pota_history(&t, &call, r)));
+    }
+    let pnp = fetch_text(&client, PNP_SPOTS_URL, "ParksnPeaks").await;
+    let mut errors = Vec::new();
+    let mut out = Vec::new();
+    for h in histories {
+        match h {
+            Ok(s) => out.extend(s),
+            Err(e) => errors.push(e),
+        }
+    }
+    match pnp {
+        Ok(t) => out.extend(parse_pnp_spots(&t).into_iter().filter(|s| same_station(&s.activator, &call) && references.contains(&s.reference))),
+        Err(e) => errors.push(e),
+    }
+    if out.is_empty() && let Some(e) = errors.into_iter().next() {
+        return Err(e);
+    }
+    out.sort_by(|a, b| b.time.cmp(&a.time));
+    out.dedup_by(|a, b| a.time == b.time && a.spotter == b.spotter && a.reference == b.reference);
+    Ok(out)
+}
+
+/// Whether two calls are the one station: VK2ABC and VK2ABC/P are.
+fn same_station(a: &str, b: &str) -> bool {
+    let base = |c: &str| c.trim().to_ascii_uppercase().split('/').max_by_key(|p| (p.chars().any(|ch| ch.is_ascii_digit()), p.len())).unwrap_or_default().to_string();
+    base(a) == base(b)
+}
+
+/// POTA's history of one activation's spots (`call` at `reference`).
+pub fn parse_pota_history(text: &str, call: &str, reference: &str) -> Vec<ParkSpot> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Raw {
+        #[serde(default)]
+        frequency: String,
+        #[serde(default)]
+        mode: String,
+        #[serde(default)]
+        spot_time: String,
+        #[serde(default)]
+        spotter: String,
+        #[serde(default)]
+        comments: Option<String>,
+        #[serde(default)]
+        source: Option<String>,
+    }
+    let raw: Vec<Raw> = serde_json::from_str(text).unwrap_or_default();
+    raw.into_iter()
+        .filter_map(|r| {
+            Some(ParkSpot {
+                activator: call.to_string(),
+                reference: reference.to_string(),
+                program: "POTA".into(),
+                park_name: String::new(),
+                freq_khz: r.frequency.trim().parse().ok().filter(|f: &f64| *f > 0.0)?,
+                mode: r.mode.trim().to_ascii_uppercase(),
+                time: utc_time(&r.spot_time),
+                spotter: r.spotter.trim().to_string(),
+                comments: r.comments.unwrap_or_default(),
+                // "RBN" for a skimmer's, "Web" (or the app's name) for a person's.
+                source: r.source.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "POTA".into()),
+            })
+        })
+        .collect()
+}
+
 async fn fetch_text(client: &reqwest::Client, url: &str, service: &str) -> Result<String, String> {
     client
         .get(url)
@@ -889,6 +972,25 @@ pub(crate) fn csv_fields(line: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_activations_spots_from_potas_history() {
+        let text = r#"[{"spotId": 2, "spotTime": "2026-12-27T02:40:45", "spotter": "W1NT-6-#", "mode": "FT8", "frequency": "7074", "band": "40m", "source": "RBN", "comments": "RBN -7 dB via W1NT-6-#"},
+            {"spotId": 1, "spotTime": "2026-12-27T02:30:00", "spotter": "VK3ABC", "mode": "SSB", "frequency": "14244", "source": "Web", "comments": "thanks, 5/9"},
+            {"spotId": 0, "spotTime": "2026-12-27T02:20:00", "spotter": "VK3ABC", "mode": "SSB", "frequency": "", "source": "Web"}]"#;
+        let s = parse_pota_history(text, "VK2XYZ", "AU-1961");
+        assert_eq!(s.len(), 2, "one with no frequency left out");
+        assert_eq!((s[0].source.as_str(), s[0].freq_khz, s[0].time.as_str()), ("RBN", 7074.0, "2026-12-27T02:40:45Z"));
+        assert_eq!((s[1].spotter.as_str(), s[1].comments.as_str(), s[1].reference.as_str()), ("VK3ABC", "thanks, 5/9", "AU-1961"));
+    }
+
+    #[test]
+    fn a_portable_call_is_the_same_station() {
+        assert!(same_station("VK2XYZ/P", "VK2XYZ"));
+        assert!(same_station("vk2xyz", "VK2XYZ/P"));
+        assert!(same_station("ZL/VK2XYZ", "VK2XYZ"));
+        assert!(!same_station("VK2XY", "VK2XYZ"));
+    }
+
     use super::*;
 
     #[test]

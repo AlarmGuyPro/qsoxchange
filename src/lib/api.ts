@@ -513,6 +513,8 @@ export interface QsoInput {
   park?: string;
   /** Who made it, picked at the entry line in a multi-operator log. */
   operator?: string;
+  /** The power it was made with, in watts: kept as TX_PWR. */
+  power?: string;
 }
 
 /** A contact's state, IOTA reference, park(s) and summit as typed in the edit window: blank clears one. */
@@ -1607,6 +1609,10 @@ export const api = {
   parkTwins: (reference: string) => invoke<ParkInfo[]>("park_twins", { reference }),
   /** The activators on the air now (POTA's and ParksnPeaks' spots), newest first. */
   parkSpots: () => invoke<ParkSpot[]>("park_spots"),
+  /** The spots of your own activation, newest first: who's heard you (people, and the RBN's skimmers). */
+  mySpots: (call: string, references: string[]) => invoke<ParkSpot[]>("my_spots", { call, references }),
+  /** The weather at a position, in a line. */
+  weatherAt: (latitude: number, longitude: number) => invoke<string>("weather_at", { latitude, longitude }),
   /** The AUSParks park list: how many parks, and when a newer one was loaded (null: the one built in). */
   ausparksStatus: () => invoke<{ count: number; updated: string | null }>("ausparks_status"),
   /** Load a newer AUSParks list from its directory's Download CSV. */

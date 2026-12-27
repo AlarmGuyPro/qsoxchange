@@ -947,6 +947,10 @@ fn draft_qso(log: &OpenLog, input: &QsoInput) -> Qso {
                     .filter(|(_, v)| !v.is_empty())
                     .map(|(k, v)| (k.to_string(), v))
                     .collect();
+                // The power it was made with (the field view's 5W), as ADIF keeps it: watts.
+                if let Some(w) = input.power.trim().parse::<f64>().ok().filter(|w| *w > 0.0) {
+                    adif.insert("TX_PWR".into(), format!("{w}"));
+                }
                 // A hunted park, in any log but a park activation's (whose parks are its exchange).
                 if !log.def.is_pota() {
                     let refs = contest::rules::park_refs(&input.park).unwrap_or_default();
@@ -2696,6 +2700,18 @@ pub async fn park_spot(state: State<'_, AppState>, spots: Vec<crate::parks::Self
 #[tauri::command]
 pub async fn park_spots() -> CmdResult<Vec<crate::parks::ParkSpot>> {
     Ok(crate::parks::activator_spots().await?)
+}
+
+/// The spots of your own activation (`call` at `references`), newest first: who's heard you, and where.
+#[tauri::command]
+pub async fn my_spots(call: String, references: Vec<String>) -> CmdResult<Vec<crate::parks::ParkSpot>> {
+    Ok(crate::parks::spots_of(&call, &references).await?)
+}
+
+/// The weather at a position, in a line: now, and the next six hours' rain and storms.
+#[tauri::command]
+pub async fn weather_at(latitude: f64, longitude: f64) -> CmdResult<String> {
+    Ok(crate::weather::at(latitude, longitude).await?)
 }
 
 /// The map kept for a park, if there is one.

@@ -47,6 +47,7 @@ mod antenna;
 mod scp;
 mod share;
 mod shared;
+mod weather;
 mod settings;
 mod settings_backup;
 mod store;
@@ -256,6 +257,8 @@ pub fn run() {
             commands::park_map,
             commands::park_spot,
             commands::park_spots,
+            commands::my_spots,
+            commands::weather_at,
             commands::park_twins,
             commands::map_at,
             commands::summits_status,

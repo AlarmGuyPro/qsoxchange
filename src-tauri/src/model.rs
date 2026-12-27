@@ -191,6 +191,8 @@ pub struct QsoInput {
     pub run: bool,
     /// Who made it, picked at the entry line in a multi-operator log. A shared log's host goes by who joined.
     pub operator: String,
+    /// The power it was made with, in watts (the field view's 5W): kept as TX_PWR.
+    pub power: String,
 }
 
 #[cfg(test)]
