@@ -2951,7 +2951,7 @@ pub fn share_log(app: AppHandle, state: State<AppState>) -> CmdResult<Vec<String
     Ok(files.into_iter().map(|(f, _)| f).collect())
 }
 
-/// Forget the IC-705: the radio is stopped and its link dropped, and this device pairs afresh next time (a new ID).
+/// Forget the IC-705: the radio is stopped and its link dropped, to be found and chosen afresh.
 /// Settings clears the radio chosen.
 #[tauri::command]
 pub async fn ble_forget(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {

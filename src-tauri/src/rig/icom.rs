@@ -102,12 +102,6 @@ pub fn device_id(config_dir: &Path) -> String {
     id
 }
 
-/// Forget the radio's pairing on this side: a new ID next time, so the radio takes QSOXchange as a new device and
-/// pairs afresh (with its Pairing Reception on), rather than a pairing it half remembers.
-pub fn forget(config_dir: &Path) {
-    let _ = std::fs::remove_file(config_dir.join("ic705-id.txt"));
-}
-
 impl Client {
     /// Connect to the radio at `address` and pair (or, paired before, be let in): ready for CI-V once it says so.
     pub async fn connect(app: &AppHandle, address: &str, id: &str) -> Result<Self, String> {
@@ -325,8 +319,6 @@ mod tests {
         assert_eq!(id.len(), 36);
         assert_eq!(id.matches('-').count(), 4);
         assert_eq!(device_id(&dir), id, "the radio knows us again by it");
-        forget(&dir);
-        assert_ne!(device_id(&dir), id, "forgotten: a new one, so the radio pairs afresh");
         std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -32,21 +32,30 @@
     }
   }
 
-  /** The country a park is in, from its reference: POTA's prefix (VK-0123, US-4567), or WWFF's without the FF
-   *  (VKFF-0123). WWFF's few that differ from POTA's are put with them (KFF is US, VEFF is CA). */
-  const WWFF_AS_POTA: Record<string, string> = { K: "US", VE: "CA", DL: "DE", F: "FR", I: "IT", EA: "ES", PA: "NL", ON: "BE", OE: "AT" };
+  /** The country a park is in, from its reference: POTA's country code (AU-1961, JP-0123, US-4567), or WWFF's
+   *  prefix without the FF (VKFF-0123), put with POTA's code for the same country so a country is listed once. POTA's
+   *  older prefixes (VK-, JA-) are put there too. */
+  const AS_ISO: Record<string, string> = {
+    VK: "AU", ZL: "NZ", JA: "JP", K: "US", VE: "CA", DL: "DE", F: "FR", I: "IT", EA: "ES", PA: "NL", ON: "BE",
+    OE: "AT", G: "GB", HB: "CH", SP: "PL", OK: "CZ", OM: "SK", HA: "HU", S5: "SI", "9A": "HR", YO: "RO", LZ: "BG",
+    SV: "GR", OH: "FI", SM: "SE", LA: "NO", OZ: "DK", CT: "PT", XE: "MX", PY: "BR", ZS: "ZA", DU: "PH", HL: "KR",
+    BV: "TW", "9M": "MY", "4X": "IL", HS: "TH", BY: "CN", EI: "IE", GM: "GB", GW: "GB", GI: "GB",
+  };
   const COUNTRY_NAMES: Record<string, string> = {
-    VK: "Australia", ZL: "New Zealand", US: "United States", CA: "Canada", G: "England", GM: "Scotland", GW: "Wales",
-    GI: "Northern Ireland", EI: "Ireland", DE: "Germany", FR: "France", IT: "Italy", ES: "Spain", NL: "Netherlands",
-    BE: "Belgium", AT: "Austria", HB: "Switzerland", JA: "Japan", PY: "Brazil", ZS: "South Africa", SP: "Poland",
-    OK: "Czechia", OM: "Slovakia", HA: "Hungary", S5: "Slovenia", "9A": "Croatia", YO: "Romania", LZ: "Bulgaria",
-    SV: "Greece", OH: "Finland", SM: "Sweden", LA: "Norway", OZ: "Denmark", CT: "Portugal", XE: "Mexico", KH6: "Hawaii",
-    KL: "Alaska", VE: "Canada", DU: "Philippines", HL: "South Korea", BV: "Taiwan", "9M": "Malaysia", "4X": "Israel",
+    AU: "Australia", NZ: "New Zealand", US: "United States", CA: "Canada", GB: "United Kingdom", IE: "Ireland",
+    DE: "Germany", FR: "France", IT: "Italy", ES: "Spain", NL: "Netherlands", BE: "Belgium", AT: "Austria",
+    CH: "Switzerland", JP: "Japan", CN: "China", TH: "Thailand", BR: "Brazil", ZA: "South Africa", PL: "Poland",
+    CZ: "Czechia", SK: "Slovakia", HU: "Hungary", SI: "Slovenia", HR: "Croatia", RO: "Romania", BG: "Bulgaria",
+    GR: "Greece", FI: "Finland", SE: "Sweden", NO: "Norway", DK: "Denmark", PT: "Portugal", MX: "Mexico",
+    PH: "Philippines", KR: "South Korea", TW: "Taiwan", MY: "Malaysia", IL: "Israel", ID: "Indonesia", IN: "India",
+    SG: "Singapore", HK: "Hong Kong", VN: "Vietnam", AR: "Argentina", CL: "Chile", CO: "Colombia", PE: "Peru",
+    UY: "Uruguay", PR: "Puerto Rico", UA: "Ukraine", LT: "Lithuania", LV: "Latvia", EE: "Estonia", IS: "Iceland",
+    TR: "Turkey", EG: "Egypt", KE: "Kenya", NA: "Namibia", FJ: "Fiji", PG: "Papua New Guinea", NC: "New Caledonia",
   };
   function countryOf(reference: string): string {
     const m = /^([A-Z0-9]+?)(FF)?-/i.exec(reference.trim().toUpperCase());
     if (!m) return "";
-    return m[2] ? (WWFF_AS_POTA[m[1]] ?? m[1]) : m[1];
+    return AS_ISO[m[1]] ?? m[1];
   }
   const countryLabel = (c: string) => (COUNTRY_NAMES[c] ? `${COUNTRY_NAMES[c]} (${c})` : c);
   let filter = $state<Filter>(savedFilter());

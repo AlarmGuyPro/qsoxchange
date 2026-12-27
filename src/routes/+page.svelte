@@ -1881,8 +1881,14 @@
         settings.eqsl = lookups.eqsl;
         // The Keyer tab's changes, kept with the rest; dropped only once they're saved, so a failed save can be tried again.
         if (keyerDraft) settings.keyer = keyerDraft;
+        // The Radio tab's changes: connected (which keeps them) by the same Save.
+        if (rigDraft) {
+          await api.rigConnect(rigDraft);
+          settings.rig = rigDraft;
+        }
         await api.saveSettings($state.snapshot(settings) as Settings);
         keyerDraft = null;
+        rigDraft = null;
         clusterStatus = await api.clusterConnect(lookups.cluster);
         heardStatus = await api.heardStatus();
       } catch (e) {
@@ -1897,6 +1903,8 @@
 
   /** The Keyer tab's changes while Settings is open: its Save keeps them, Cancel drops them. */
   let keyerDraft: KeyerConfig | null = null;
+  /** The Radio tab's changes while Settings is open, not yet connected: its Save connects them, Cancel drops them. */
+  let rigDraft: Settings["rig"] | null = null;
 
   /** Save the voice keyer settings: from its dialog, a new recording or the repeat time. */
   async function saveKeyer(keyer: KeyerConfig) {
@@ -1981,6 +1989,7 @@
     try {
       await api.rigConnect(config);
       if (settings) settings.rig = config;
+      rigDraft = null;
       // From the setup guide's own window: closed. From Settings: it stays open, on the Radio tab.
       if (rigDialog) {
         rigDialog = false;
@@ -3071,6 +3080,7 @@
     onclose={() => {
       setupDialog = null;
       keyerDraft = null;
+      rigDraft = null;
       refocus();
     }}
   />
@@ -3105,7 +3115,7 @@
 <!-- Settings' Radio, Rotator, Antenna and Keyer tabs: the same panes as their windows, each with its own Connect or Save. -->
 {#snippet deviceTab(which: DeviceTab)}
   {#if settings && which === "radio"}
-    <RigDialog inline initial={settings.rig} status={rig} onconnect={connectRig} onclose={() => (setupDialog = null)} />
+    <RigDialog inline initial={settings.rig} status={rig} onconnect={connectRig} ondraft={(r) => (rigDraft = r)} onclose={() => (setupDialog = null)} />
   {:else if settings && which === "rotator"}
     <RotatorDialog inline initial={settings.rotator} status={rotator.status} onconnect={connectRotator} onclose={() => (setupDialog = null)} />
   {:else if settings && which === "antenna"}

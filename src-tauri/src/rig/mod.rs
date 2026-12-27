@@ -20,11 +20,9 @@ use tauri::{AppHandle, Emitter, Manager};
 
 pub const STATUS_EVENT: &str = "rig-status";
 
-/// Forget the IC-705's pairing on this side (a new device ID next time), and drop its link.
+/// Forget the IC-705 chosen: its link dropped, to be found and chosen afresh. This device's ID is kept: a new one
+/// was a stranger the radio ignored until it was put in Pairing Reception again, which made Forget the fault.
 pub async fn icom_forget(app: &AppHandle) {
-    if let Ok(dir) = app.path().app_config_dir() {
-        icom::forget(&dir);
-    }
     ble::disconnect(app).await;
 }
 

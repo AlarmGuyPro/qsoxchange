@@ -19,18 +19,30 @@
     initial,
     status,
     onconnect,
+    ondraft,
     onclose,
     inline = false,
   }: {
     initial: RigConfig;
     status: RigStatus;
     onconnect: (config: RigConfig) => void;
+    /** On a tab of Settings: the radio as edited, for the window's Save to connect (its Cancel drops it). */
+    ondraft?: (config: RigConfig) => void;
     onclose: () => void;
     /** Shown as a tab of Settings, not a window of its own. */
     inline?: boolean;
   } = $props();
 
   let config = $state<RigConfig>(untrack(() => $state.snapshot(initial)) as RigConfig);
+  // On a tab of Settings: each change goes to the window, whose Save connects it. (Connect, at the foot of a long
+  // pane, was missed: the window's Save, which didn't keep the radio, was the one tapped.)
+  const firstJson = untrack(() => JSON.stringify($state.snapshot(initial)));
+  $effect(() => {
+    if (!inline) return;
+    const now = $state.snapshot(config) as RigConfig;
+    if (JSON.stringify(now) !== firstJson) untrack(() => ondraft?.(now));
+  });
+  const connect = () => onconnect($state.snapshot(config) as RigConfig);
 
   const defaultPorts: Record<RigKind, number> = { none: 0, hamlib: 0, rigctld: 4532, flrig: 12345, tci: 50001, flex: 4992, ic705: 0 };
 
@@ -85,10 +97,12 @@
     // Kept so: the radio isn't reconnected to the one just forgotten.
     onconnect($state.snapshot(config) as RigConfig);
   }
+  /** Choosing the IC-705 connects to it: there's nothing else to set first, so no Connect to go looking for. */
   function pickBle(r: BleRadio) {
     forgotten = false;
     config.ble_address = r.address;
     config.ble_name = r.name || "IC-705";
+    connect();
   }
   const bauds = [4800, 9600, 19200, 38400, 57600, 115200];
 
@@ -279,8 +293,8 @@
       {/if}
       {#if forgotten}
         <p class="hint">
-          Forgotten. On the radio, delete QSOXchange from its paired devices too (MENU › SET › Bluetooth Set), then pair
-          afresh: Pairing Reception on the radio, Find my IC-705 here, and Connect.
+          Forgotten. Find my IC-705 and choose it to connect again: the radio still knows QSOXchange. Only if you deleted
+          QSOXchange on the radio, put it in Pairing Reception first (MENU › SET › Bluetooth Set).
         </p>
       {/if}
       {#if bleError}
@@ -300,12 +314,13 @@
       </label>
       <p class="hint">
         The first time: on the IC-705, MENU › SET › Bluetooth Set › &lt;&lt;Pairing Reception&gt;&gt;, then Find my IC-705
-        and Connect here, and accept QSOXchange on the radio. From then on it connects by itself. QSOXchange follows the
+        here (choosing it connects), and accept QSOXchange on the radio. From then on it connects by itself. QSOXchange follows the
         radio's frequency and mode, keys it, and sends CW with its keyer (in CW, with break-in on).
       </p>
       <p class="hint">
         Won't connect? The radio takes one Bluetooth data link at a time: disconnect any other phone or app using it.
-        Turning the radio's Bluetooth off and on clears a stuck link. If it still won't, Forget this IC-705 and pair afresh.
+        Turning the radio's Bluetooth off and on clears a stuck link. If the CI-V traffic below shows only → lines, the radio
+        doesn't know this phone: put it in Pairing Reception, and it lets QSOXchange in on the next try.
       </p>
       <details class="traffic" bind:open={trafficOpen}>
         <summary>CI-V traffic (for when something won't work)</summary>
@@ -399,7 +414,7 @@
 
   {#snippet footer()}
     {#if !inline}<button onclick={onclose}>Close</button>{/if}
-    <button class="primary" onclick={() => onconnect($state.snapshot(config) as RigConfig)}>
+    <button class="primary" onclick={connect}>
       {config.kind === "none" ? "Disconnect" : "Connect"}
     </button>
   {/snippet}
