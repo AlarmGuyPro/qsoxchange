@@ -167,8 +167,19 @@
     if (config.kind === "hamlib") untrack(loadHamlib);
   });
 
+  /** A TCI server, FLRig or rigctld runs on a computer, most often this one; a FlexRadio is on the network. Switching
+   * between them, the host isn't kept: the FlexRadio's own address, kept for TCI, was refused, and it didn't say why. */
+  const ON_A_COMPUTER: RigKind[] = ["tci", "flrig", "rigctld"];
+  const isLocal = (h: string) => ["127.0.0.1", "localhost", "::1"].includes(h.trim());
+  let lastKind = untrack(() => config.kind);
   function kindChanged() {
     if (defaultPorts[config.kind]) config.port = defaultPorts[config.kind];
+    if (ON_A_COMPUTER.includes(config.kind) && (lastKind === "flex" || !config.host.trim())) config.host = "127.0.0.1";
+    else if (config.kind === "flex" && (ON_A_COMPUTER.includes(lastKind) || !config.host.trim()) && (isLocal(config.host) || !config.host.trim())) {
+      config.host = "";
+      findRadios();
+    }
+    lastKind = config.kind;
   }
 
   function portChanged(e: Event) {
@@ -194,7 +205,7 @@
         {/if}
         <option value="rigctld">Hamlib rigctld already running</option>
         <option value="flrig">FLRig</option>
-        <option value="tci">TCI (cudaSDR, ExpertSDR, Thetis)</option>
+        <option value="tci">TCI (AetherSDR, cudaSDR, ExpertSDR, Thetis)</option>
         <option value="flex">FlexRadio (SmartSDR: 6000, 8000 and Aurora)</option>
       </select>
     </label>
@@ -380,8 +391,10 @@
       {/if}
       {#if config.kind === "tci"}
         <p class="hint">
-          Enable the TCI server in your SDR software. cudaSDR listens on port 50001, ExpertSDR on 40001.
-          The SDR pushes frequency and mode changes, so the entry line follows the radio instantly.
+          Enable the TCI server in your SDR software. cudaSDR listens on port 50001, ExpertSDR on 40001. Host is the
+          computer the SDR software runs on (127.0.0.1 if it's this one), not the radio's address. The SDR pushes frequency
+          and mode changes, so the entry line follows the radio instantly, and voice messages go to it over TCI, with no
+          sound device to set up.
         </p>
       {:else if config.kind === "flex"}
         <p class="hint">

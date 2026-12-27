@@ -902,6 +902,8 @@ export interface KeyerConfig {
   /** Key the radio through its connection; otherwise rely on its VOX. */
   ptt: boolean;
   ptt_delay_ms: number;
+  /** The messages' level as they play, in dB (-12 to +12). */
+  level_db?: number;
   /** Pause between the end of one CQ and the next when repeating. */
   repeat_ms: number;
   /** Run and S&P messages, F1 to F12. */

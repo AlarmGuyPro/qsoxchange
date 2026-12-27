@@ -26,6 +26,11 @@ const LEVEL_EVERY: Duration = Duration::from_millis(100);
 pub const KEYS: usize = 12;
 /// The longest a recording may run, in case it's never stopped.
 const MAX_RECORDING: Duration = Duration::from_secs(60);
+/// A recording's loudest moment once it's made: -1 dBFS, just under full scale, so every message goes out as loud as the
+/// next and none clips. A quiet microphone made quiet messages, low on the air.
+const NORMAL_PEAK: f32 = 0.89;
+/// At most this much louder (+24 dB): a recording barely above silence is brought up, but its hiss isn't made a roar.
+const MAX_BOOST: f32 = 16.0;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -56,6 +61,8 @@ pub struct KeyerConfig {
     pub ptt: bool,
     /// Pause between keying and starting the audio, for the radio to switch over.
     pub ptt_delay_ms: u64,
+    /// The messages' level as they play, in dB (-12 to +12), over TCI or the sound output: for each radio's own taste.
+    pub level_db: f32,
     /// Pause between the end of one CQ and the next when repeating.
     pub repeat_ms: u64,
     pub run: Vec<Message>,
@@ -75,6 +82,7 @@ impl Default for KeyerConfig {
             input: String::new(),
             ptt: true,
             ptt_delay_ms: 150,
+            level_db: 0.0,
             repeat_ms: 3000,
             run: messages([
                 "CQ", "Exch", "TU", "My call", "His call", "", "QRZ?", "Agn?", "Exch?", "", "", "",
@@ -159,6 +167,18 @@ pub fn load_mono(path: &Path, rate: u32) -> Result<Vec<f32>, String> {
     Ok(resample(&mono, from, rate))
 }
 
+/// The level a message plays at: `db` louder (or quieter), -12 to +12, and never past full scale.
+pub fn at_level(mut samples: Vec<f32>, db: f32) -> Vec<f32> {
+    let db = if db.is_finite() { db.clamp(-12.0, 12.0) } else { 0.0 };
+    if db != 0.0 {
+        let gain = 10f32.powf(db / 20.0);
+        for s in &mut samples {
+            *s = (*s * gain).clamp(-1.0, 1.0);
+        }
+    }
+    samples
+}
+
 /// Change the sample rate by linear interpolation: plenty for a voice message.
 pub fn resample(input: &[f32], from: u32, to: u32) -> Vec<f32> {
     if from == to || input.is_empty() {
@@ -179,7 +199,7 @@ pub fn resample(input: &[f32], from: u32, to: u32) -> Vec<f32> {
 }
 
 /// Play `path` on the named output (or the default) until it ends or `stop` is set.
-fn play_blocking(path: &Path, output: &str, stop: &AtomicBool) -> Result<(), String> {
+fn play_blocking(path: &Path, output: &str, level_db: f32, stop: &AtomicBool) -> Result<(), String> {
     use rodio::DeviceSinkBuilder;
     let mut sink = match output_devices().into_iter().find(|d| !output.is_empty() && device_name(d) == output) {
         Some(device) => DeviceSinkBuilder::from_device(device).and_then(|b| b.open_stream()),
@@ -192,7 +212,7 @@ fn play_blocking(path: &Path, output: &str, stop: &AtomicBool) -> Result<(), Str
     // the message to it first; otherwise a 44.1 kHz recording on a 24 kHz
     // device plays slow and low.
     let (channels, rate) = (sink.config().channel_count(), sink.config().sample_rate());
-    let mono = load_mono(path, rate.get())?;
+    let mono = at_level(load_mono(path, rate.get())?, level_db);
     let frames: Vec<f32> = mono
         .iter()
         .flat_map(|&s| std::iter::repeat_n(s, channels.get() as usize))
@@ -261,7 +281,11 @@ fn record_blocking(path: &Path, input: &str, stop: &AtomicBool, level: impl Fn(f
     }
     level(0.0);
     wav.finalize().map_err(|e| e.to_string())?;
-    if peak.max(window_peak) < SILENT {
+    let silent = peak.max(window_peak) < SILENT;
+    if !silent {
+        normalise_file(path, spec)?;
+    }
+    if silent {
         let _ = std::fs::remove_file(path);
         return Err(if cfg!(target_os = "macos") {
             "The recording was silent. Allow QSOXchange to use the microphone in System Settings → \
@@ -273,6 +297,32 @@ fn record_blocking(path: &Path, input: &str, stop: &AtomicBool, level: impl Fn(f
         });
     }
     Ok(())
+}
+
+/// The gain that brings `samples`' loudest to NORMAL_PEAK, no more than MAX_BOOST, and never quieter: a recording
+/// already loud enough is left as it is.
+fn normal_gain(samples: &[i16]) -> f32 {
+    let peak = samples.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0) as f32 / i16::MAX as f32;
+    if peak <= 0.0 { 1.0 } else { (NORMAL_PEAK / peak).clamp(1.0, MAX_BOOST) }
+}
+
+/// A recording just made, brought up to the normal level (see NORMAL_PEAK).
+fn normalise_file(path: &Path, spec: hound::WavSpec) -> Result<(), String> {
+    let samples: Vec<i16> = hound::WavReader::open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .into_samples::<i16>()
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    let gain = normal_gain(&samples);
+    if gain <= 1.0 {
+        return Ok(());
+    }
+    let mut wav = hound::WavWriter::create(path, spec).map_err(|e| format!("{}: {e}", path.display()))?;
+    for s in samples {
+        wav.write_sample((s as f32 * gain).round().clamp(i16::MIN as f32, i16::MAX as f32) as i16)
+            .map_err(|e| e.to_string())?;
+    }
+    wav.finalize().map_err(|e| e.to_string())
 }
 
 #[derive(Default)]
@@ -354,7 +404,8 @@ impl Keyer {
             let result = if cfg.ptt && rig.carries_audio() {
                 // A TCI server (AetherSDR, ExpertSDR, Thetis) takes the message as
                 // the transmit audio itself, keyed up by the same connection.
-                let decoded = tauri::async_runtime::spawn_blocking(move || load_mono(&path, crate::rig::tci::TX_RATE))
+                let level_db = cfg.level_db;
+                let decoded = tauri::async_runtime::spawn_blocking(move || load_mono(&path, crate::rig::tci::TX_RATE).map(|a| at_level(a, level_db)))
                     .await
                     .unwrap_or_else(|e| Err(e.to_string()));
                 match decoded {
@@ -401,8 +452,8 @@ async fn play_with_ptt(rig: &Rig, cfg: &KeyerConfig, path: PathBuf, stop: Arc<At
     if keyed {
         tokio::time::sleep(Duration::from_millis(cfg.ptt_delay_ms)).await;
     }
-    let output = cfg.output.clone();
-    let played = tauri::async_runtime::spawn_blocking(move || play_blocking(&path, &output, &stop))
+    let (output, level_db) = (cfg.output.clone(), cfg.level_db);
+    let played = tauri::async_runtime::spawn_blocking(move || play_blocking(&path, &output, level_db, &stop))
         .await
         .unwrap_or_else(|e| Err(e.to_string()));
     if keyed && let Err(e) = rig.ptt(false).await {
@@ -552,6 +603,46 @@ impl Keyer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_plays_at_its_level() {
+        let v = vec![0.1f32, -0.5, 0.9];
+        assert_eq!(at_level(v.clone(), 0.0), v);
+        let up = at_level(v.clone(), 6.0);
+        assert!((up[0] - 0.1995).abs() < 0.001 && (up[1] + 0.9976).abs() < 0.001, "{up:?}");
+        assert_eq!(up[2], 1.0, "never past full scale");
+        assert!((at_level(v.clone(), -6.0)[1] + 0.2506).abs() < 0.001);
+        assert!((at_level(v.clone(), 40.0)[0] - 0.398).abs() < 0.001, "no more than +12 dB");
+        assert_eq!(at_level(v.clone(), f32::NAN), v);
+    }
+
+    #[test]
+    fn a_quiet_recording_is_brought_up_and_a_loud_one_left() {
+        let quiet: Vec<i16> = [0, 1000, -3000, 2000].to_vec();
+        let g = normal_gain(&quiet);
+        assert!((3000.0 * g / i16::MAX as f32 - NORMAL_PEAK).abs() < 0.001, "peak to -1 dBFS");
+        assert_eq!(normal_gain(&[0, 32000, -100]), 1.0, "already loud: not made quieter");
+        assert_eq!(normal_gain(&[0, 20, -10]), MAX_BOOST, "near silence: no more than +24 dB");
+        assert_eq!(normal_gain(&[0, 0]), 1.0);
+    }
+
+    #[test]
+    fn a_recording_is_saved_at_the_normal_level() {
+        let path = std::env::temp_dir().join(format!("qsox-normal-{}.wav", std::process::id()));
+        let spec = hound::WavSpec { channels: 1, sample_rate: 8000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(&path, spec).unwrap();
+        for s in [0i16, 4000, -8000, 2000] {
+            w.write_sample(s).unwrap();
+        }
+        w.finalize().unwrap();
+        normalise_file(&path, spec).unwrap();
+        let back: Vec<i16> = hound::WavReader::open(&path).unwrap().into_samples::<i16>().map(Result::unwrap).collect();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(back.len(), 4);
+        assert!((back[2] as f32 / i16::MIN as f32 - NORMAL_PEAK).abs() < 0.01, "{back:?}");
+        // The shape is kept: each sample scaled alike.
+        assert!((back[1] as f32 / back[2] as f32 + 0.5).abs() < 0.001, "{back:?}");
+    }
 
     #[test]
     fn each_device_name_once_even_when_not_side_by_side() {

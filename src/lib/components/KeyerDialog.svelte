@@ -315,6 +315,14 @@
         </select>
       </label>
     </div>
+    <label class="level" title="How loud the messages go out, over TCI or the sound output: watch the radio's ALC. Recordings are saved at full level, so 0 dB suits most radios.">
+      Message level
+      <span>
+        <input type="range" min="-12" max="12" step="1" value={config.level_db ?? 0} oninput={(e) => (config.level_db = Number(e.currentTarget.value))} />
+        <b class="mono">{(config.level_db ?? 0) > 0 ? "+" : ""}{config.level_db ?? 0} dB</b>
+        {#if (config.level_db ?? 0) !== 0}<button type="button" onclick={() => (config.level_db = 0)}>0 dB</button>{/if}
+      </span>
+    </label>
     <div class="row">
       <label class="check">
         <input type="checkbox" bind:checked={config.ptt} />
@@ -420,6 +428,15 @@
     flex-direction: row;
     align-items: center;
     gap: 8px;
+  }
+  label.level span {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  label.level input[type="range"] {
+    flex: 1;
+    max-width: 320px;
   }
   label.small {
     flex: 0 0 auto;

@@ -27,6 +27,30 @@ pub async fn icom_forget(app: &AppHandle) {
 }
 
 /// The IC-705's CI-V traffic kept, for Settings › Radio.
+/// A connection refused, said as what it means: nothing at that address listens on that port. A TCI or FLRig host is the
+/// computer the program runs on, not the radio: the FlexRadio's address, kept from choosing FlexRadio before, was
+/// refused with "IO error: Connection refused (os error 61)", which didn't say so.
+fn refused(kind: RigKind, host: &str, e: String) -> String {
+    if !e.to_ascii_lowercase().contains("refused") {
+        return e;
+    }
+    let local = matches!(host.trim(), "127.0.0.1" | "localhost" | "::1");
+    let advice = match kind {
+        RigKind::Tci if local => "Turn the TCI server on in the SDR program (AetherSDR, ExpertSDR, Thetis) and check its port.",
+        RigKind::Tci => {
+            "Turn the TCI server on in the SDR program (AetherSDR, ExpertSDR, Thetis) and check its port. Host is the computer \
+             the SDR program runs on (127.0.0.1 if it's this one), not the radio's address."
+        }
+        RigKind::Flrig if local => "Start FLRig, and check its XML-RPC port (12345 unless it's been changed).",
+        RigKind::Flrig => "Start FLRig, and check its XML-RPC port. Host is the computer FLRig runs on (127.0.0.1 if it's this one).",
+        RigKind::Rigctld => "Start rigctld, and check its port (4532 unless it's been changed with -t).",
+        RigKind::Flex => "Check it's the FlexRadio's address: Find radios fills it in.",
+        _ => "",
+    };
+    let at = e.split(": ").next().unwrap_or(&e);
+    format!("{at}: nothing is listening there (connection refused). {advice}").trim_end().to_string()
+}
+
 pub fn icom_traffic() -> Vec<String> {
     icom::traffic()
 }
@@ -179,16 +203,20 @@ impl Client {
             }
             RigKind::Rigctld => rigctld::Client::connect(&cfg.host, cfg.port)
                 .await
-                .map(Client::Rigctld),
+                .map(Client::Rigctld)
+                .map_err(|e| refused(cfg.kind, &cfg.host, e)),
             RigKind::Flrig => flrig::Client::connect(&cfg.host, cfg.port)
                 .await
-                .map(Client::Flrig),
+                .map(Client::Flrig)
+                .map_err(|e| refused(cfg.kind, &cfg.host, e)),
             RigKind::Tci => tci::Client::connect(&cfg.host, cfg.port)
                 .await
-                .map(|c| Client::Tci(Box::new(c))),
+                .map(|c| Client::Tci(Box::new(c)))
+                .map_err(|e| refused(cfg.kind, &cfg.host, e)),
             RigKind::Flex => flex::Client::connect(&cfg.host, cfg.port)
                 .await
-                .map(|c| Client::Flex(Box::new(c))),
+                .map(|c| Client::Flex(Box::new(c)))
+                .map_err(|e| refused(cfg.kind, &cfg.host, e)),
             RigKind::Ic705 => {
                 let id = app.path().app_config_dir().map(|d| icom::device_id(&d)).map_err(|e| e.to_string())?;
                 icom::Client::connect(app, &cfg.ble_address, &id).await.map(|c| Client::Icom(Box::new(c)))
@@ -594,9 +622,23 @@ impl Rig {
 
 #[cfg(test)]
 mod tests {
-    use super::{Client, ModeNames, contest_mode, radio_mode, rigctld};
+    use super::{Client, ModeNames, RigKind, contest_mode, radio_mode, refused, rigctld};
     use std::sync::{Arc, Mutex};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    #[test]
+    fn a_refused_connection_says_what_to_check() {
+        let e = || "TCI server at 10.43.10.95:50001: IO error: Connection refused (os error 61)".to_string();
+        let said = refused(RigKind::Tci, "10.43.10.95", e());
+        assert!(said.starts_with("TCI server at 10.43.10.95:50001: nothing is listening there"), "{said}");
+        assert!(said.contains("not the radio's address"), "{said}");
+        assert!(!refused(RigKind::Tci, "127.0.0.1", e()).contains("radio's address"));
+        // Windows says it its own way.
+        let win = "FLRig at 127.0.0.1:12345: No connection could be made because the target machine actively refused it. (os error 10061)";
+        assert!(refused(RigKind::Flrig, "127.0.0.1", win.into()).contains("Start FLRig"));
+        // Anything else is as it was.
+        assert_eq!(refused(RigKind::Tci, "x", "TCI server at x:1 did not answer".into()), "TCI server at x:1 did not answer");
+    }
 
     #[test]
     fn a_logs_mode_as_each_radio_names_it() {
