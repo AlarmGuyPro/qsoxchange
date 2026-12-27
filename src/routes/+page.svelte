@@ -402,11 +402,11 @@
     spottedTest = test;
     clearTimeout(spottedTimer);
     spottedTimer = setTimeout(() => (spottedAlert = null), SPOTTED_MS);
-    if (document.hasFocus() && !test) return;
+    if (!outOfSight() && !test) return;
     // Not in front: the dock or taskbar, and a notification.
     getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {});
     try {
-      if ((await isPermissionGranted()) || (await requestPermission()) === "granted") {
+      if (await mayNotify()) {
         sendNotification({
           title: `${test ? "Test: " : ""}${s.call} spotted on ${s.freq_khz.toFixed(1)} kHz`,
           body: `By ${s.spotter} at ${hhmmUtc(s.time)}${s.comment ? ` · ${s.comment}` : ""}`,
@@ -508,13 +508,27 @@
     chirp("needed");
     clearTimeout(neededTimer);
     neededTimer = setTimeout(() => (neededAlert = null), SPOTTED_MS);
-    if (!document.hasFocus()) notifyNeeded(`${w.title === "CHASED" ? "Chased" : "Needed"}: ${w.call} on ${w.band}`, w.detail);
+    if (outOfSight()) notifyNeeded(`${w.title === "CHASED" ? "Chased" : "Needed"}: ${w.call} on ${w.band}`, w.detail);
+  }
+
+  /** QSOXchange isn't where you can see it, so an alert goes out as a notification too. On a phone, whether it's out
+   * of sight: its WebView rarely has the focus a computer's window does, so "not focused" was nearly always, and an
+   * alert asked for notifications in the middle of an activation. */
+  function outOfSight(): boolean {
+    return isMobile ? document.hidden : !document.hasFocus();
+  }
+
+  /** Whether a notification may be sent. A computer asks the first time; a phone never asks in the middle of an alert
+   * (Settings › DX cluster has Allow notifications, to be asked when you choose). */
+  async function mayNotify(): Promise<boolean> {
+    if (await isPermissionGranted()) return true;
+    return !isMobile && (await requestPermission()) === "granted";
   }
 
   async function notifyNeeded(title: string, body: string) {
     getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {});
     try {
-      if ((await isPermissionGranted()) || (await requestPermission()) === "granted") sendNotification({ title, body });
+      if (await mayNotify()) sendNotification({ title, body });
     } catch {
       // No notifications here: the alert in the window still shows.
     }

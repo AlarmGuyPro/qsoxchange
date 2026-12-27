@@ -2,6 +2,7 @@
 // and from About. A new one shows its notes, with Install, Not now and Skip this version. Install downloads and
 // installs it; then Restart now starts the new version (or it starts the next time QSOXchange opens). On Windows the
 // installer closes QSOXchange and opens it again itself.
+import { isMobile } from "$lib/platform";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { errorText } from "$lib/api";
@@ -69,6 +70,8 @@ export async function restartNow(): Promise<void> {
 /** Look for a newer version. `quiet` (at startup) says nothing unless one is found, and passes over a version
  * that was skipped. */
 export async function checkForUpdate(quiet: boolean): Promise<Update | null> {
+  // No updater on Android (it's the desktop's plugin): a new version there is a new APK, from About.
+  if (isMobile) return null;
   if (STORE_BUILD) {
     if (!quiet) {
       updates.message = "This copy is from the Microsoft Store, which installs new versions by itself.";

@@ -61,6 +61,8 @@
   import { open, save as saveDialog, ask } from "@tauri-apps/plugin-dialog";
   import { relaunch } from "@tauri-apps/plugin-process";
   import { openUrl } from "@tauri-apps/plugin-opener";
+  import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
+  import { isMobile } from "$lib/platform";
   import { api, dateTimeText, errorText, zoneLabel, type BackupConfig, type BackupStatus, type CloudStatus, type AdifFolderStatus, type ChatConfig, type ClubLogConfig, type ClusterConfig, type CodeListStatus, type ConnectionEntry, type LogView, type LotwConfig, type MergeSummary, type CtyStatus, type EqslConfig, type QrzConfig, type ScpStatus, type WsjtxConfig, type WsjtxStatus, WSJTX_STATUS_EVENT } from "$lib/api";
   import { listen } from "@tauri-apps/api/event";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -596,6 +598,19 @@
   function link(e: MouseEvent, url: string) {
     e.preventDefault();
     openUrl(url);
+  }
+
+  /** Notifications on a phone: asked for here, when you choose. */
+  let notifyAllowed = $state(false);
+  onMount(() => {
+    if (isMobile) isPermissionGranted().then((g) => (notifyAllowed = g)).catch(() => {});
+  });
+  async function allowNotifications() {
+    try {
+      notifyAllowed = (await isPermissionGranted()) || (await requestPermission()) === "granted";
+    } catch {
+      notifyAllowed = false;
+    }
   }
 </script>
 
@@ -1156,6 +1171,17 @@
       <input type="checkbox" bind:checked={cluster.alert_spotted} />
       Alert me when my own callsign is spotted: flashing in the DX cluster list, and in the Minimal view a SPOTTED alert in the corner (and a notification when QSOXchange isn't in front)
     </label>
+    {#if isMobile}
+      <!-- A phone asks for notifications here, when you choose, never in the middle of an alert. -->
+      <div class="row">
+        {#if notifyAllowed}
+          <span class="hint">Notifications are allowed: an alert shows as one while QSOXchange is out of sight.</span>
+        {:else}
+          <button onclick={allowNotifications}>Allow notifications</button>
+          <span class="hint">For alerts while QSOXchange is out of sight. Without them, alerts show only in QSOXchange.</span>
+        {/if}
+      </div>
+    {/if}
     <div class="row">
       <button
         onclick={() => window.dispatchEvent(new CustomEvent("qsox-test-spotted-alert"))}
