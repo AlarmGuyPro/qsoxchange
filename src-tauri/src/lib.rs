@@ -50,6 +50,7 @@ mod shared;
 mod settings;
 mod settings_backup;
 mod store;
+mod summits;
 mod tts;
 mod wsjtx;
 
@@ -90,6 +91,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(share::init())
         .plugin(device::init())
+        .plugin(rig::ble::init())
         // Closing the main window quits QSOXchange, popped-out panels and mission control with
         // it: they'd otherwise keep it running, with no way back to the log (and an uninstaller
         // would find it still running).
@@ -234,6 +236,9 @@ pub fn run() {
             commands::export_pota,
             commands::share_log,
             commands::keep_awake,
+            commands::font_scale,
+            commands::ble_scan,
+            commands::rig_traffic,
             commands::park_lookup,
             commands::parks_near,
             commands::ausparks_status,
@@ -251,6 +256,11 @@ pub fn run() {
             commands::park_spot,
             commands::park_spots,
             commands::park_twins,
+            commands::map_at,
+            commands::summits_status,
+            commands::summits_download,
+            commands::summits_near,
+            commands::summit_lookup,
             commands::pota_list_status,
             commands::pota_list_download,
             commands::export_adif,

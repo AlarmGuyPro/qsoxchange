@@ -28,6 +28,29 @@ export function segmentAt(band: string, khz: number): Segment | null {
 /** FT8 and FT4 dial frequencies (kHz); signals sit up to 3 kHz above. */
 const FT8 = [1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313, 144174];
 const FT4 = [3575.5, 7047.5, 10140, 14080, 18104, 21140, 24919, 28180, 50318, 144170];
+/** Where to start on a band in a mode, with nothing logged there yet (kHz): FT8's and FT4's dials, CW just inside its
+ * end of the band, phone where it's usually heard (SSB; FM at 146.500 on 2 m and 29.600 on 10 m). Null for a band
+ * that isn't planned here. */
+export function startKhz(band: string, mode: string): number | null {
+  const p = PLANS[band];
+  if (!p) return null;
+  const m = mode.toUpperCase();
+  const dialBands = ["160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m", "2m"];
+  const ft4Bands = ["80m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m", "2m"];
+  if (m === "FT8") return FT8[dialBands.indexOf(band)] ?? null;
+  if (m === "FT4") return ft4Bands.includes(band) ? FT4[ft4Bands.indexOf(band)] : null;
+  // 30 kHz in, or less where the CW part is narrower (17 m's ends at 18.095): never past its top 15 kHz.
+  if (m === "CW") return band === "60m" ? 5354 : p.lo + Math.min(30, p.cw - p.lo - 15);
+  if (m === "FM") return band === "2m" ? 146500 : band === "10m" ? 29600 : band === "6m" ? 52525 : null;
+  // No phone on 30 m.
+  const ssb: Record<string, number> = {
+    "160m": 1850, "80m": 3620, "60m": 5363, "40m": 7150, "20m": 14250, "17m": 18140,
+    "15m": 21250, "12m": 24950, "10m": 28450, "6m": 50150, "2m": 144200,
+  };
+  // Data modes other than FT8 and FT4 (RTTY, PSK) sit at the band's digital spot.
+  return ["SSB", "AM", "DIGITALVOICE"].includes(m) ? (ssb[band] ?? null) : band === "30m" ? 10140 : p.dig;
+}
+
 const near = (dials: number[], khz: number) => dials.some((d) => khz >= d - 0.2 && khz <= d + 3.2);
 
 /** Modes a spot's comment may name, as the general log's modes. */

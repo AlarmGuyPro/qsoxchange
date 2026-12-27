@@ -1,6 +1,6 @@
-//! The phone itself, on Android (gen/android/.../DevicePlugin.kt): the screen kept on through an activation, and the
-//! microphone asked for before a voice message is recorded. Elsewhere there's nothing to do: a computer's screen and
-//! microphone are its own settings' business.
+//! The phone itself, on Android (gen/android/.../DevicePlugin.kt): the screen kept on through an activation, its font
+//! size, and the microphone asked for before a voice message is recorded. Elsewhere there's nothing to do: a
+//! computer's screen and microphone are its own settings' business.
 
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{AppHandle, Runtime};
@@ -35,6 +35,28 @@ pub fn keep_awake<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<(), String
     {
         let _ = (app, on);
         Ok(())
+    }
+}
+
+/// The phone's own font size as a scale (1 is the standard size): 1 on a computer.
+pub fn font_scale<R: Runtime>(app: &AppHandle<R>) -> f64 {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        #[derive(serde::Deserialize)]
+        struct Scale {
+            scale: f64,
+        }
+        app.state::<Device<R>>()
+            .0
+            .run_mobile_plugin::<Scale>("fontScale", serde_json::json!({}))
+            .map(|s| s.scale)
+            .unwrap_or(1.0)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        1.0
     }
 }
 

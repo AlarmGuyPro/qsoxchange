@@ -178,7 +178,22 @@ pub fn park_ref(s: &str) -> Option<String> {
         && prefix.chars().all(|c| c.is_ascii_alphanumeric())
         && prefix.chars().any(|c| c.is_ascii_alphabetic());
     let number_ok = (4..=5).contains(&number.len()) && number.chars().all(|c| c.is_ascii_digit());
-    (prefix_ok && number_ok).then(|| format!("{prefix}-{number}"))
+    (prefix_ok && number_ok).then(|| format!("{prefix}-{number}")).or_else(|| siota_ref(&s))
+}
+
+/// A Silos on the Air reference in its usual form, VK-YND2, from VK-YND2, vkynd2 or VK YND2: VK, a hyphen, the
+/// silo's three letters and its state's digit. Taken wherever a park reference is: a silo is activated as a park
+/// is, and often with one.
+pub fn siota_ref(s: &str) -> Option<String> {
+    let s: String = s.split_whitespace().collect::<String>().to_ascii_uppercase();
+    let rest = s.strip_prefix("VK-").or_else(|| s.strip_prefix("VK"))?;
+    let b = rest.as_bytes();
+    (b.len() == 4 && b[..3].iter().all(u8::is_ascii_uppercase) && b[3].is_ascii_digit()).then(|| format!("VK-{rest}"))
+}
+
+/// A SiOTA silo (VK-YND2), as park_ref writes it.
+pub fn is_siota(reference: &str) -> bool {
+    siota_ref(reference).is_some_and(|r| r == reference.to_ascii_uppercase())
 }
 
 /// A WWFF reference (VKFF-0123, KFF-1234, ONFF-0001): a park reference whose prefix ends in FF. The rest
@@ -193,9 +208,11 @@ pub fn is_ausparks(reference: &str) -> bool {
     reference.split_once('-').is_some_and(|(prefix, _)| prefix.eq_ignore_ascii_case("AUS"))
 }
 
-/// The program a park reference belongs to: "POTA", "WWFF" or "AUSPARKS".
+/// The program a park reference belongs to: "POTA", "WWFF", "AUSPARKS" or "SIOTA".
 pub fn park_program(reference: &str) -> &'static str {
-    if is_ausparks(reference) {
+    if is_siota(reference) {
+        "SIOTA"
+    } else if is_ausparks(reference) {
         "AUSPARKS"
     } else if is_wwff(reference) {
         "WWFF"

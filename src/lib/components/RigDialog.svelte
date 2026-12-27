@@ -11,7 +11,9 @@
     type RigModel,
     type RigStatus,
     type SerialPort,
+    type BleRadio,
   } from "$lib/api";
+  import { isMobile } from "$lib/platform";
 
   let {
     initial,
@@ -30,7 +32,38 @@
 
   let config = $state<RigConfig>(untrack(() => $state.snapshot(initial)) as RigConfig);
 
-  const defaultPorts: Record<RigKind, number> = { none: 0, hamlib: 0, rigctld: 4532, flrig: 12345, tci: 50001, flex: 4992 };
+  const defaultPorts: Record<RigKind, number> = { none: 0, hamlib: 0, rigctld: 4532, flrig: 12345, tci: 50001, flex: 4992, ic705: 0 };
+
+  // The IC-705 over Bluetooth: radios found nearby (and paired before), to choose from.
+  let bleRadios = $state<BleRadio[] | null>(null);
+  let bleLooking = $state(false);
+  let bleError = $state("");
+  async function findBle() {
+    bleLooking = true;
+    bleError = "";
+    try {
+      bleRadios = await api.bleScan();
+      if (bleRadios.length === 1) pickBle(bleRadios[0]);
+    } catch (e) {
+      bleError = errorText(e);
+    } finally {
+      bleLooking = false;
+    }
+  }
+  /** The IC-705's CI-V traffic, shown while its section is open (again every two seconds). */
+  let traffic = $state<string[]>([]);
+  let trafficOpen = $state(false);
+  $effect(() => {
+    if (!trafficOpen) return;
+    const load = () => api.rigTraffic().then((t) => (traffic = t)).catch(() => {});
+    load();
+    const id = setInterval(load, 2000);
+    return () => clearInterval(id);
+  });
+  function pickBle(r: BleRadio) {
+    config.ble_address = r.address;
+    config.ble_name = r.name || "IC-705";
+  }
   const bauds = [4800, 9600, 19200, 38400, 57600, 115200];
 
   let models = $state<RigModel[]>([]);
@@ -114,7 +147,11 @@
       Connect via
       <select bind:value={config.kind} onchange={kindChanged}>
         <option value="none">No radio (manual band and mode)</option>
-        <option value="hamlib">Radio on a USB or serial port (Hamlib)</option>
+        {#if isMobile}
+          <option value="ic705">Icom IC-705 (Bluetooth)</option>
+        {:else}
+          <option value="hamlib">Radio on a USB or serial port (Hamlib)</option>
+        {/if}
         <option value="rigctld">Hamlib rigctld already running</option>
         <option value="flrig">FLRig</option>
         <option value="tci">TCI (cudaSDR, ExpertSDR, Thetis)</option>
@@ -199,6 +236,48 @@
           </p>
         {/if}
       {/if}
+    {:else if config.kind === "ic705"}
+      <div class="row">
+        <label>
+          Radio
+          <input readonly value={config.ble_address ? `${config.ble_name || "IC-705"} (${config.ble_address})` : "None chosen yet"} />
+        </label>
+        <button class="refresh" onclick={findBle} disabled={bleLooking} title="Look for the IC-705 over Bluetooth">
+          {bleLooking ? "Looking…" : "Find my IC-705"}
+        </button>
+      </div>
+      {#if bleError}
+        <p class="bad">{bleError}</p>
+      {:else if bleRadios && bleRadios.length === 0}
+        <p class="bad">No IC-705 answered. Check its Bluetooth is on (MENU › SET › Bluetooth Set › Bluetooth: ON) and it's close by.</p>
+      {:else if bleRadios && bleRadios.length > 1}
+        <div class="radios">
+          {#each bleRadios as r (r.address)}
+            <button class:on={r.address === config.ble_address} onclick={() => pickBle(r)}>{r.name || "Icom radio"} · {r.address}</button>
+          {/each}
+        </div>
+      {/if}
+      <label>
+        Poll interval (ms)
+        <input type="number" bind:value={config.poll_ms} min="100" max="5000" step="100" />
+      </label>
+      <p class="hint">
+        The first time: on the IC-705, MENU › SET › Bluetooth Set › &lt;&lt;Pairing Reception&gt;&gt;, then Find my IC-705
+        and Connect here, and accept QSOXchange on the radio. From then on it connects by itself. QSOXchange follows the
+        radio's frequency and mode, keys it, and sends CW with its keyer (in CW, with break-in on).
+      </p>
+      <details class="traffic" bind:open={trafficOpen}>
+        <summary>CI-V traffic (for when something won't work)</summary>
+        <p class="hint">
+          What QSOXchange sent the radio (→) and what came back (←) when tuning, keying or sending CW, newest last: FB is
+          the radio's yes, FA its no. A screenshot of this shows where it stopped.
+        </p>
+        {#if traffic.length}
+          <pre class="mono">{traffic.join("\n")}</pre>
+        {:else}
+          <p class="hint">Nothing yet: tune from QSOXchange (a band, a mode or a frequency), then look again.</p>
+        {/if}
+      </details>
     {:else if config.kind !== "none"}
       <div class="row">
         <label>Host <input bind:value={config.host} /></label>
@@ -296,6 +375,29 @@
     flex-direction: column;
     gap: 3px;
     font-size: 0.85rem;
+  }
+  .traffic pre {
+    max-height: 18em;
+    overflow: auto;
+    font-size: 0.75rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--readout-bg);
+    padding: 8px;
+    border-radius: 6px;
+  }
+  .traffic summary {
+    cursor: pointer;
+    color: var(--label);
+  }
+  .radios {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .radios button.on {
+    border-color: var(--accent);
+    color: var(--accent);
   }
   label.check {
     flex-direction: row;

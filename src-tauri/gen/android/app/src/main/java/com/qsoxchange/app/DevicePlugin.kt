@@ -8,6 +8,7 @@ import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Permission
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 
 @InvokeArg
@@ -15,12 +16,19 @@ class AwakeArgs {
   var on: Boolean = true
 }
 
-/** The phone itself: the screen kept on through an activation (while QSOXchange is in front), and the microphone,
- * asked for before a voice message is recorded (requestPermissions, from Tauri's Plugin, with "microphone"). */
+/** The phone itself: the screen kept on through an activation (while QSOXchange is in front), its font size, and the
+ * microphone, asked for before a voice message is recorded (requestPermissions, from Tauri's Plugin, with
+ * "microphone"). */
 @TauriPlugin(
   permissions = [Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone")],
 )
 class DevicePlugin(private val activity: Activity) : Plugin(activity) {
+  /** The phone's own font size (Settings › Display › Font size), as a scale: 1 is the standard size. */
+  @Command
+  fun fontScale(invoke: Invoke) {
+    invoke.resolve(JSObject().put("scale", activity.resources.configuration.fontScale.toDouble()))
+  }
+
   @Command
   fun keepAwake(invoke: Invoke) {
     val args = invoke.parseArgs(AwakeArgs::class.java)

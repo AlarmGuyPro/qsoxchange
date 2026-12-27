@@ -5,7 +5,7 @@
   import ActivationSummary from "./ActivationSummary.svelte";
   import ActivationPlan from "./ActivationPlan.svelte";
   import { api, errorText, type LogView } from "$lib/api";
-  import { isAusParks, isWwff, parkRefs, PARK_REF } from "$lib/exchange";
+  import { isAusParks, isSiota, isWwff, parkRefs, PARK_REF } from "$lib/exchange";
   import { locatorToLatLon } from "$lib/contestinfo";
   import { nextSunTimes } from "$lib/sun";
   import { parkData } from "$lib/parks.svelte";
@@ -45,12 +45,12 @@
   let onDay = $derived(counted.filter((q) => q.time.startsWith(day)));
   let mine = $derived(parkRefs(view.setup.sent_number));
 
-  /** AUSParks' ten can build up over visits: each AUSParks park's contacts across every log, looked up again as
-   *  contacts are logged. */
+  /** AUSParks' ten and SiOTA's three can build up over visits: each such park's or silo's contacts across every log,
+   *  looked up again as contacts are logged. */
   let ausTotals = $state<Record<string, number>>({});
   $effect(() => {
     void counted.length;
-    for (const p of mine.filter(isAusParks)) {
+    for (const p of mine.filter((r) => isAusParks(r) || isSiota(r))) {
       api
         .parkContactsTotal(p)
         .then((n) => (ausTotals = { ...ausTotals, [p]: n }))
@@ -58,12 +58,14 @@
     }
   });
 
+  const HF = ["160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m"];
+
   /** Each reference: its count toward what it needs, and when a POTA park got there. */
   let parks = $derived.by(() => {
     const refs = new Map<string, { n: number; at: string | null }>(mine.map((p) => [p, { n: 0, at: null }]));
     for (const q of counted) {
       for (const p of parkRefs(q.sent_exch)) {
-        const wwff = isWwff(p) || isAusParks(p);
+        const wwff = isWwff(p) || isAusParks(p) || isSiota(p);
         if (!wwff && !q.time.startsWith(day)) continue;
         const r = refs.get(p) ?? { n: 0, at: null };
         r.n++;
@@ -73,9 +75,12 @@
     }
     return [...refs].map(([park, r]) => {
       const aus = isAusParks(park);
+      const silo = isSiota(park);
       const wwff = isWwff(park);
-      const n = aus ? Math.max(r.n, ausTotals[park] ?? 0) : r.n;
-      return { park, ...r, n, wwff: wwff || aus, aus, needed: wwff ? (park.startsWith("VKFF-") ? 10 : 44) : 10 };
+      const n = aus || silo ? Math.max(r.n, ausTotals[park] ?? 0) : r.n;
+      // SiOTA: three contacts, any band and mode, one of them on HF (160m to 10m).
+      const hf = !silo || counted.some((q) => parkRefs(q.sent_exch).includes(park) && HF.includes(q.band));
+      return { park, ...r, n, wwff: wwff || aus || silo, aus, silo, hf, needed: silo ? 3 : wwff ? (park.startsWith("VKFF-") ? 10 : 44) : 10 };
     });
   });
   let hasPota = $derived(parks.some((p) => !p.wwff));
@@ -221,7 +226,7 @@
       {#each spottable as p (p)}
         <label class="check"
           ><input type="checkbox" bind:checked={spotPick[p]} />
-          {p} to {isWwff(p) ? "ParksnPeaks" : "POTA"}</label
+          {p} to {isWwff(p) || isSiota(p) ? "ParksnPeaks" : "POTA"}</label
         >
       {/each}
       {#each mine.filter(isAusParks) as p (p)}
@@ -264,18 +269,22 @@
   {#each parks as p (p.park)}
     <div
       class="park"
-      title={p.aus
+      title={p.silo
+        ? `${p.n} of the ${p.needed} contacts ${p.park} needs, one of them on HF, from every visit in your logs (SiOTA counts them over any number of activations)`
+        : p.aus
         ? `${p.n} of the ${p.needed} contacts ${p.park} needs, from every visit in your logs (AUSParks counts them over any number of visits)`
         : p.wwff
         ? `${p.n} of the ${p.needed} contacts ${p.park} needs, in this log (WWFF counts them over any number of activations)`
         : `${p.n} of the ${p.needed} contacts a UTC day needs for a valid POTA activation of ${p.park}`}
     >
       <span class="mono">{p.park}</span>
-      <span class="parkbar"><span class:done={p.n >= p.needed} style:width="{Math.min(100, (p.n / p.needed) * 100)}%"></span></span>
-      <b class:ok={p.n >= p.needed}>{p.n}</b>
+      <span class="parkbar"><span class:done={p.n >= p.needed && p.hf} style:width="{Math.min(100, (p.n / p.needed) * 100)}%"></span></span>
+      <b class:ok={p.n >= p.needed && p.hf}>{p.n}</b>
     </div>
     <p class="muted small">
-      {#if p.n >= p.needed}✓ Activated{p.at ? ` at ${hhmm(p.at)} UTC` : ""}{:else}{p.needed - p.n} more for {p.wwff ? `the ${p.needed}` : "a valid activation"}{/if}{p.aus
+      {#if p.n >= p.needed && p.hf}✓ Activated{p.at ? ` at ${hhmm(p.at)} UTC` : ""}{:else if p.n >= p.needed}One on HF still to make (160m to 10m){:else}{p.needed - p.n} more for {p.wwff ? `the ${p.needed}` : "a valid activation"}{/if}{p.silo
+        ? ` · SiOTA, every visit${p.hf ? "" : ", one on HF"}`
+        : p.aus
         ? " · AUSParks, every visit"
         : p.wwff
           ? " · WWFF, this log"

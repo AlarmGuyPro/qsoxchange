@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { api, errorText, isLocator, type ContestDef, type LogSetup, type ParkInfo } from "$lib/api";
+  import { api, errorText, isLocator, type ContestDef, type LogSetup, type ParkInfo, type SummitInfo } from "$lib/api";
   import { isWwff, parkProgram, parkRefs, programName, sentNumberProblem, summitRef } from "$lib/exchange";
   import { fromParks, locate, type Located } from "$lib/location";
   import { isMobile } from "$lib/platform";
+  import PlaceMap from "./PlaceMap.svelte";
 
   /** Starting an activation in the field, on one screen: park or summit, your call, where you are (the GPS, or the
    * park's listed position), and the nearest parks to choose from (with the same park in the other programs, for a
@@ -54,6 +55,44 @@
   let located = $state<Located | null>(null);
   let locating = $state(false);
   let near = $state<(ParkInfo & { km: number })[]>([]);
+  /** The summits near you, from SOTA's list (fetched the first time Summit is chosen). */
+  let summitsNear = $state<(SummitInfo & { km: number })[]>([]);
+  let summitNote = $state("");
+  let summitPicked = $state<SummitInfo | null>(null);
+  /** A place near you shown on a map, before (or instead of) choosing it. */
+  type Shown = { latitude: number; longitude: number; title: string; detail: string; refs: string[]; kind: Kind };
+  let mapFor = $state<Shown | null>(null);
+  function showPark(p: { name: string; km: number; refs: string[] }) {
+    const info = near.find((n) => p.refs.includes(n.reference) && n.latitude != null && n.longitude != null);
+    if (!info) return;
+    mapFor = {
+      latitude: info.latitude!,
+      longitude: info.longitude!,
+      title: p.name,
+      detail: [p.refs.join(" · "), info.kind, info.location].filter(Boolean).join(" · "),
+      refs: p.refs,
+      kind: "pota",
+    };
+  }
+  function showSummit(m: SummitInfo) {
+    mapFor = {
+      latitude: m.latitude,
+      longitude: m.longitude,
+      title: m.name,
+      detail: `${m.reference} · ${m.altitude_m} m · ${m.points} points · ${m.region}`,
+      refs: [m.reference],
+      kind: "sota",
+    };
+  }
+  function chooseShown() {
+    if (!mapFor) return;
+    if (mapFor.kind === "sota") refText = mapFor.refs[0];
+    else {
+      const place = places.find((p) => p.refs.join() === mapFor!.refs.join());
+      if (place && !placeOn(place)) choosePlace(place);
+    }
+    mapFor = null;
+  }
   let names = $state<Record<string, string>>({});
   let twins = $state<ParkInfo[]>([]);
   let note = $state("");
@@ -74,6 +113,7 @@
         grid = located.locator;
         near = await api.parksNear(located.latitude, located.longitude).catch(() => []);
         for (const p of near) names[p.reference] = p.name;
+        summitsNear = await api.summitsNear(located.latitude, located.longitude).catch(() => []);
         // Nothing typed yet: the nearest park, if you're in it (or nearly).
         if (kind === "pota" && !refText.trim() && places[0] && places[0].km <= 2) choosePlace(places[0]);
       }
@@ -87,13 +127,14 @@
     api
       .potaListStatus()
       .then(async (s) => {
-        if (s.count > 0) return;
-        note = "Getting the park lists (once, about 12 MB) to find the parks near you…";
+        // The park lists, once (and again for the silos, which an older copy didn't fetch).
+        if (s.count > 0 && s.silos > 0) return;
+        note = s.count > 0 ? "Getting SiOTA's silos, to find the silos near you…" : "Getting the park and silo lists (once, about 12 MB) to find the parks near you…";
         await api.potaListDownload();
         note = "";
         if (located) near = await api.parksNear(located.latitude, located.longitude).catch(() => []);
       })
-      .catch(() => (note = "The park lists couldn't be downloaded: type your park, and it's checked when there's internet."));
+      .catch(() => (note = "The park and silo lists couldn't be downloaded: type your park, and it's checked when there's internet."));
     findMe();
   });
 
@@ -108,7 +149,7 @@
       else if (!place) by.set(key, { name: p.name, km: p.km, refs: [p.reference] });
     }
     // POTA first, then WWFF, then AUSParks: the order they're sent in and spotted to.
-    const order = (r: string) => ["POTA", "WWFF", "AUSPARKS"].indexOf(parkProgram(r));
+    const order = (r: string) => ["POTA", "WWFF", "AUSPARKS", "SIOTA"].indexOf(parkProgram(r));
     for (const place of by.values()) place.refs.sort((a, b) => order(a) - order(b));
     return [...by.values()].sort((a, b) => a.km - b.km);
   });
@@ -131,6 +172,57 @@
     refText = next.join(", ");
   }
 
+  /** SOTA's summit list, fetched the first time Summit is chosen (about 25 MB), then the summits near you. */
+  let summitsAsked = false;
+  $effect(() => {
+    if (kind !== "sota" || summitsAsked) return;
+    summitsAsked = true;
+    api
+      .summitsStatus()
+      .then(async (st) => {
+        if (st.count === 0) {
+          summitNote = "Getting SOTA's summit list (once, about 25 MB) to find the summits near you…";
+          await api.summitsDownload();
+          summitNote = "";
+        }
+        const fix = untrack(() => located);
+        if (fix) summitsNear = await api.summitsNear(fix.latitude, fix.longitude).catch(() => []);
+      })
+      .catch(() => (summitNote = "SOTA's summit list couldn't be downloaded: type your summit, it's checked when there's internet."));
+  });
+
+  /** A summit typed or chosen: its name and height from the list, and the grid from it (as for a park, unless the GPS
+   * has you on it, within the activation zone's few hundred metres, or a grid was typed). */
+  $effect(() => {
+    const ref = summit;
+    if (!ref) {
+      summitPicked = null;
+      return;
+    }
+    let current = true;
+    api
+      .summitLookup(ref)
+      .then(async (info) => {
+        if (!current) return;
+        summitPicked = info;
+        if (!info || untrack(() => gridTyped)) return;
+        const fix = untrack(() => located);
+        const here = untrack(() => summitsNear.find((s) => s.reference === ref));
+        if (fix?.source === "device" && here && here.km < 0.3) {
+          grid = fix.locator;
+          gridFrom = "";
+          return;
+        }
+        const g = await api.locatorOf(info.latitude, info.longitude).catch(() => null);
+        if (current && g && !gridTyped) {
+          grid = g;
+          gridFrom = `From ${ref}'s summit, in SOTA's list.`;
+        }
+      })
+      .catch(() => {});
+    return () => (current = false);
+  });
+
   /** The grid follows the park chosen: its listed position's grid, unless the GPS puts you in the park already (its
    * fix is more exact than the park's middle) or a grid was typed. Away from the park (a GPS fix at home, or none),
    * the GPS's grid would be home's. */
@@ -152,7 +244,7 @@
       if (!g) g = (await fromParks(refs).catch(() => null))?.locator ?? "";
       if (current && g && !gridTyped) {
         grid = g;
-        gridFrom = `From ${info?.reference ?? first}'s listed position: check it, a park can cover several squares.`;
+        gridFrom = `From ${info?.reference ?? first}'s listed position: check it, you may be some way from it.`;
       }
     })();
     return () => (current = false);
@@ -250,6 +342,7 @@
                   </span>
                   <span class="km muted">{p.km < 1 ? "here" : `${Math.round(p.km)} km`}</span>
                 </button>
+                <button class="mapbtn" onclick={() => showPark(p)} aria-label="{p.name} on a map" title="On a map">🗺</button>
               </li>
             {/each}
           </ul>
@@ -259,8 +352,36 @@
       </section>
     {/if}
 
+    {#if kind === "sota"}
+      <section>
+        <h2>
+          Summits near you
+          <button class="small" onclick={findMe} disabled={locating}>{locating ? "Finding you…" : "Find me"}</button>
+        </h2>
+        {#if summitNote}<p class="muted">{summitNote}</p>{/if}
+        {#if summitsNear.length}
+          <ul class="list">
+            {#each summitsNear.slice(0, 8) as m (m.reference)}
+              <li>
+                <button class:on={summit === m.reference} onclick={() => (refText = m.reference)}>
+                  <span class="place">
+                    <span class="name">{m.name}</span>
+                    <span class="mono refs">{m.reference} · {m.altitude_m} m · {m.points} pt{m.points === 1 ? "" : "s"}</span>
+                  </span>
+                  <span class="km muted">{m.km < 0.3 ? "here" : m.km < 10 ? `${m.km.toFixed(1)} km` : `${Math.round(m.km)} km`}</span>
+                </button>
+                <button class="mapbtn" onclick={() => showSummit(m)} aria-label="{m.name} on a map" title="On a map">🗺</button>
+              </li>
+            {/each}
+          </ul>
+        {:else if !locating && !summitNote}
+          <p class="muted">{located ? "No summits within 30 km of here." : "Location isn't on, or there's no fix yet: type your summit, or press Find me."}</p>
+        {/if}
+      </section>
+    {/if}
+
     <label>
-      <span>{kind === "pota" ? "Your park (or parks)" : "Your summit"}</span>
+      <span>{kind === "pota" ? "Your park or silo (or several)" : "Your summit"}</span>
       <input
         class="mono big"
         bind:value={refText}
@@ -268,9 +389,12 @@
         autocapitalize="characters"
         autocomplete="off"
         spellcheck="false"
-        placeholder={kind === "pota" ? "AU-1961, VKFF-0195" : "VK2/HU-001"}
+        placeholder={kind === "pota" ? "AU-1961, VKFF-0195, VK-YND2" : "VK2/HU-001"}
       />
     </label>
+    {#if kind === "sota" && summitPicked}
+      <p class="muted small-note">{summitPicked.name} · {summitPicked.altitude_m} m · {summitPicked.points} points · {summitPicked.region}</p>
+    {/if}
     {#if kind === "pota" && refs.length}
       <ul class="chosen">
         {#each refs as r (r)}
@@ -331,6 +455,27 @@
     <button class="go" onclick={start} disabled={busy || !sent}>{busy ? "Starting…" : `Start${sent ? ` at ${sent}` : ""}`}</button>
     <button class="ghost" onclick={onother}>Another kind of log, or open one…</button>
   </footer>
+  {#if mapFor}
+    <div class="sheet" role="dialog" aria-modal="true" aria-label={mapFor.title}>
+      <header>
+        <button class="icon" onclick={() => (mapFor = null)} aria-label="Back">‹</button>
+        <h1>{mapFor.title}</h1>
+      </header>
+      <div class="body">
+        <p class="muted">{mapFor.detail}</p>
+        <PlaceMap
+          latitude={mapFor.latitude}
+          longitude={mapFor.longitude}
+          label={mapFor.title}
+          me={located ? { latitude: located.latitude, longitude: located.longitude } : null}
+        />
+      </div>
+      <footer>
+        <button class="go" onclick={chooseShown}>Choose {mapFor.refs.join(", ")}</button>
+        <button class="ghost" onclick={() => (mapFor = null)}>Back to the list</button>
+      </footer>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -510,6 +655,31 @@
     color: var(--fg);
     text-align: left;
     font-size: 1rem;
+  }
+  .list li {
+    display: flex;
+  }
+  .list li > button:first-child {
+    flex: 1;
+    min-width: 0;
+  }
+  .list .mapbtn {
+    flex: none;
+    width: 52px;
+    min-height: 52px;
+    padding: 0;
+    justify-content: center;
+    border-left: 1px solid var(--border);
+    font-size: 1.2rem;
+  }
+  .sheet {
+    position: fixed;
+    inset: 0;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    padding: inherit;
   }
   .list button.on {
     background: var(--highlight);

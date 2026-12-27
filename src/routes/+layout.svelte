@@ -2,6 +2,7 @@
   import "../app.css";
   // Apply the saved appearance before the first paint of the main page.
   import "$lib/theme.svelte";
+  import "$lib/textsize.svelte";
   import PanelWindow from "$lib/components/PanelWindow.svelte";
   import type { PanelId } from "$lib/components/ScorePanel.svelte";
 

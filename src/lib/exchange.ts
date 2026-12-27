@@ -27,6 +27,9 @@ export const sentHint: Record<string, string> = {
 export function parkRefs(text: string): string[] {
   const one = (s: string) => {
     const t = s.replace(/\s+/g, "").toUpperCase();
+    // A SiOTA silo: VK-YND2, typed vkynd2 too.
+    const silo = /^VK-?([A-Z]{3}\d)$/.exec(t);
+    if (silo) return `VK-${silo[1]}`;
     const m = /^([A-Z0-9]{1,4}?)-?(\d{4,5})$/.exec(t);
     return m && /[A-Z]/.test(m[1]) ? `${m[1]}-${m[2]}` : null;
   };
@@ -55,14 +58,19 @@ export const isWwff = (ref: string) => /^[A-Z0-9]{1,2}FF-?\d/.test(ref.toUpperCa
 /** An AUSParks reference (AUS-0133): Australia's own park program, from 1 January 2027. POTA's are AU-. */
 export const isAusParks = (ref: string) => /^AUS-?\d/.test(ref.toUpperCase());
 
+/** A SiOTA silo (VK-YND2): Silos on the Air, Australia's wheat-belt silos. Logged beside parks, often with one. */
+export const isSiota = (ref: string) => /^VK-?[A-Z]{3}\d$/.test(ref.toUpperCase());
+
 /** A park reference's program. */
-export const parkProgram = (ref: string): "POTA" | "WWFF" | "AUSPARKS" => (isAusParks(ref) ? "AUSPARKS" : isWwff(ref) ? "WWFF" : "POTA");
+export const parkProgram = (ref: string): "POTA" | "WWFF" | "AUSPARKS" | "SIOTA" =>
+  isSiota(ref) ? "SIOTA" : isAusParks(ref) ? "AUSPARKS" : isWwff(ref) ? "WWFF" : "POTA";
 
 /** A program's name as shown. */
-export const programName = (p: string) => (p === "AUSPARKS" ? "AUSParks" : p === "WWFF" ? "WWFF (VKFF)" : "POTA");
+export const programName = (p: string) => (p === "SIOTA" ? "SiOTA" : p === "AUSPARKS" ? "AUSParks" : p === "WWFF" ? "WWFF (VKFF)" : "POTA");
 
-/** A park reference, POTA's (US-1234) or WWFF's (VKFF-0195): a prefix of up to four letters and digits, and four or five digits. */
-export const PARK_REF = /^(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,4}-?\d{4,5}$/;
+/** A park reference: POTA's (US-1234) or WWFF's (VKFF-0195), a prefix of up to four letters and digits, and four or
+ * five digits; or a SiOTA silo's (VK-YND2), VK and the silo's three letters and state digit. */
+export const PARK_REF = /^(?:(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,4}-?\d{4,5}|VK-?[A-Z]{3}\d)$/;
 
 /** What's wrong with the exchange you send, if anything. The full lists of states and
  * sections are checked on the received side; here only the shape is. */

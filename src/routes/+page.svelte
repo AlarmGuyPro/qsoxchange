@@ -2586,6 +2586,7 @@
     <FieldView
       {view}
       radioKhz={rig.connected && rig.freq_hz != null ? rig.freq_hz / 1000 : null}
+      radioMode={rig.connected ? (rig.rig_mode ?? null) : null}
       notice={showNotice ? notice : ""}
       {noticeIsError}
       onlog={logQso}
@@ -2595,6 +2596,7 @@
       onmenu={(e) => toggleMenu("log", e)}
       onsettings={openSetup}
       onnew={() => ((quickStart = true), (quickHidden = false))}
+      onsave={saveQso}
     />
   {:else if view}
     <main style:grid-template-columns={noSide ? "minmax(0, 1fr)" : `minmax(0, 1fr) 8px ${sideWidth}px`}>

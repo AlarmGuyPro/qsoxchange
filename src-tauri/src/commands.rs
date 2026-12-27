@@ -144,6 +144,8 @@ pub struct AppState {
     pub voice_dir: PathBuf,
     /// POTA parks and WWFF references looked up, their maps, and POTA's list of parks.
     pub parks: crate::parks::Parks,
+    /// SOTA's summits, kept for the field.
+    pub summits: crate::summits::Summits,
     pub scp: Mutex<Scp>,
     pub scp_path: PathBuf,
     pub cty: Mutex<Cty>,
@@ -194,6 +196,7 @@ impl AppState {
             keyer: Keyer::default(),
             voice_dir: config_dir.join("voice"),
             parks: crate::parks::Parks::new(config_dir),
+            summits: crate::summits::Summits::new(config_dir),
             scp: Mutex::new(Scp::load(&scp_path)),
             scp_path,
             cty: Mutex::new(Cty::load(&cty_path)),
@@ -2701,6 +2704,12 @@ pub fn park_map(state: State<AppState>, reference: String) -> Option<crate::park
     state.parks.map(&reference)
 }
 
+/// The map around a position (a silo, a summit, where you are), its tiles fetched first if there's internet.
+#[tauri::command]
+pub async fn map_at(state: State<'_, AppState>, latitude: f64, longitude: f64) -> CmdResult<Option<crate::parks::ParkMap>> {
+    Ok(state.parks.map_at(latitude, longitude, &qrz_agent()).await)
+}
+
 /// A park near a position, and how far its listed position is.
 #[derive(Serialize)]
 pub struct NearPark {
@@ -2769,15 +2778,64 @@ pub async fn pota_list_download(state: State<'_, AppState>) -> CmdResult<crate::
             .await
             .map_err(fail)
     }
-    let (pota, vkff, aus) = tokio::join!(
+    let (pota, vkff, aus, silos) = tokio::join!(
         get(crate::parks::POTA_LIST_URL, "The POTA park list"),
         get(crate::parks::VKFF_LIST_URL, "The VKFF park list"),
-        get(crate::parks::AUSPARKS_LIST_URL, "The AUSParks park list")
+        get(crate::parks::AUSPARKS_LIST_URL, "The AUSParks park list"),
+        get(crate::parks::SIOTA_LIST_URL, "The SiOTA silo list")
     );
     state.parks.install_list(&pota?)?;
     state.parks.install_vkff(&vkff?)?;
     state.parks.install_ausparks(&aus?)?;
+    // The silos are a bonus: without them (ParksnPeaks down) the parks are still kept, and they're fetched next time.
+    if let Err(e) = silos.and_then(|t| state.parks.install_siota(&t)) {
+        eprintln!("SiOTA silos: {e}");
+    }
     Ok(state.parks.list_status())
+}
+
+/// SOTA's summit list kept here: how many summits, and when it was fetched.
+#[tauri::command(async)]
+pub fn summits_status(state: State<AppState>) -> crate::summits::SummitsStatus {
+    state.summits.status()
+}
+
+/// Fetch SOTA's summit list (about 25 MB) and keep it, for the summits near you in the field.
+#[tauri::command]
+pub async fn summits_download(state: State<'_, AppState>) -> CmdResult<crate::summits::SummitsStatus> {
+    let fail = |e: reqwest::Error| crate::http::describe("SOTA's summit list", e);
+    let text = crate::http::client()
+        .get(crate::summits::SUMMITS_URL)
+        .header(reqwest::header::USER_AGENT, qrz_agent())
+        .timeout(std::time::Duration::from_secs(300))
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(fail)?
+        .text()
+        .await
+        .map_err(fail)?;
+    state.summits.install(&text)
+}
+
+/// A summit near you, and how far it is.
+#[derive(Serialize)]
+pub struct SummitNear {
+    #[serde(flatten)]
+    summit: crate::summits::Summit,
+    km: f64,
+}
+
+/// The summits nearest a position (within 30 km), closest first.
+#[tauri::command(async)]
+pub fn summits_near(state: State<AppState>, latitude: f64, longitude: f64) -> Vec<SummitNear> {
+    state.summits.near(latitude, longitude, 30.0, 10).into_iter().map(|(summit, km)| SummitNear { summit, km }).collect()
+}
+
+/// A summit by its reference, from the list kept here.
+#[tauri::command(async)]
+pub fn summit_lookup(state: State<AppState>, reference: String) -> Option<crate::summits::Summit> {
+    state.summits.lookup(&reference)
 }
 
 /// The same park in the other program (a POTA park's VKFF reference, or the other way), for a two-fer.
@@ -2882,6 +2940,24 @@ pub fn share_log(app: AppHandle, state: State<AppState>) -> CmdResult<Vec<String
     }
     crate::share::share(&app, &paths, &format!("QSOXchange log: {name}"))?;
     Ok(files.into_iter().map(|(f, _)| f).collect())
+}
+
+/// The IC-705's CI-V traffic kept (last messages each way, in hex), for when something won't work.
+#[tauri::command]
+pub fn rig_traffic() -> Vec<String> {
+    crate::rig::icom_traffic()
+}
+
+/// The Icom radios nearby over Bluetooth (and those paired before), for choosing the IC-705 (the Android app).
+#[tauri::command]
+pub async fn ble_scan(app: AppHandle) -> CmdResult<Vec<crate::rig::ble::Device>> {
+    crate::rig::ble::scan(&app).await
+}
+
+/// The phone's own font size, as a scale (1 standard): the app's text follows it. 1 on a computer.
+#[tauri::command(async)]
+pub fn font_scale(app: AppHandle) -> f64 {
+    crate::device::font_scale(&app)
 }
 
 /// Keep the screen on through an activation (a phone or tablet; nothing on a computer).

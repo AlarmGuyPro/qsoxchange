@@ -3,12 +3,29 @@
   import ActivationPanel from "./ActivationPanel.svelte";
   import SummitPanel from "./SummitPanel.svelte";
   import ParkSpots from "./ParkSpots.svelte";
-  import { api, defaultRst, errorText, type CheckResult, type LogView, type ParkSpot, type QsoInput, type QsoRow } from "$lib/api";
+  import PlaceMap from "./PlaceMap.svelte";
+  import { locate } from "$lib/location";
+  import { api, defaultRst, errorText, qsoOf, type CheckResult, type LogView, type ParkSpot, type Qso, type QsoInput, type QsoRow } from "$lib/api";
   import { bandOfKhz, parseFreqKhz } from "$lib/bands";
+  import { startKhz } from "$lib/bandplan";
+  import { countdown } from "$lib/countdown";
+  import { setHue, setTheme, theme } from "$lib/theme.svelte";
+  import { scale, setTextSize, TEXT_SIZES, textSize } from "$lib/textsize.svelte";
+
+  /** A size bigger or smaller than the one in use, from the choices (BIGGER, SMALLER). */
+  function stepSize(step: 1 | -1) {
+    const sizes = TEXT_SIZES.map(([s]) => s).filter((s): s is number => typeof s === "number");
+    const now = scale();
+    const next = step > 0 ? sizes.find((s) => s > now + 0.01) : [...sizes].reverse().find((s) => s < now - 0.01);
+    setTextSize(next ?? (step > 0 ? sizes.at(-1)! : sizes[0]));
+  }
+
+  /** Accent colours to choose with a tap (hue; null is the standard amber), and the slider for any other. */
+  const ACCENTS: [string, number | null][] = [["Amber", null], ["Green", 140], ["Teal", 180], ["Blue", 215], ["Violet", 275], ["Red", 0]];
   import { parkRefs } from "$lib/exchange";
   import { isMobile } from "$lib/platform";
-  import { describeFieldCommands, FIELD_HELP, parseFieldCommand, type FieldCommand } from "$lib/fieldcmd";
-  import { isAusParks } from "$lib/exchange";
+  import { describeFieldCommands, FIELD_HELP, multipleCalls, parseFieldCommand, type FieldCommand } from "$lib/fieldcmd";
+  import { isAusParks, isSiota } from "$lib/exchange";
 
   /** The log on a phone or tablet, out in the field: a big entry card (call, their park or summit, reports, band and
    * mode), the contacts newest first, and the activation's progress and the park spots beside them on a tablet, or a
@@ -16,6 +33,7 @@
   let {
     view,
     radioKhz = null,
+    radioMode = null,
     notice = "",
     noticeIsError = false,
     onlog,
@@ -25,9 +43,12 @@
     onmenu,
     onsettings,
     onnew,
+    onsave,
   }: {
     view: LogView;
     radioKhz?: number | null;
+    /** The connected radio's mode, as Hamlib names it (USB, CW, PKTUSB…): the log's follows it. */
+    radioMode?: string | null;
     /** The last thing said (logged, an error): shown under the top bar for a moment. */
     notice?: string;
     noticeIsError?: boolean;
@@ -41,6 +62,8 @@
     onsettings: () => void;
     /** Start another activation (the quick start). */
     onnew?: () => void;
+    /** A contact changed (a NOTE added to it): as the edit window saves it. */
+    onsave?: (qso: Qso, was: Qso) => Promise<void>;
   } = $props();
 
   const pota = $derived(view.contest.number_rules === "pota");
@@ -87,6 +110,77 @@
   const rst = $derived(defaultRst(mode));
   const freqKhz = $derived(parseFreqKhz(freqText));
 
+  /** The kHz box being typed in: the radio's readings don't overwrite it meanwhile. */
+  let freqEditing = $state(false);
+  /** A frequency typed in the kHz box (Enter, or leaving it): the radio goes there, in the mode it's in. */
+  function freqChosen() {
+    freqEditing = false;
+    const khz = parseFreqKhz(freqText);
+    if (khz != null && khz !== radioKhz) tuneRadio(khz);
+  }
+
+  /** A radio connected (the IC-705 over Bluetooth, say): the band, mode and frequency follow it. */
+  $effect(() => {
+    const khz = radioKhz;
+    if (khz == null || untrack(() => freqEditing)) return;
+    untrack(() => {
+      freqText = String(khz);
+      const b = bandOfKhz(khz);
+      if (b && view.contest.bands.includes(b)) band = b;
+    });
+  });
+  $effect(() => {
+    const m = radioMode?.toUpperCase();
+    if (!m) return;
+    untrack(() => {
+      const modes = view.contest.modes;
+      const data = m.startsWith("PKT");
+      // A data mode on the radio: the log's data mode, as chosen (FT8, FT4…), or FT8.
+      const want = data
+        ? (["FT8", "FT4", "RTTY", "PSK31", "JS8"].includes(mode) ? mode : "FT8")
+        : m === "USB" || m === "LSB"
+          ? "SSB"
+          : m === "CWR"
+            ? "CW"
+            : m === "RTTYR"
+              ? "RTTY"
+              : m === "DV"
+                ? "DIGITALVOICE"
+                : m;
+      if (modes.includes(want) && want !== mode) mode = want;
+    });
+  });
+  /** Tune the radio (when there's one) to what was typed or tapped: a band, a mode, a frequency, a park spot. Said
+   * as it's done, and said if the radio wouldn't. */
+  function tuneRadio(khz: number, m?: string) {
+    if (radioKhz == null) return;
+    const what = `${(khz / 1000).toFixed(3)} MHz${m ? `, ${m}` : ""}`;
+    sayHere(`Radio to ${what}…`);
+    api
+      .rigTune(khz * 1000, m ?? null)
+      .then((tuned) => sayHere(tuned ? `Radio on ${what}.` : "The radio isn't connected now."))
+      .catch((e) => sayHere(`The radio didn't tune to ${what}: ${errorText(e)}`));
+  }
+
+  /** A band chosen: with a radio, it goes there too, back where this log last worked the band, or where the mode
+   * usually starts on it (14.074 for FT8, 14.030 for CW, 14.250 for SSB). */
+  function chooseBand(b: string) {
+    band = b;
+    if (radioKhz == null) return;
+    const last = view.qsos.findLast((q) => q.band === b && q.freq_khz != null);
+    const khz = last?.freq_khz ?? startKhz(b, mode);
+    if (khz != null) tuneRadio(khz, mode);
+    else sayHere(`Tune the radio to ${b} by hand: there's no usual place for ${mode} there.`);
+  }
+
+  /** A mode chosen: with a radio, it changes mode where it is, but for FT8 and FT4, which go to their frequency. */
+  function chooseMode(m: string) {
+    mode = m;
+    if (radioKhz == null) return;
+    const dial = m === "FT8" || m === "FT4" ? startKhz(band, m) : null;
+    tuneRadio(dial ?? radioKhz, m);
+  }
+
   // A frequency typed puts the band where it is.
   $effect(() => {
     const b = freqKhz != null ? bandOfKhz(freqKhz) : null;
@@ -99,8 +193,10 @@
     const el = e.currentTarget;
     const at = el.selectionStart;
     const text = el.value.toUpperCase();
-    // Word by word: in "7.144 CW" the frequency keeps its point; in "VK2ABC.P" the call gets its slash.
-    call = /^(SPOT|SPME)/.test(text) ? text : text.replace(/\S+/g, (w) => (/[A-Z]/.test(w) ? w.replace(/\./g, "/") : w));
+    // A note or a spot's comment as typed, after its command word; a call in capitals. Word by word: in "7.144 CW"
+    // the frequency keeps its point; in "VK2ABC.P" the call gets its slash.
+    const words = /^(NOTES?|SPOT|SPOTME|SPME)\s/.exec(text);
+    call = words ? words[1] + el.value.slice(words[1].length) : text.replace(/\S+/g, (w) => (/[A-Z]/.test(w) ? w.replace(/\./g, "/") : w));
     error = "";
     el.value = call;
     if (at != null) el.setSelectionRange(at, at);
@@ -153,13 +249,20 @@
     parseFieldCommand(call, { bands: view.contest.bands, modes: view.contest.modes, freqKhz: freqKhz ?? radioKhz ?? lastFreq, now: new Date(now) }),
   );
 
+  /** Several calls typed at once, with commas: each logged as its own contact. */
+  const severalCalls = $derived(cmds ? null : multipleCalls(call));
+
   async function apply(list: FieldCommand[]) {
     for (const c of list) {
-      if (c.kind === "band") band = c.band;
-      else if (c.kind === "mode") mode = c.mode;
+      // A band or mode alone tunes the radio there; with a frequency in the same line, the frequency does.
+      const withFreq = list.some((x) => x.kind === "freq");
+      if (c.kind === "band") withFreq ? (band = c.band) : chooseBand(c.band);
+      else if (c.kind === "mode") withFreq ? (mode = c.mode) : chooseMode(c.mode);
       else if (c.kind === "freq") {
         freqText = String(c.khz);
         band = c.band;
+        const m = list.find((x) => x.kind === "mode");
+        tuneRadio(c.khz, m?.kind === "mode" ? m.mode : mode);
       } else if (c.kind === "time") nextTime = c.time;
       else if (c.kind === "now") nextTime = null;
       else if (c.kind === "help") help = !help;
@@ -168,10 +271,18 @@
         if (!last) return sayHere("There's no contact to take out.");
         await ondelete(last.id);
         sayHere(`Took out ${last.call} (${hhmm(last.time)}).`);
+      } else if (c.kind === "note") {
+        const last = view.qsos.reduce<QsoRow | null>((a, q) => (!a || q.id > a.id ? q : a), null);
+        if (!last || !onsave) return sayHere("There's no contact to put the note on yet.");
+        const was = qsoOf(last);
+        await onsave({ ...was, comment: was.comment ? `${was.comment}; ${c.text}` : c.text }, was);
+        sayHere(`Noted on ${last.call}: “${c.text}”.`);
       } else if (c.kind === "spot") await spot(c.comment);
       else if (c.kind === "share") await share();
+      else if (c.kind === "theme") setTheme(c.mode);
+      else if (c.kind === "size") stepSize(c.step);
     }
-    if (!list.some((c) => ["spot", "undo", "help", "share"].includes(c.kind))) sayHere(`Now: ${describeFieldCommands(list)}.`);
+    if (!list.some((c) => ["spot", "undo", "help", "share", "note", "theme", "size"].includes(c.kind))) sayHere(`Now: ${describeFieldCommands(list)}.`);
   }
 
   /** The screen kept on through an activation (as long as QSOXchange is in front): a choice kept on this device. */
@@ -214,7 +325,7 @@
   }
   const shareWhat = $derived(
     pota
-      ? `The upload files for ${mine.filter((r) => !isAusParks(r)).join(" and ") || "your park"} (one for each park and UTC day), and the whole log as ADIF.`
+      ? `The upload files for ${mine.filter((r) => !isAusParks(r)).join(" and ") || "your park"} (one for each, and each UTC day for POTA), and the whole log as ADIF.`
       : sota
         ? "The whole log as ADIF: what the SOTA database, or your own logbook, takes."
         : "The whole log as ADIF, for your own logbook.",
@@ -247,7 +358,7 @@
     void band;
     void mode;
     void theirRef;
-    if (c.length < 3 || untrack(() => cmds)) {
+    if (c.length < 3 || untrack(() => cmds) || c.includes(",")) {
       check = null;
       checkedFor = "";
       return;
@@ -269,8 +380,8 @@
   const shown = $derived(checkedFor === call.trim() ? check : null);
   const country = $derived(shown?.dx?.country.country ?? shown?.place?.country ?? "");
 
-  /** The last contact logged here, for a moment: Undo takes it out again. */
-  let undo = $state<{ id: number; call: string } | null>(null);
+  /** The last contacts logged here (one, or several typed at once), for a moment: Undo takes them out again. */
+  let undo = $state<{ ids: number[]; call: string } | null>(null);
   let undoTimer: ReturnType<typeof setTimeout> | undefined;
 
   async function log(e?: Event) {
@@ -285,6 +396,32 @@
         busy = false;
         call = "";
         callInput?.focus();
+      }
+      return;
+    }
+    const several = multipleCalls(c);
+    if (several) {
+      busy = true;
+      error = "";
+      try {
+        const before = new Set(view.qsos.map((q) => q.id));
+        // Each its own contact, at the same time, band, mode and reports.
+        const base = { ...input(), name: "", rcvd_locator: "" };
+        for (const one of several) await onlog({ ...base, call: one });
+        await tick();
+        const added = view.qsos.filter((q) => !before.has(q.id)).map((q) => q.id);
+        clearTimeout(undoTimer);
+        undo = added.length ? { ids: added, call: several.join(", ") } : null;
+        undoTimer = setTimeout(() => (undo = null), 8000);
+        call = theirRef = sentRst = rcvdRst = name = comment = "";
+        nextTime = null;
+        p2p = more = false;
+        check = null;
+        callInput?.focus();
+      } catch (err) {
+        error = errorText(err);
+      } finally {
+        busy = false;
       }
       return;
     }
@@ -308,7 +445,7 @@
       await tick();
       const added = view.qsos.find((q) => !before.has(q.id) && q.call === c);
       clearTimeout(undoTimer);
-      undo = added ? { id: added.id, call: c } : null;
+      undo = added ? { ids: [added.id], call: c } : null;
       undoTimer = setTimeout(() => (undo = null), 8000);
       call = theirRef = sentRst = rcvdRst = name = comment = "";
       nextTime = null;
@@ -324,10 +461,10 @@
 
   async function undoLast() {
     if (!undo) return;
-    const { id } = undo;
+    const { ids } = undo;
     undo = null;
     clearTimeout(undoTimer);
-    await ondelete(id);
+    for (const id of ids) await ondelete(id);
   }
 
   /** A park spot tapped: the activator's call, park, band and frequency on the card (for a park-to-park). */
@@ -336,6 +473,7 @@
     theirRef = s.reference;
     p2p = true;
     freqText = s.freq_khz.toString();
+    tuneRadio(s.freq_khz, s.mode.toUpperCase());
     const m = s.mode.toUpperCase();
     if (view.contest.modes.includes(m)) mode = m;
     tab = "log";
@@ -358,6 +496,20 @@
   const showRef = $derived(p2p || !!theirRef.trim());
   const today = $derived(new Date().toISOString().slice(0, 10));
   const onDay = $derived(view.qsos.filter((q) => !q.dupe && q.time.startsWith(today)).length);
+
+  /** AUSParks' and SiOTA's contacts in every log (their count builds over visits), looked up as contacts are logged. */
+  let totals = $state<Record<string, number>>({});
+  $effect(() => {
+    void view.qsos.length;
+    for (const r of untrack(() => mine).filter((r) => isAusParks(r) || isSiota(r))) {
+      api
+        .parkContactsTotal(r)
+        .then((n) => (totals = { ...totals, [r]: n }))
+        .catch(() => {});
+    }
+  });
+  /** How far the activation is from counting: the header's countdown (null for a log that isn't one). */
+  const toGo = $derived(activation ? countdown(sota ? "sota" : "pota", mine, view.qsos, today, totals) : null);
   const parksWorked = $derived(new Set(view.qsos.flatMap((q) => parkRefs(q.park || (pota ? q.rcvd_exch : "")))));
 
   const utc = $derived(new Date(now).toISOString().slice(11, 16));
@@ -371,8 +523,38 @@
   });
 
   /** On a phone, one pane at a time; on a tablet, the log and the side pane (activation or spots) together. */
-  let tab = $state<"log" | "activation" | "spots">("log");
-  const side = $derived(tab === "spots" ? "spots" : "activation");
+  let tab = $state<"log" | "activation" | "spots" | "map">("log");
+  const side = $derived(tab === "spots" ? "spots" : tab === "map" ? "map" : "activation");
+
+  /** The activation's place for the map: its first park or silo with a position, or its summit. */
+  let place = $state<{ latitude: number; longitude: number; label: string } | null>(null);
+  let placeChecked = $state(false);
+  /** Where you are, looked for when the map's shown. */
+  let me = $state<{ latitude: number; longitude: number } | null>(null);
+  $effect(() => {
+    if (side !== "map") return;
+    const refs = [...mine];
+    let current = true;
+    (async () => {
+      let found: typeof place = null;
+      if (sota && refs[0]) {
+        const s = await api.summitLookup(refs[0]).catch(() => null);
+        if (s) found = { latitude: s.latitude, longitude: s.longitude, label: `${s.reference} ${s.name}` };
+      } else {
+        const infos = await api.parkLookup(refs).catch(() => []);
+        const i = infos.findIndex((p) => p?.latitude != null && p.longitude != null);
+        const info = i >= 0 ? infos[i] : null;
+        if (info) found = { latitude: info.latitude!, longitude: info.longitude!, label: `${info.reference} ${info.name}` };
+      }
+      if (current) {
+        place = found;
+        placeChecked = true;
+      }
+      const here = await locate().catch(() => null);
+      if (current && here) me = { latitude: here.latitude, longitude: here.longitude };
+    })();
+    return () => (current = false);
+  });
   const hhmm = (t: string) => t.slice(11, 16);
 </script>
 
@@ -388,7 +570,24 @@
       {/if}
     </div>
     {#if onnew}<button class="icon" onclick={onnew} aria-label="Start another activation" title="Start another activation">＋</button>{/if}
-    <span class="count" title="Contacts today (UTC)"><b>{onDay}</b> today</span>
+    {#if toGo}
+      <button
+        class="count togo"
+        class:done={toGo.done}
+        onclick={() => (tab = "activation")}
+        title={toGo.each.map((e) => `${e.ref}: ${e.have} of ${e.need}`).join(" · ") + " (the activation's pane has more)"}
+      >
+        {#if toGo.done}
+          <b>✓</b><span class="word">counts</span>
+        {:else if toGo.hf}
+          <b>1</b><span class="word">on HF</span>
+        {:else}
+          <b>{toGo.left}</b><span class="word">to go</span>
+        {/if}
+      </button>
+    {:else}
+      <span class="count" title="Contacts today (UTC)"><b>{onDay}</b><span class="word">today</span></span>
+    {/if}
     <span class="utc mono" title="UTC">{utc}<small>Z</small></span>
     <button class="icon" onclick={onsettings} aria-label="Settings" title="Settings">⚙</button>
   </header>
@@ -454,17 +653,27 @@
           <div class="picker">
             <div class="chips" role="radiogroup" aria-label="Band">
               {#each view.contest.bands as b (b)}
-                <button type="button" role="radio" aria-checked={band === b} class:on={band === b} onclick={() => (band = b)}>{b}</button>
+                <button type="button" role="radio" aria-checked={band === b} class:on={band === b} onclick={() => chooseBand(b)}>{b}</button>
               {/each}
             </div>
             <div class="chips" role="radiogroup" aria-label="Mode">
               {#each view.contest.modes as m (m)}
-                <button type="button" role="radio" aria-checked={mode === m} class:on={mode === m} onclick={() => (mode = m)}>{m}</button>
+                <button type="button" role="radio" aria-checked={mode === m} class:on={mode === m} onclick={() => chooseMode(m)}>{m}</button>
               {/each}
             </div>
             <label class="freq">
               <span>kHz</span>
-              <input class="mono" bind:value={freqText} inputmode="decimal" placeholder={radioKhz ? String(radioKhz) : "14285"} autocomplete="off" />
+              <input
+                class="mono"
+                bind:value={freqText}
+                inputmode="decimal"
+                enterkeyhint="go"
+                placeholder={radioKhz ? String(radioKhz) : "14285"}
+                autocomplete="off"
+                onfocus={() => (freqEditing = true)}
+                onblur={freqChosen}
+                onkeydown={(e) => e.key === "Enter" && (e.preventDefault(), (e.currentTarget as HTMLInputElement).blur())}
+              />
             </label>
           </div>
         {/if}
@@ -480,6 +689,8 @@
             <span class="bad">{error}</span>
           {:else if cmds}
             <span class="cmd">↵ {describeFieldCommands(cmds, new Date(now))}</span>
+          {:else if severalCalls}
+            <span class="cmd">↵ Log {severalCalls.length} contacts: {severalCalls.join(", ")}</span>
           {:else if shown}
             {#if shown.result.dupe}<span class="bad">Dupe: worked on {band} {mode} already</span>
             {:else if shown.previous.length}<span class="warn">Worked {shown.previous.length}× before</span>{/if}
@@ -532,7 +743,7 @@
             </label>
           {/if}
           <button type="submit" class="log" class:apply={!!cmds} disabled={!call.trim() || busy} aria-label={cmds ? "Apply" : "Log"}
-            >{cmds ? (cmds.some((c) => c.kind === "spot") ? "Spot" : "Go") : "⬆"}</button
+            >{cmds ? (cmds.some((c) => c.kind === "spot") ? "Spot" : "Go") : severalCalls ? `×${severalCalls.length}` : "⬆"}</button
           >
         </div>
       </form>
@@ -542,9 +753,20 @@
       <div class="seg">
         <button class:on={side === "activation"} onclick={() => (tab = "activation")}>Activation</button>
         <button class:on={side === "spots"} onclick={() => (tab = "spots")}>Spots</button>
+        <button class:on={side === "map"} onclick={() => (tab = "map")}>Map</button>
       </div>
       <div class="sidebody">
-        {#if side === "spots"}
+        {#if side === "map"}
+          <div class="pad">
+            {#if place}
+              <PlaceMap latitude={place.latitude} longitude={place.longitude} label={place.label} {me} />
+            {:else if placeChecked}
+              <p class="muted">
+                {mine.length ? `${mine.join(", ")}: no position known yet. With internet, Refresh details (in the Activation tab's park card, or the log setup) keeps it for the field.` : "This log has no park, silo or summit to show."}
+              </p>
+            {/if}
+          </div>
+        {:else if side === "spots"}
           <ParkSpots {band} worked={(r) => parksWorked.has(r)} onwork={workSpot} />
         {:else if pota}
           <ActivationPanel {view} {radioKhz} {onpark} />
@@ -553,13 +775,59 @@
         {:else}
           <p class="muted pad">This log isn't a park or summit activation: start one with ＋.</p>
         {/if}
-        {#if side !== "spots"}
+        {#if side === "activation"}
+          <div class="display">
+            <b>Display</b>
+            <div class="themes" role="radiogroup" aria-label="Theme">
+              <button role="radio" aria-checked={theme.mode === "dark"} class:on={theme.mode === "dark"} onclick={() => setTheme("dark")}>☾ Dark</button>
+              <button role="radio" aria-checked={theme.mode === "light"} class:on={theme.mode === "light"} onclick={() => setTheme("light")}
+                >☀ Light, for bright sun</button
+              >
+            </div>
+            <span class="sub">Size of everything</span>
+            <div class="sizes" role="radiogroup" aria-label="Size">
+              {#each TEXT_SIZES as [size, label] (label)}
+                <button
+                  role="radio"
+                  aria-checked={textSize.choice === size}
+                  class:on={textSize.choice === size}
+                  style:font-size={typeof size === "number" ? `${0.85 * size}rem` : undefined}
+                  onclick={() => setTextSize(size)}>{label}{size === "phone" && textSize.phone !== 1 ? ` (${Math.round(textSize.phone * 100)}%)` : ""}</button
+                >
+              {/each}
+            </div>
+            <span class="sub">Accent colour</span>
+            <div class="accents" role="radiogroup" aria-label="Accent colour">
+              {#each ACCENTS as [label, hue] (label)}
+                <button
+                  role="radio"
+                  aria-checked={theme.hue === hue}
+                  aria-label={label}
+                  title={label}
+                  class="swatch"
+                  class:on={theme.hue === hue}
+                  style:background={hue === null ? "hsl(35 100% 59%)" : `hsl(${hue} 70% 50%)`}
+                  onclick={() => setHue(hue)}
+                ></button>
+              {/each}
+            </div>
+            <input
+              class="hue"
+              type="range"
+              min="0"
+              max="360"
+              step="1"
+              value={theme.hue ?? 35}
+              aria-label="Accent colour, any shade"
+              oninput={(e) => setHue(Number(e.currentTarget.value))}
+            />
+          </div>
           <label class="awake">
             <input type="checkbox" bind:checked={awake} />
-            <span><b>Keep the screen on</b><span class="muted"> while QSOXchange is in front: no unlocking between contacts. Off saves the battery.</span></span>
+            <span><b>Keep the screen on</b>{" "}<span class="muted">while QSOXchange is in front: no unlocking between contacts. Off saves the battery.</span></span>
           </label>
         {/if}
-        {#if side !== "spots" && view.qsos.length}
+        {#if side === "activation" && view.qsos.length}
           <div class="share">
             <div>
               <b>When you're done</b>
@@ -577,6 +845,7 @@
     <button class:on={tab === "log"} onclick={() => (tab = "log")}>Log</button>
     <button class:on={tab === "activation"} onclick={() => (tab = "activation")}>{activation ? "Activation" : "Info"}</button>
     <button class:on={tab === "spots"} onclick={() => (tab = "spots")}>Spots</button>
+    <button class:on={tab === "map"} onclick={() => (tab = "map")}>Map</button>
   </nav>
 </div>
 
@@ -635,6 +904,77 @@
     font-weight: 700;
     color: var(--accent);
     font-size: 1.05rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Bigger sizes (or a small phone) leave the header less room: the words go before anything overlaps. */
+  header {
+    container-type: inline-size;
+  }
+  .count {
+    white-space: nowrap;
+  }
+  /* The word after the number ("to go", "today"): a space of its own, as a leading one in the markup is dropped. */
+  .count .word {
+    margin-left: 0.3em;
+  }
+  /* The countdown: tapped, the activation's pane, with each reference's count. */
+  .togo {
+    min-height: 44px;
+    padding: 0 10px;
+    border-radius: 10px;
+    background: transparent;
+    border: 1px solid var(--border);
+    box-shadow: none;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+  .togo b {
+    color: var(--accent);
+    font-size: 1.25rem;
+  }
+  .togo.done {
+    border-color: var(--ok);
+  }
+  .togo.done b {
+    color: var(--ok);
+  }
+  @container (max-width: 380px) {
+    .count .word {
+      display: none;
+    }
+    header {
+      gap: 6px;
+      padding: 8px 6px;
+    }
+    header .icon {
+      min-width: 40px;
+    }
+  }
+  /* Tighter still (the biggest sizes): the clock goes from the header (the entry's ⏱ pill has it), for your call. */
+  @container (max-width: 330px) {
+    .utc {
+      display: none;
+    }
+  }
+  /* The log's rows keep the call whole: first the contact's number goes, then its band (the band pill has it). */
+  .qsos {
+    container-type: inline-size;
+  }
+  @container (max-width: 360px) {
+    .qsos .n {
+      display: none;
+    }
+    .qsos button {
+      gap: 9px;
+      padding: 6px 10px;
+    }
+  }
+  @container (max-width: 300px) {
+    .qsos .b {
+      display: none;
+    }
   }
   .refs {
     font-size: 0.85rem;
@@ -840,6 +1180,97 @@
     background: var(--primary);
     border: 1px solid var(--primary-border);
     color: var(--primary-fg);
+  }
+  .display {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 10px 0 0;
+    padding: 12px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .themes {
+    display: flex;
+    gap: 8px;
+  }
+  .themes button {
+    flex: 1;
+    min-height: 44px;
+    border-radius: 8px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .themes button.on {
+    background: var(--primary);
+    border-color: var(--primary-border);
+    color: var(--primary-fg);
+  }
+  .sub {
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-bottom: -4px;
+  }
+  .sizes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .sizes button {
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 8px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--fg);
+    box-shadow: none;
+  }
+  .sizes button.on {
+    background: var(--primary);
+    border-color: var(--primary-border);
+    color: var(--primary-fg);
+    font-weight: 700;
+  }
+  .accents {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .swatch {
+    width: 40px;
+    height: 40px;
+    min-height: 0;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    box-shadow: none;
+  }
+  .swatch.on {
+    border-color: var(--fg);
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+  .hue {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 14px;
+    margin: 4px 0;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: linear-gradient(to right, hsl(0 90% 55%), hsl(60 90% 55%), hsl(120 70% 45%), hsl(180 80% 45%), hsl(240 85% 62%), hsl(300 80% 55%), hsl(360 90% 55%));
+  }
+  .hue::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 2px solid var(--fg);
+    background: var(--accent);
+    box-shadow: 0 0 4px rgb(0 0 0 / 0.6);
   }
   .awake {
     display: flex;

@@ -22,6 +22,8 @@ use std::time::Duration;
 pub const POTA_LIST_URL: &str = "https://pota.app/all_parks_ext.csv";
 /// VKFF's parks (WWFF in Australia), from ParksnPeaks: names and positions.
 pub const VKFF_LIST_URL: &str = "https://parksnpeaks.org/api/assets?asset_type=wwff%20park";
+/// SiOTA's silos, from ParksnPeaks likewise: codes, names and positions.
+pub const SIOTA_LIST_URL: &str = "https://parksnpeaks.org/api/assets?asset_type=silo";
 /// AUSParks' active parks: what its directory's Download CSV gives with no filters, in the same form as the one built in.
 pub const AUSPARKS_LIST_URL: &str = "https://ausparks.com/parks.php?status=active&download=csv";
 const POTA_SPOT_URL: &str = "https://api.pota.app/spot/";
@@ -38,7 +40,7 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 #[serde(default)]
 pub struct ParkInfo {
     pub reference: String,
-    /// "POTA", "WWFF" or "AUSPARKS".
+    /// "POTA", "WWFF", "AUSPARKS" or "SIOTA".
     pub program: String,
     pub name: String,
     /// "National Park", where the program says.
@@ -58,6 +60,10 @@ pub struct ParkMap {
     pub tiles: Vec<MapTile>,
     pub x: f64,
     pub y: f64,
+    /// The map's top left corner in world pixels at `zoom`, so anywhere else (you, say) can be put on it too.
+    pub left: f64,
+    pub top: f64,
+    pub zoom: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -72,6 +78,9 @@ pub struct MapTile {
 pub struct ListStatus {
     pub count: usize,
     pub updated: Option<String>,
+    /// SiOTA's silos (counted in `count` too): none until their list is fetched, which an older copy hadn't.
+    #[serde(default)]
+    pub silos: usize,
 }
 
 pub struct Parks {
@@ -84,6 +93,8 @@ pub struct Parks {
     vkff: Mutex<Option<Arc<HashMap<String, ParkInfo>>>>,
     /// AUSParks' list: the one loaded from a file, else the one built in.
     aus: Mutex<Option<Arc<HashMap<String, ParkInfo>>>>,
+    /// SiOTA's silos, from their file the first time they're wanted.
+    silos: Mutex<Option<Arc<HashMap<String, ParkInfo>>>>,
 }
 
 /// AUSParks' directory as built in (its "Download CSV" of active parks).
@@ -93,7 +104,7 @@ impl Parks {
     pub fn new(config_dir: &Path) -> Self {
         let dir = config_dir.join("parks");
         let known = std::fs::read_to_string(dir.join("parks.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        Parks { dir, known: Mutex::new(known), list: Mutex::new(None), vkff: Mutex::new(None), aus: Mutex::new(None) }
+        Parks { dir, known: Mutex::new(known), list: Mutex::new(None), vkff: Mutex::new(None), aus: Mutex::new(None), silos: Mutex::new(None) }
     }
 
     pub fn aus_path(&self) -> PathBuf {
@@ -117,7 +128,7 @@ impl Parks {
             .and_then(|m| m.modified())
             .ok()
             .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
-        ListStatus { count: self.aus_list().len(), updated }
+        ListStatus { count: self.aus_list().len(), updated, silos: 0 }
     }
 
     /// Keep a newer AUSParks list, from its directory's Download CSV, if it reads as one.
@@ -137,6 +148,7 @@ impl Parks {
         match program {
             "AUSPARKS" => self.aus_list(),
             "WWFF" => self.vkff_list(),
+            "SIOTA" => self.silo_list(),
             _ => self.pota_list(),
         }
     }
@@ -169,6 +181,32 @@ impl Parks {
         list
     }
 
+    pub fn silo_path(&self) -> PathBuf {
+        self.dir.join("siota_silos.json")
+    }
+
+    fn silo_list(&self) -> Arc<HashMap<String, ParkInfo>> {
+        let mut guard = self.silos.guard();
+        if let Some(list) = guard.as_ref() {
+            return list.clone();
+        }
+        let list = Arc::new(std::fs::read_to_string(self.silo_path()).map(|t| parse_siota_list(&t)).unwrap_or_default());
+        *guard = Some(list.clone());
+        list
+    }
+
+    /// Keep a newly downloaded list of SiOTA's silos, if it reads as one.
+    pub fn install_siota(&self, text: &str) -> Result<(), String> {
+        let list = parse_siota_list(text);
+        if list.len() < 100 {
+            return Err("The SiOTA silo list didn't download properly: try again later".into());
+        }
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        std::fs::write(self.silo_path(), text).map_err(|e| format!("Couldn't keep the SiOTA silo list: {e}"))?;
+        *self.silos.guard() = Some(Arc::new(list));
+        Ok(())
+    }
+
     /// The downloaded lists: how many parks (POTA's, VKFF's and AUSParks', not counting the AUSParks list built in),
     /// and when the oldest was fetched (None until all three are here).
     pub fn list_status(&self) -> ListStatus {
@@ -180,7 +218,8 @@ impl Parks {
         }
         .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
         let aus_count = if aus.is_some() { self.aus_list().len() } else { 0 };
-        ListStatus { count: self.pota_list().len() + self.vkff_list().len() + aus_count, updated }
+        let silos = self.silo_list().len();
+        ListStatus { count: self.pota_list().len() + self.vkff_list().len() + aus_count + silos, updated, silos }
     }
 
     /// Keep a newly downloaded VKFF list, if it reads as one.
@@ -201,7 +240,7 @@ impl Parks {
         let Some(r) = rules::park_ref(reference) else { return Vec::new() };
         let Some(me) = self.lookup(std::slice::from_ref(&r)).pop().flatten() else { return Vec::new() };
         let mine = rules::park_program(&r);
-        let others: Vec<_> = ["POTA", "WWFF", "AUSPARKS"].into_iter().filter(|p| *p != mine).map(|p| self.list_for(p)).collect();
+        let others: Vec<_> = ["POTA", "WWFF", "AUSPARKS", "SIOTA"].into_iter().filter(|p| *p != mine).map(|p| self.list_for(p)).collect();
         let name = simple_name(&me.name);
         let mut out: Vec<(f64, ParkInfo)> = others
             .iter()
@@ -223,7 +262,7 @@ impl Parks {
     /// program, so AUSParks' many small parks don't crowd out the others.
     pub fn near(&self, lat: f64, lon: f64, within_km: f64, limit: usize) -> Vec<(ParkInfo, f64)> {
         let mut out = Vec::new();
-        for list in [self.pota_list(), self.vkff_list(), self.aus_list()] {
+        for list in [self.pota_list(), self.vkff_list(), self.aus_list(), self.silo_list()] {
             let mut some: Vec<(ParkInfo, f64)> = list
                 .values()
                 .filter_map(|p| {
@@ -271,6 +310,7 @@ impl Parks {
                     .or_else(|| list.get(&r).cloned())
                     .or_else(|| self.vkff_list().get(&r).cloned())
                     .or_else(|| self.aus_list().get(&r).cloned())
+                    .or_else(|| self.silo_list().get(&r).cloned())
             })
             .collect()
     }
@@ -291,18 +331,39 @@ impl Parks {
     /// The map kept for a park, if it has a position and its tiles are here.
     pub fn map(&self, reference: &str) -> Option<ParkMap> {
         let info = self.lookup(&[reference.to_string()]).pop()??;
-        let (px, py) = world_pixel(info.latitude?, info.longitude?, MAP_ZOOM);
+        self.map_of(info.latitude?, info.longitude?, false)
+    }
+
+    /// The map around any position (a silo, a summit, where you are): the tiles not kept yet fetched first, if
+    /// there's internet. Without them, what's kept, with blanks.
+    pub async fn map_at(&self, lat: f64, lon: f64, agent: &str) -> Option<ParkMap> {
+        let client = crate::http::builder().user_agent(agent).timeout(TIMEOUT).build().unwrap_or_default();
+        self.fetch_tiles(&client, lat, lon).await;
+        self.map_of(lat, lon, true)
+    }
+
+    /// The 3 × 3 tiles around a position, from those kept: all of them, or (`gaps`) what's there.
+    fn map_of(&self, lat: f64, lon: f64, gaps: bool) -> Option<ParkMap> {
+        let (px, py) = world_pixel(lat, lon, MAP_ZOOM);
         let (tx, ty) = ((px / 256.0).floor() as u32, (py / 256.0).floor() as u32);
         let mut tiles = Vec::new();
         for (col, x) in (tx.saturating_sub(1)..=tx + 1).enumerate() {
             for (row, y) in (ty.saturating_sub(1)..=ty + 1).enumerate() {
-                let png = std::fs::read(self.tile_path(x, y)).ok()?;
+                let Ok(png) = std::fs::read(self.tile_path(x, y)) else {
+                    if gaps {
+                        continue;
+                    }
+                    return None;
+                };
                 tiles.push(MapTile { col: col as u32, row: row as u32, png: base64::engine::general_purpose::STANDARD.encode(png) });
             }
         }
         let left = f64::from(tx.saturating_sub(1)) * 256.0;
         let top = f64::from(ty.saturating_sub(1)) * 256.0;
-        Some(ParkMap { tiles, x: (px - left) / 768.0, y: (py - top) / 768.0 })
+        if tiles.is_empty() {
+            return None;
+        }
+        Some(ParkMap { tiles, x: (px - left) / 768.0, y: (py - top) / 768.0, left, top, zoom: MAP_ZOOM })
     }
 
     /// Look the references up online, and keep what's found and the tiles for its map. Each one's result: what was
@@ -318,6 +379,7 @@ impl Parks {
             let found = match rules::park_program(&r) {
                 // No lookup online: the list is all there is.
                 "AUSPARKS" => self.aus_list().get(&r).cloned().ok_or_else(|| format!("{r} isn't in the AUSParks park list")),
+                "SIOTA" => self.silo_list().get(&r).cloned().ok_or_else(|| format!("{r} isn't in the SiOTA silo list")),
                 "WWFF" => fetch_wwff(&client, &r).await,
                 _ => fetch_pota(&client, &r).await,
             };
@@ -392,9 +454,13 @@ pub async fn spot(s: &SelfSpot, pnp: &PnpConfig) -> Result<String, String> {
         own => own,
     };
     let freq = format!("{:.1}", s.freq_khz);
-    if rules::is_wwff(&reference) {
+    // ParksnPeaks takes WWFF's spots and SiOTA's.
+    if rules::is_wwff(&reference) || rules::is_siota(&reference) {
         if pnp.user_id.trim().is_empty() || pnp.api_key.trim().is_empty() {
-            return Err("Add your ParksnPeaks user ID and API key in Settings › Integrations › ParksnPeaks to spot a WWFF reference".into());
+            return Err(format!(
+                "Add your ParksnPeaks user ID and API key in Settings › Integrations › ParksnPeaks to spot {}",
+                if rules::is_siota(&reference) { "a silo" } else { "a WWFF reference" }
+            ));
         }
         let body = serde_json::json!({
             "userID": pnp.user_id.trim(),
@@ -745,6 +811,16 @@ fn simple_name(name: &str) -> String {
 
 /// ParksnPeaks' VKFF parks: [{"code":"VKFF-0195","name":"…","location":"POINT (151.0051 -33.9852)","region":"VK2-SY",…}].
 pub fn parse_vkff_list(text: &str) -> HashMap<String, ParkInfo> {
+    parse_pnp_assets(text, "WWFF")
+}
+
+/// SiOTA's silos, as ParksnPeaks lists them (asset_type silo): the same form as its WWFF parks.
+pub fn parse_siota_list(text: &str) -> HashMap<String, ParkInfo> {
+    parse_pnp_assets(text, "SIOTA")
+}
+
+/// ParksnPeaks' assets of one program: each one's code, name, region and "POINT (lon lat)".
+fn parse_pnp_assets(text: &str, program: &'static str) -> HashMap<String, ParkInfo> {
     #[derive(Deserialize)]
     struct Asset {
         #[serde(default)]
@@ -763,7 +839,7 @@ pub fn parse_vkff_list(text: &str) -> HashMap<String, ParkInfo> {
         .into_iter()
         .filter(|a| a.is_active != Some(false))
         .filter_map(|a| {
-            let reference = rules::park_ref(&a.code).filter(|r| rules::is_wwff(r))?;
+            let reference = rules::park_ref(&a.code).filter(|r| rules::park_program(r) == program)?;
             // "POINT (lon lat)".
             let (lon, lat) = a
                 .location
@@ -778,7 +854,7 @@ pub fn parse_vkff_list(text: &str) -> HashMap<String, ParkInfo> {
                 reference.clone(),
                 ParkInfo {
                     reference,
-                    program: "WWFF".into(),
+                    program: program.into(),
                     name: a.name,
                     location: a.region.unwrap_or_default(),
                     latitude: lat,
@@ -791,7 +867,7 @@ pub fn parse_vkff_list(text: &str) -> HashMap<String, ParkInfo> {
 }
 
 /// A line of CSV whose fields may be quoted (with "" for a quote inside one).
-fn csv_fields(line: &str) -> Vec<String> {
+pub(crate) fn csv_fields(line: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut field = String::new();
     let mut quoted = false;

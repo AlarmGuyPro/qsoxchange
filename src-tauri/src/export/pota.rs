@@ -6,6 +6,8 @@
 //! - WWFF (VKFF in Australia): one file for each reference, for the whole activation, named
 //!   `CALL@REFERENCE YYYYMMDD.adi` (the first day, a hyphen for any / in the call), with MY_SIG WWFF.
 //!   See https://wwff.co/rules-faq/confirming-and-sending-log/
+//! - SiOTA (Silos on the Air): one file for each silo, for the whole activation (its three contacts can be made
+//!   over several), named as WWFF's are, with MY_SIG SIOTA. See https://www.silosontheair.com/rules.html
 //!
 //! Dupes are left out. A park-to-park contact carries only the other station's reference of the same program.
 
@@ -21,7 +23,7 @@ use std::collections::BTreeMap;
 pub struct PotaFile {
     pub name: String,
     pub text: String,
-    /// "POTA" or "WWFF".
+    /// "POTA", "WWFF" or "SIOTA".
     pub program: &'static str,
     pub park: String,
     /// The UTC day, YYYY-MM-DD (the first, for WWFF).
@@ -31,7 +33,7 @@ pub struct PotaFile {
 
 /// The files for the contacts in `qsos` (with their `results`, to leave the dupes out).
 pub fn files(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], results: &[QsoResult], cty: &Cty, version: &str) -> Vec<PotaFile> {
-    // Each file's contacts: POTA by park and UTC day, WWFF by reference alone.
+    // Each file's contacts: POTA by park and UTC day, WWFF and SiOTA by reference alone.
     let mut groups: BTreeMap<(&'static str, String, String), Vec<Qso>> = BTreeMap::new();
     for (i, q) in qsos.iter().enumerate() {
         if results.get(i).is_some_and(|r| r.dupe) {
@@ -43,12 +45,12 @@ pub fn files(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], results: &[QsoRes
             if rules::is_ausparks(&park) {
                 continue;
             }
-            let wwff = rules::is_wwff(&park);
+            let program = rules::park_program(&park);
             let mut one = q.clone();
             // Just this reference, so the file's MY_SIG_INFO is it, and the other station's of the same program.
             one.sent_exch = park.clone();
-            one.rcvd_exch = theirs.iter().filter(|p| !rules::is_ausparks(p) && rules::is_wwff(p) == wwff).cloned().collect::<Vec<_>>().join(",");
-            let (program, day) = if wwff { ("WWFF", String::new()) } else { ("POTA", q.time.format("%Y%m%d").to_string()) };
+            one.rcvd_exch = theirs.iter().filter(|p| rules::park_program(p) == program).cloned().collect::<Vec<_>>().join(",");
+            let day = if program == "POTA" { q.time.format("%Y%m%d").to_string() } else { String::new() };
             groups.entry((program, park, day)).or_default().push(one);
         }
     }
@@ -58,7 +60,7 @@ pub fn files(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], results: &[QsoRes
         .map(|((program, park, _), mut list)| {
             list.sort_by_key(|q| (q.time, q.id));
             let day = list[0].time.format("%Y%m%d").to_string();
-            let name = if program == "WWFF" {
+            let name = if program != "POTA" {
                 format!("{}@{park} {day}.adi", call.replace(['/', '\\'], "-"))
             } else {
                 // "/" can't be in a file name: VK2YI/P becomes VK2YI_P.

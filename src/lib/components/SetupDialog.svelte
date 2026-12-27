@@ -16,7 +16,8 @@
   import { DEFAULT_CHAT_SERVER } from "$lib/api";
   import { isMobile } from "$lib/platform";
 
-  /** Not on a phone or tablet: a rotator, an antenna switch and WSJT-X are a computer's. */
+  /** Not on a phone or tablet: a rotator, an antenna switch and WSJT-X are a computer's, and so is LoTW (below), whose
+   * uploads go through TQSL, which Android can't run: they go from the computer the activation's ADIF goes back to. */
   const NOT_MOBILE: SettingsTab[] = ["rotator", "antenna", "wsjtx"];
   import type { BackupConfig, ChatConfig, ClubLogConfig, ClusterConfig, ContestDef, EqslConfig, LogSetup, LogView, LotwConfig, QrzConfig, Settings, WsjtxConfig } from "$lib/api";
 
@@ -147,7 +148,16 @@
   {#if tabs.length > 1}
     <div class="tabs" role="tablist">
       {#each tabs as [id, label] (id)}
-        <button role="tab" aria-selected={tab === id} class:on={tab === id} onclick={() => (tab = id)}>{label}</button>
+        <button
+          role="tab"
+          aria-selected={tab === id}
+          class:on={tab === id}
+          onclick={(e) => {
+            tab = id;
+            // In a strip that scrolls (a phone), the tab chosen in sight.
+            e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+          }}>{label}</button
+        >
       {/each}
     </div>
   {/if}
@@ -185,7 +195,7 @@
       <div hidden={tab === "log" || isDevice(tab) || tab === "devices"}>
         {#if tab === "integrations"}
           <div class="subtabs" role="tablist" aria-label="Integrations">
-            {#each INTEGRATIONS as [id, label] (id)}
+            {#each INTEGRATIONS.filter(([id]) => !isMobile || id !== "lotw") as [id, label] (id)}
               <button role="tab" aria-selected={integration === id} class:on={integration === id} onclick={() => (integration = id)} title={INTEGRATION_TIPS[id]}
                 >{label}</button
               >

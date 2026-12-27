@@ -9,6 +9,9 @@
 //   -5m, -1h, -90          the next contact's time, that long ago (minutes, unless it ends in h)
 //   NOW                    the next contact's time back to now
 //   SPOT [comment]         spot yourself (SPOTME and SPME too); QRT spots you as gone
+//   NOTE text              the text added to the last contact's comment (NOTES too)
+//   LIGHT, DARK            the light theme (for bright sun) or the dark one
+//   BIGGER, SMALLER        everything a size bigger or smaller
 //   UNDO                   take out the last contact
 //   SHARE                  the log's files (a park's upload files, and ADIF) to another app
 //   ? or HELP              these, on screen
@@ -22,6 +25,9 @@ export type FieldCommand =
   | { kind: "time"; time: string }
   | { kind: "now" }
   | { kind: "spot"; comment: string }
+  | { kind: "note"; text: string }
+  | { kind: "theme"; mode: "light" | "dark" }
+  | { kind: "size"; step: 1 | -1 }
   | { kind: "undo" }
   | { kind: "share" }
   | { kind: "help" };
@@ -43,6 +49,10 @@ export const FIELD_HELP: [string, string][] = [
   ["1432Z  ·  -5m  ·  NOW", "The next contact's time"],
   ["SPOT  ·  SPOT QRP 5W", "Spot yourself, with a comment"],
   ["QRT", "Spot yourself as gone"],
+  ["NOTE QSB, big pileup", "A note on the last contact"],
+  ["VK3ABC,ZL1XYZ", "Several calls, logged at once"],
+  ["LIGHT  ·  DARK", "Light screen for bright sun, or dark"],
+  ["BIGGER  ·  SMALLER", "Everything a size bigger or smaller"],
   ["UNDO", "Take out the last contact"],
   ["SHARE", "Send the log's files (to upload them)"],
 ];
@@ -98,7 +108,10 @@ export function parseFieldCommand(text: string, ctx: FieldContext): FieldCommand
   const first = words[0].toUpperCase();
   if (["SPOT", "SPOTME", "SPME"].includes(first)) return [{ kind: "spot", comment: words.slice(1).join(" ") }];
   if (first === "QRT" && words.length === 1) return [{ kind: "spot", comment: "QRT" }];
+  if ((first === "NOTE" || first === "NOTES") && words.length > 1) return [{ kind: "note", text: words.slice(1).join(" ") }];
   if (first === "UNDO" && words.length === 1) return [{ kind: "undo" }];
+  if ((first === "BIGGER" || first === "SMALLER") && words.length === 1) return [{ kind: "size", step: first === "BIGGER" ? 1 : -1 }];
+  if ((first === "LIGHT" || first === "DARK") && words.length === 1) return [{ kind: "theme", mode: first === "LIGHT" ? "light" : "dark" }];
   if (first === "SHARE" && words.length === 1) return [{ kind: "share" }];
   if ((first === "?" || first === "HELP") && words.length === 1) return [{ kind: "help" }];
   const out: FieldCommand[] = [];
@@ -130,8 +143,14 @@ export function describeFieldCommands(cmds: FieldCommand[], now = new Date()): s
           return "next contact at the time it's logged";
         case "spot":
           return c.comment ? `spot yourself: “${c.comment}”` : "spot yourself";
+        case "note":
+          return `note on the last contact: “${c.text}”`;
         case "undo":
           return "take out the last contact";
+        case "size":
+          return c.step > 0 ? "everything a size bigger" : "everything a size smaller";
+        case "theme":
+          return c.mode === "light" ? "the light screen, for bright sun" : "the dark screen";
         case "share":
           return "share the log's files";
         case "help":
@@ -139,4 +158,16 @@ export function describeFieldCommands(cmds: FieldCommand[], now = new Date()): s
       }
     })
     .join(", ");
+}
+
+/** Several calls typed at once, with commas (VK3ABC,ZL1XYZ): each one, or null if it isn't that. Each must look like a
+ * call. */
+export function multipleCalls(text: string): string[] | null {
+  const parts = text.split(",").map((p) => p.trim().toUpperCase());
+  if (parts.length < 2) return null;
+  // A prefix (VK, W, 2E, 3D, E7), its district's digits, and the suffix's letters; /P and the like after, a
+  // country's prefix before (VK/ZL1ABC). So 20M is a band, not a call.
+  const call = /^(?:[A-Z0-9]{1,4}\/)?(?:[A-Z]{1,2}|\d[A-Z]{1,2}|[A-Z]\d)\d{1,4}[A-Z]{1,4}(?:\/[A-Z0-9]{1,4})?$/;
+  const calls = parts.filter(Boolean);
+  return calls.length >= 2 && calls.every((c) => call.test(c)) ? calls : null;
 }

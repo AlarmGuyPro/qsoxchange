@@ -759,7 +759,7 @@ export interface ImportResult {
   view: LogView;
 }
 
-export type RigKind = "none" | "hamlib" | "rigctld" | "flrig" | "tci" | "flex";
+export type RigKind = "none" | "hamlib" | "rigctld" | "flrig" | "tci" | "flex" | "ic705";
 
 export interface FlexRadio {
   ip: string;
@@ -783,6 +783,15 @@ export interface RigConfig {
   /** Hamlib: run rigctld on `share_port` (this computer only), so WSJT-X or JTDX can use the radio too. */
   share: boolean;
   share_port: number;
+  /** IC-705 over Bluetooth (the Android app): the radio's Bluetooth address, and its name as found. */
+  ble_address: string;
+  ble_name: string;
+}
+
+/** A radio found over Bluetooth. */
+export interface BleRadio {
+  address: string;
+  name: string;
 }
 
 export type RotatorKind = "none" | "hamlib" | "rotctld" | "pst_rotator";
@@ -954,7 +963,7 @@ export type NumberRules = "plain" | "cq_zone" | "arrl_dx" | "sweepstakes" | "jid
 /** A POTA park or WWFF reference: what and where it is. */
 export interface ParkInfo {
   reference: string;
-  program: "POTA" | "WWFF" | "AUSPARKS";
+  program: "POTA" | "WWFF" | "AUSPARKS" | "SIOTA";
   name: string;
   /** "National Park", where the program says. */
   kind: string;
@@ -966,18 +975,34 @@ export interface ParkInfo {
   website: string;
 }
 
+/** A SOTA summit, from SOTA's list. */
+export interface SummitInfo {
+  reference: string;
+  name: string;
+  association: string;
+  region: string;
+  altitude_m: number;
+  points: number;
+  latitude: number;
+  longitude: number;
+}
+
 /** The map kept for a park: OpenStreetMap tiles (base64 PNG) in a 3 × 3, and where the park is (0 to 1). */
 export interface ParkMap {
   tiles: { col: number; row: number; png: string }[];
   x: number;
   y: number;
+  /** The map's top left corner in world pixels at `zoom`: to put anywhere else on it. */
+  left: number;
+  top: number;
+  zoom: number;
 }
 
 /** An activator on the air now, from POTA's or ParksnPeaks' spots. */
 export interface ParkSpot {
   activator: string;
   reference: string;
-  program: "POTA" | "WWFF" | "SOTA";
+  program: "POTA" | "WWFF" | "AUSPARKS" | "SIOTA" | "SOTA";
   park_name: string;
   freq_khz: number;
   mode: string;
@@ -1544,8 +1569,14 @@ export const api = {
   /** Hand the open log's files (a park's upload files, and the whole log as ADIF) to another app: Android's share
    * sheet. Returns their names. */
   shareLog: () => invoke<string[]>("share_log"),
+  /** Icom radios nearby over Bluetooth, and those paired before (the Android app): for choosing the IC-705. */
+  bleScan: () => invoke<BleRadio[]>("ble_scan"),
+  /** The IC-705's CI-V traffic kept (tuning, PTT, CW and pairing, in hex, newest last). */
+  rigTraffic: () => invoke<string[]>("rig_traffic"),
   /** Keep the screen on while QSOXchange is in front (a phone or tablet), or let it sleep again. */
   keepAwake: (on: boolean) => invoke<void>("keep_awake", { on }),
+  /** The phone's own font size, as a scale (1 standard; 1 on a computer). */
+  fontScale: () => invoke<number>("font_scale"),
   /** What's known about each park reference, offline: looked up before, or in POTA's downloaded list. */
   parkLookup: (references: string[]) => invoke<(ParkInfo | null)[]>("park_lookup", { references }),
   /** A position from a USB or Bluetooth GPS, if one is plugged in and has a fix. */
@@ -1568,6 +1599,8 @@ export const api = {
   parkPrepare: (references: string[]) =>
     invoke<{ reference: string; info: ParkInfo | null; error: string | null }[]>("park_prepare", { references }),
   parkMap: (reference: string) => invoke<ParkMap | null>("park_map", { reference }),
+  /** The map around any position (a silo, a summit, you): its tiles fetched first with internet, then kept. */
+  mapAt: (latitude: number, longitude: number) => invoke<ParkMap | null>("map_at", { latitude, longitude }),
   /** The same park in the other program (a POTA park's VKFF reference, or the other way), for a two-fer. */
   parkTwins: (reference: string) => invoke<ParkInfo[]>("park_twins", { reference }),
   /** The activators on the air now (POTA's and ParksnPeaks' spots), newest first. */
@@ -1590,8 +1623,15 @@ export const api = {
     invoke<string[]>("park_spot", { spots }),
   /** Bring the main window back in front (from a window popped out): out of the Dock, shown, on a screen. */
   showMainWindow: () => invoke<void>("show_main_window"),
-  potaListStatus: () => invoke<{ count: number; updated: string | null }>("pota_list_status"),
-  potaListDownload: () => invoke<{ count: number; updated: string | null }>("pota_list_download"),
+  /** SOTA's summit list kept here (about 25 MB, fetched once): how many summits, and when. */
+  summitsStatus: () => invoke<{ count: number; updated: string | null }>("summits_status"),
+  summitsDownload: () => invoke<{ count: number; updated: string | null }>("summits_download"),
+  /** The summits nearest a position (within 30 km), closest first. */
+  summitsNear: (latitude: number, longitude: number) => invoke<(SummitInfo & { km: number })[]>("summits_near", { latitude, longitude }),
+  summitLookup: (reference: string) => invoke<SummitInfo | null>("summit_lookup", { reference }),
+  /** The park lists kept: how many parks and silos (and silos alone: none until fetched), and when. */
+  potaListStatus: () => invoke<{ count: number; updated: string | null; silos: number }>("pota_list_status"),
+  potaListDownload: () => invoke<{ count: number; updated: string | null; silos: number }>("pota_list_download"),
   /** Returns how many contacts were exported. */
   exportAdif: (path: string, from: string | null, to: string | null) =>
     invoke<number>("export_adif", { path, from, to }),

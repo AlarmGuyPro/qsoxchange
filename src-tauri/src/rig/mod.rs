@@ -1,5 +1,8 @@
+pub mod ble;
+pub mod civ;
 pub mod flex;
 mod flrig;
+mod icom;
 pub mod hamlib;
 mod rigctld;
 pub mod tci;
@@ -17,6 +20,11 @@ use tauri::{AppHandle, Emitter, Manager};
 
 pub const STATUS_EVENT: &str = "rig-status";
 
+/// The IC-705's CI-V traffic kept, for Settings › Radio.
+pub fn icom_traffic() -> Vec<String> {
+    icom::traffic()
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RigKind {
@@ -30,6 +38,8 @@ pub enum RigKind {
     Tci,
     /// FlexRadio 6000, 8000 and Aurora series over the SmartSDR API.
     Flex,
+    /// An Icom IC-705 over Bluetooth Low Energy (the Android app): its CI-V.
+    Ic705,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,6 +61,9 @@ pub struct RigConfig {
     /// the radio through it ("Hamlib NET rigctl") while QSOXchange does.
     pub share: bool,
     pub share_port: u16,
+    /// IC-705 over Bluetooth: the radio's Bluetooth address, and its name as found.
+    pub ble_address: String,
+    pub ble_name: String,
 }
 
 impl Default for RigConfig {
@@ -67,6 +80,8 @@ impl Default for RigConfig {
             rigctld_args: String::new(),
             share: false,
             share_port: 4532,
+            ble_address: String::new(),
+            ble_name: String::new(),
         }
     }
 }
@@ -144,6 +159,7 @@ enum Client {
     Flrig(flrig::Client),
     Tci(Box<tci::Client>),
     Flex(Box<flex::Client>),
+    Icom(Box<icom::Client>),
 }
 
 impl Client {
@@ -167,6 +183,10 @@ impl Client {
             RigKind::Flex => flex::Client::connect(&cfg.host, cfg.port)
                 .await
                 .map(|c| Client::Flex(Box::new(c))),
+            RigKind::Ic705 => {
+                let id = app.path().app_config_dir().map(|d| icom::device_id(&d)).map_err(|e| e.to_string())?;
+                icom::Client::connect(app, &cfg.ble_address, &id).await.map(|c| Client::Icom(Box::new(c)))
+            }
             RigKind::None => Err("No rig configured".into()),
         }
     }
@@ -185,6 +205,10 @@ impl Client {
                 c.poll().await.map(Some)
             }
             Client::Flrig(c) => {
+                tokio::time::sleep(interval).await;
+                c.poll().await.map(Some)
+            }
+            Client::Icom(c) => {
                 tokio::time::sleep(interval).await;
                 c.poll().await.map(Some)
             }
@@ -210,6 +234,7 @@ impl Client {
             Client::Flrig(c) => c.set_ptt(on).await,
             Client::Tci(c) => c.send(if on { "trx:0,true;" } else { "trx:0,false;" }).await,
             Client::Flex(c) => c.set_ptt(on).await,
+            Client::Icom(c) => c.set_ptt(on).await,
         }
     }
 
@@ -231,6 +256,8 @@ impl Client {
             (Client::Tci(c), CwOp::Stop) => c.send("cw_macros_stop;").await,
             (Client::Flex(c), CwOp::Send(text, wpm)) => c.send_cw(text, *wpm).await,
             (Client::Flex(c), CwOp::Stop) => c.stop_cw().await,
+            (Client::Icom(c), CwOp::Send(text, wpm)) => c.send_cw(text, *wpm).await,
+            (Client::Icom(c), CwOp::Stop) => c.stop_cw().await,
         }
     }
 
@@ -246,6 +273,7 @@ impl Client {
             Client::Rigctld(c) => c.tune(hz, wanted(ModeNames::Hamlib)).await,
             Client::Flrig(c) => c.tune(hz, wanted(ModeNames::Flrig)).await,
             Client::Flex(c) => c.tune(hz, wanted(ModeNames::Flex)).await,
+            Client::Icom(c) => c.tune(hz, wanted(ModeNames::Hamlib)).await,
             Client::Tci(c) => {
                 // Mode first: some servers move the VFO when the mode changes.
                 if let Some(m) = mode {
@@ -265,6 +293,7 @@ impl Client {
             Client::Flrig(c) => c.get_ptt().await,
             Client::Tci(c) => c.transmitting(),
             Client::Flex(c) => c.transmitting(),
+            Client::Icom(c) => c.transmitting(),
         }
     }
 
@@ -528,6 +557,11 @@ impl Rig {
     pub fn stop(&self, app: &AppHandle) {
         if let Some(h) = self.task.guard().take() {
             h.abort();
+        }
+        // A Bluetooth radio's link is Android's to close: the task stopping doesn't.
+        if *self.kind.guard() == RigKind::Ic705 {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { ble::disconnect(&app).await });
         }
         *self.outbox.guard() = None;
         self.shutdown();

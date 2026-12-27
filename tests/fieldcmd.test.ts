@@ -1,7 +1,7 @@
 // The field view's call-box commands: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describeFieldCommands, parseFieldCommand, type FieldContext } from "../src/lib/fieldcmd.ts";
+import { describeFieldCommands, multipleCalls, parseFieldCommand, type FieldContext } from "../src/lib/fieldcmd.ts";
 
 const ctx: FieldContext = {
   bands: ["160m", "80m", "40m", "20m", "15m", "10m", "6m", "2m", "70cm"],
@@ -73,6 +73,10 @@ test("spotting, undo and help", () => {
   assert.deepEqual(parse("QRT"), [{ kind: "spot", comment: "QRT" }]);
   assert.deepEqual(parse("undo"), [{ kind: "undo" }]);
   assert.deepEqual(parse("share"), [{ kind: "share" }]);
+  assert.deepEqual(parse("light"), [{ kind: "theme", mode: "light" }]);
+  assert.deepEqual(parse("DARK"), [{ kind: "theme", mode: "dark" }]);
+  assert.deepEqual(parse("bigger"), [{ kind: "size", step: 1 }]);
+  assert.deepEqual(parse("SMALLER"), [{ kind: "size", step: -1 }]);
   assert.deepEqual(parse("?"), [{ kind: "help" }]);
   assert.deepEqual(parse("help"), [{ kind: "help" }]);
 });
@@ -81,4 +85,22 @@ test("said before they're applied", () => {
   assert.equal(describeFieldCommands(parse("14.074 FT8")!, ctx.now), "14.074 MHz (20m), FT8");
   assert.equal(describeFieldCommands(parse("2350z")!, ctx.now), "next contact at 23:50Z on 2026-12-25");
   assert.equal(describeFieldCommands(parse("spot QRP")!, ctx.now), "spot yourself: “QRP”");
+});
+
+test("a note on the last contact", () => {
+  assert.deepEqual(parse("NOTE QSB, big pileup"), [{ kind: "note", text: "QSB, big pileup" }]);
+  assert.deepEqual(parse("notes 5W into a dipole"), [{ kind: "note", text: "5W into a dipole" }]);
+  // NOTE alone has nothing to add: not a command.
+  assert.equal(parse("note"), null);
+});
+
+test("several calls at once, with commas", () => {
+  assert.deepEqual(multipleCalls("vk3abc,zl1xyz, w4aaa"), ["VK3ABC", "ZL1XYZ", "W4AAA"]);
+  assert.deepEqual(multipleCalls("VK2YI/P,2E0ABC,VK/ZL1ABC"), ["VK2YI/P", "2E0ABC", "VK/ZL1ABC"]);
+  assert.deepEqual(multipleCalls("VK3ABC,,ZL1XYZ,"), ["VK3ABC", "ZL1XYZ"]);
+  assert.deepEqual(multipleCalls("JA1ABC,3D2AG,4X1AB,9A1A,E73XY"), ["JA1ABC", "3D2AG", "4X1AB", "9A1A", "E73XY"]);
+  // One call, or something that isn't calls: not this.
+  assert.equal(multipleCalls("VK3ABC"), null);
+  assert.equal(multipleCalls("VK3ABC,20m"), null);
+  assert.equal(multipleCalls("NOTE a,b"), null);
 });

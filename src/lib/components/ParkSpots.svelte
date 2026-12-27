@@ -18,13 +18,13 @@
   } = $props();
 
   const FILTER_KEY = "qsoxchange.parkspots.filter";
-  type Filter = { myBand: boolean; program: "" | "POTA" | "WWFF" | "AUSPARKS"; country: string };
+  type Filter = { myBand: boolean; program: "" | "POTA" | "WWFF" | "AUSPARKS" | "SIOTA"; country: string };
   function savedFilter(): Filter {
     try {
       const f = JSON.parse(localStorage.getItem(FILTER_KEY) ?? "{}");
       return {
         myBand: !!f.myBand,
-        program: f.program === "POTA" || f.program === "WWFF" || f.program === "AUSPARKS" ? f.program : "",
+        program: f.program === "POTA" || f.program === "WWFF" || f.program === "AUSPARKS" || f.program === "SIOTA" ? f.program : "",
         country: typeof f.country === "string" ? f.country : "",
       };
     } catch {
@@ -127,10 +127,11 @@
   <div class="filters">
     <label class="check" title="Only the spots on the entry line's band"><input type="checkbox" bind:checked={filter.myBand} /> {band || "My band"}</label>
     <select bind:value={filter.program} aria-label="Which program">
-      <option value="">POTA, WWFF and AUSParks</option>
+      <option value="">All programs</option>
       <option value="POTA">POTA</option>
       <option value="WWFF">WWFF (VKFF)</option>
       <option value="AUSPARKS">AUSParks</option>
+      <option value="SIOTA">SiOTA</option>
     </select>
     <select bind:value={filter.country} aria-label="Which country" title="Only the parks in one country">
       <option value="">All countries</option>

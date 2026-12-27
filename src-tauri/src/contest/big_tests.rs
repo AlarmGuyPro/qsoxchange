@@ -1284,6 +1284,47 @@ fn ausparks_references_beside_pota_and_wwff() {
 }
 
 #[test]
+fn siota_silos_beside_parks() {
+    use super::rules::{is_siota, park_program, park_ref, park_refs};
+    for (typed, want) in [("VK-YND2", "VK-YND2"), ("vkynd2", "VK-YND2"), ("vk ynd2", "VK-YND2"), ("VK-PNO5", "VK-PNO5")] {
+        assert_eq!(park_ref(typed).as_deref(), Some(want), "{typed}");
+    }
+    // Not silos: a POTA park of VK's old numbering, a silo code without its state, or with two.
+    assert_eq!(park_ref("VK-0123").as_deref(), Some("VK-0123"));
+    assert!(!is_siota("VK-0123") && park_ref("VK-YND").is_none() && park_ref("VK-YND22").is_none());
+    assert_eq!(park_program("VK-YND2"), "SIOTA");
+    assert_eq!(park_refs("AU-1961, vkynd2").unwrap(), ["AU-1961", "VK-YND2"]);
+
+    // A park and a silo: a file for each, the silo's with MY_SIG SIOTA and only the other station's silo.
+    let d = def("pota");
+    let mine = "AU-1961,VK-YND2";
+    let s = setup("pota", "VK2YI/P", mine);
+    let qsos = [qso(1, 10, "VK3AAA", "20m", "SSB", mine, "AU-0001,VK-PNO5")];
+    let e = evaluate(&d, &s, &qsos, &Cty::default());
+    let files = crate::export::pota::files(&d, &s, &qsos, &e.results, &Cty::default(), "test");
+    assert_eq!(files.iter().map(|f| f.program).collect::<Vec<_>>(), ["POTA", "SIOTA"]);
+    let silo = &files[1];
+    assert!(silo.name.starts_with("VK2YI-P@VK-YND2 "), "{}", silo.name);
+    for field in ["<MY_SIG:5>SIOTA", "<MY_SIG_INFO:7>VK-YND2", "<SIG:5>SIOTA", "<SIG_INFO:7>VK-PNO5"] {
+        assert!(silo.text.contains(field), "{field} in {}", silo.text);
+    }
+    assert!(!files[0].text.contains("VK-PNO5") && !files[0].text.contains("VK-YND2"), "{}", files[0].text);
+}
+
+#[test]
+fn siota_silos_from_parksnpeaks() {
+    // As ParksnPeaks lists them (asset_type=silo); a WWFF park in the same form isn't a silo.
+    let text = r#"[{"id":48160,"asset_type":"silo","code":"VK-YND2","name":"Yenda 2","location":"POINT (146.20115 -34.250321)","is_active":true,"region":"VK2-RI"},
+        {"id":1,"asset_type":"silo","code":"VK-OLD3","name":"Gone","location":"POINT (145 -36)","is_active":false,"region":"VK3-VU"},
+        {"id":2,"asset_type":"wwff park","code":"VKFF-0195","name":"Georges River","location":"POINT (151 -34)","is_active":true}]"#;
+    let list = crate::parks::parse_siota_list(text);
+    assert_eq!(list.len(), 1);
+    let silo = &list["VK-YND2"];
+    assert_eq!((silo.name.as_str(), silo.program.as_str(), silo.location.as_str()), ("Yenda 2", "SIOTA", "VK2-RI"));
+    assert_eq!((silo.latitude, silo.longitude), (Some(-34.250321), Some(146.20115)));
+}
+
+#[test]
 fn the_built_in_ausparks_list() {
     let list = crate::parks::parse_ausparks_list(include_str!("../../data/ausparks.csv"));
     assert!(list.len() > 9000, "{}", list.len());
