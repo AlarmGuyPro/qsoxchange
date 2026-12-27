@@ -120,11 +120,6 @@ fn output_devices() -> Vec<rodio::cpal::Device> {
 }
 
 pub fn devices() -> Devices {
-    let names = |v: Vec<String>| {
-        let mut v = v;
-        v.dedup();
-        v
-    };
     Devices {
         outputs: names(output_devices().iter().map(device_name).collect()),
         inputs: names(
@@ -133,6 +128,14 @@ pub fn devices() -> Devices {
                 .unwrap_or_default(),
         ),
     }
+}
+
+/// Each name once, in the order first seen. A phone lists one name for several devices (its speaker and earpiece,
+/// a headset twice), and not always side by side: `dedup` alone let the repeat through, and the Keyer's lists, which
+/// take each name once, stopped the page with "500 Internal Error".
+fn names(v: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    v.into_iter().filter(|n| seen.insert(n.clone())).collect()
 }
 
 /// A message's file: as given if it's a full path, else in the voice folder.
@@ -549,6 +552,15 @@ impl Keyer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_device_name_once_even_when_not_side_by_side() {
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            names(v(&["Galaxy S24 (Speaker)", "Galaxy S24", "Galaxy S24 (Speaker)", "Galaxy S24"])),
+            v(&["Galaxy S24 (Speaker)", "Galaxy S24"])
+        );
+    }
 
     #[test]
     fn a_message_straight_after_another_waits_a_word_space() {

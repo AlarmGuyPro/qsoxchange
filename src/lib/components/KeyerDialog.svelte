@@ -297,7 +297,8 @@
         Sound output to the radio
         <select bind:value={config.output}>
           <option value="">System default</option>
-          {#each info?.devices.outputs ?? [] as d (d)}<option value={d}>{d}</option>{/each}
+          <!-- By place, not name: a phone can name two devices alike, and a list keyed by a repeated name stops the page. -->
+          {#each info?.devices.outputs ?? [] as d, i (i)}<option value={d}>{d}</option>{/each}
           {#if config.output && info && !info.devices.outputs.includes(config.output)}
             <option value={config.output}>{config.output} (not connected)</option>
           {/if}
@@ -307,7 +308,7 @@
         Microphone for recording
         <select bind:value={config.input}>
           <option value="">System default</option>
-          {#each info?.devices.inputs ?? [] as d (d)}<option value={d}>{d}</option>{/each}
+          {#each info?.devices.inputs ?? [] as d, i (i)}<option value={d}>{d}</option>{/each}
           {#if config.input && info && !info.devices.inputs.includes(config.input)}
             <option value={config.input}>{config.input} (not connected)</option>
           {/if}
