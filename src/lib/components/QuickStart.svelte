@@ -5,6 +5,7 @@
   import { fromParks, locate, type Located } from "$lib/location";
   import { isMobile } from "$lib/platform";
   import PlaceMap from "./PlaceMap.svelte";
+  import { SOTA_DATA_ALLOWED } from "$lib/sota";
 
   /** Starting an activation in the field, on one screen: park or summit, your call, where you are (the GPS, or the
    * park's listed position), and the nearest parks to choose from (with the same park in the other programs, for a
@@ -113,7 +114,7 @@
         grid = located.locator;
         near = await api.parksNear(located.latitude, located.longitude).catch(() => []);
         for (const p of near) names[p.reference] = p.name;
-        summitsNear = await api.summitsNear(located.latitude, located.longitude).catch(() => []);
+        if (SOTA_DATA_ALLOWED) summitsNear = await api.summitsNear(located.latitude, located.longitude).catch(() => []);
         // Nothing typed yet: the nearest park, if you're in it (or nearly).
         if (kind === "pota" && !refText.trim() && places[0] && places[0].km <= 2) choosePlace(places[0]);
       }
@@ -175,7 +176,7 @@
   /** SOTA's summit list, fetched the first time Summit is chosen (about 25 MB), then the summits near you. */
   let summitsAsked = false;
   $effect(() => {
-    if (kind !== "sota" || summitsAsked) return;
+    if (!SOTA_DATA_ALLOWED || kind !== "sota" || summitsAsked) return;
     summitsAsked = true;
     api
       .summitsStatus()
@@ -195,7 +196,7 @@
    * has you on it, within the activation zone's few hundred metres, or a grid was typed). */
   $effect(() => {
     const ref = summit;
-    if (!ref) {
+    if (!ref || !SOTA_DATA_ALLOWED) {
       summitPicked = null;
       return;
     }
@@ -352,7 +353,7 @@
       </section>
     {/if}
 
-    {#if kind === "sota"}
+    {#if kind === "sota" && SOTA_DATA_ALLOWED}
       <section>
         <h2>
           Summits near you

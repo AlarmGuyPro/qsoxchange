@@ -239,6 +239,7 @@ pub fn run() {
             commands::font_scale,
             commands::ble_scan,
             commands::rig_traffic,
+            commands::ble_forget,
             commands::park_lookup,
             commands::parks_near,
             commands::ausparks_status,

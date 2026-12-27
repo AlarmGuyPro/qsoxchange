@@ -9,6 +9,11 @@ use std::sync::{Arc, Mutex};
 
 pub const SUMMITS_URL: &str = "https://storage.sota.org.uk/summitslist.csv";
 
+/// Not fetched until SOTA has approved QSOXchange, as its API terms ask and as agreed on #13 and #14: until then a
+/// summit log takes references as typed, and nothing is asked of SOTA. The one switch, with SOTA_DATA_ALLOWED in
+/// src/lib/sota.ts.
+pub const SUMMITS_ALLOWED: bool = false;
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Summit {
     /// W4C/CM-001.

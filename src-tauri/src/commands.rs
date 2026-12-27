@@ -2803,6 +2803,9 @@ pub fn summits_status(state: State<AppState>) -> crate::summits::SummitsStatus {
 /// Fetch SOTA's summit list (about 25 MB) and keep it, for the summits near you in the field.
 #[tauri::command]
 pub async fn summits_download(state: State<'_, AppState>) -> CmdResult<crate::summits::SummitsStatus> {
+    if !crate::summits::SUMMITS_ALLOWED {
+        return Err("SOTA's summit list isn't fetched until SOTA has approved QSOXchange: type your summit's reference".into());
+    }
     let fail = |e: reqwest::Error| crate::http::describe("SOTA's summit list", e);
     let text = crate::http::client()
         .get(crate::summits::SUMMITS_URL)
@@ -2829,12 +2832,18 @@ pub struct SummitNear {
 /// The summits nearest a position (within 30 km), closest first.
 #[tauri::command(async)]
 pub fn summits_near(state: State<AppState>, latitude: f64, longitude: f64) -> Vec<SummitNear> {
+    if !crate::summits::SUMMITS_ALLOWED {
+        return Vec::new();
+    }
     state.summits.near(latitude, longitude, 30.0, 10).into_iter().map(|(summit, km)| SummitNear { summit, km }).collect()
 }
 
 /// A summit by its reference, from the list kept here.
 #[tauri::command(async)]
 pub fn summit_lookup(state: State<AppState>, reference: String) -> Option<crate::summits::Summit> {
+    if !crate::summits::SUMMITS_ALLOWED {
+        return None;
+    }
     state.summits.lookup(&reference)
 }
 
@@ -2940,6 +2949,15 @@ pub fn share_log(app: AppHandle, state: State<AppState>) -> CmdResult<Vec<String
     }
     crate::share::share(&app, &paths, &format!("QSOXchange log: {name}"))?;
     Ok(files.into_iter().map(|(f, _)| f).collect())
+}
+
+/// Forget the IC-705: the radio is stopped and its link dropped, and this device pairs afresh next time (a new ID).
+/// Settings clears the radio chosen.
+#[tauri::command]
+pub async fn ble_forget(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    state.rig.stop(&app);
+    crate::rig::icom_forget(&app).await;
+    Ok(())
 }
 
 /// The IC-705's CI-V traffic kept (last messages each way, in hex), for when something won't work.

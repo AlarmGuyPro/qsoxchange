@@ -74,6 +74,9 @@ class BlePlugin(private val activity: Activity) : Plugin(activity) {
   private var writing = false
   private var mtu = 23
   @Volatile private var connected = false
+  /** The radio being connected, and the tries so far: Android's first try often fails (status 133), the next works. */
+  private var connecting: BluetoothDevice? = null
+  private var tries = 0
 
   private val adapter
     get() = (activity.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -129,6 +132,8 @@ class BlePlugin(private val activity: Activity) : Plugin(activity) {
     }
     close()
     pendingConnect = invoke
+    connecting = device
+    tries = 1
     main.postDelayed({
       pendingConnect?.let {
         pendingConnect = null
@@ -235,11 +240,31 @@ class BlePlugin(private val activity: Activity) : Plugin(activity) {
   private val callback = object : BluetoothGattCallback() {
     override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
       if (newState == BluetoothProfile.STATE_CONNECTED) {
-        // A bigger packet first, so a whole CI-V message goes in one: then the service.
+        // Quick answers from the radio while it's in use, then a bigger packet, so a whole CI-V message goes in one,
+        // then the service.
+        g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
         if (!g.requestMtu(185)) g.discoverServices()
       } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
         connected = false
-        main.post { fail("The radio disconnected (Bluetooth status $status)") }
+        val device = connecting
+        // Still connecting, and dropped before it was ready (status 133 and the like): closed and tried again, twice.
+        if (pendingConnect != null && device != null && tries < 3) {
+          main.post {
+            try {
+              g.close()
+            } catch (_: Exception) {
+            }
+            if (gatt === g) gatt = null
+            main.postDelayed({
+              if (pendingConnect != null) {
+                tries++
+                gatt = device.connectGatt(activity, false, this, BluetoothDevice.TRANSPORT_LE)
+              }
+            }, 700)
+          }
+        } else {
+          main.post { fail("The radio disconnected (Bluetooth status $status)") }
+        }
       }
     }
 

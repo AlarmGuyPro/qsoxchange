@@ -60,7 +60,33 @@
     const id = setInterval(load, 2000);
     return () => clearInterval(id);
   });
+  /** Forget the IC-705 chosen: a second tap does it (a first only asks), so it isn't done by accident. */
+  let forgetting = $state(false);
+  let forgotten = $state(false);
+  let forgetTimer: ReturnType<typeof setTimeout> | undefined;
+  async function forgetBle() {
+    if (!forgetting) {
+      forgetting = true;
+      clearTimeout(forgetTimer);
+      forgetTimer = setTimeout(() => (forgetting = false), 4000);
+      return;
+    }
+    forgetting = false;
+    try {
+      await api.bleForget();
+    } catch (e) {
+      bleError = errorText(e);
+      return;
+    }
+    config.ble_address = "";
+    config.ble_name = "";
+    bleRadios = null;
+    forgotten = true;
+    // Kept so: the radio isn't reconnected to the one just forgotten.
+    onconnect($state.snapshot(config) as RigConfig);
+  }
   function pickBle(r: BleRadio) {
+    forgotten = false;
     config.ble_address = r.address;
     config.ble_name = r.name || "IC-705";
   }
@@ -246,6 +272,17 @@
           {bleLooking ? "Looking…" : "Find my IC-705"}
         </button>
       </div>
+      {#if config.ble_address}
+        <button class="forget" class:arm={forgetting} onclick={forgetBle} title="Forget this IC-705, and pair with it afresh">
+          {forgetting ? "Tap again to forget it" : "Forget this IC-705"}
+        </button>
+      {/if}
+      {#if forgotten}
+        <p class="hint">
+          Forgotten. On the radio, delete QSOXchange from its paired devices too (MENU › SET › Bluetooth Set), then pair
+          afresh: Pairing Reception on the radio, Find my IC-705 here, and Connect.
+        </p>
+      {/if}
       {#if bleError}
         <p class="bad">{bleError}</p>
       {:else if bleRadios && bleRadios.length === 0}
@@ -265,6 +302,10 @@
         The first time: on the IC-705, MENU › SET › Bluetooth Set › &lt;&lt;Pairing Reception&gt;&gt;, then Find my IC-705
         and Connect here, and accept QSOXchange on the radio. From then on it connects by itself. QSOXchange follows the
         radio's frequency and mode, keys it, and sends CW with its keyer (in CW, with break-in on).
+      </p>
+      <p class="hint">
+        Won't connect? The radio takes one Bluetooth data link at a time: disconnect any other phone or app using it.
+        Turning the radio's Bluetooth off and on clears a stuck link. If it still won't, Forget this IC-705 and pair afresh.
       </p>
       <details class="traffic" bind:open={trafficOpen}>
         <summary>CI-V traffic (for when something won't work)</summary>
@@ -389,6 +430,13 @@
   .traffic summary {
     cursor: pointer;
     color: var(--label);
+  }
+  .forget {
+    align-self: flex-start;
+  }
+  .forget.arm {
+    border-color: var(--bad);
+    color: var(--bad);
   }
   .radios {
     display: flex;

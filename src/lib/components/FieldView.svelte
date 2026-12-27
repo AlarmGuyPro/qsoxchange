@@ -4,6 +4,7 @@
   import SummitPanel from "./SummitPanel.svelte";
   import ParkSpots from "./ParkSpots.svelte";
   import PlaceMap from "./PlaceMap.svelte";
+  import { SOTA_DATA_ALLOWED } from "$lib/sota";
   import { locate } from "$lib/location";
   import { api, defaultRst, errorText, qsoOf, type CheckResult, type LogView, type ParkSpot, type Qso, type QsoInput, type QsoRow } from "$lib/api";
   import { bandOfKhz, parseFreqKhz } from "$lib/bands";
@@ -538,7 +539,8 @@
     (async () => {
       let found: typeof place = null;
       if (sota && refs[0]) {
-        const s = await api.summitLookup(refs[0]).catch(() => null);
+        // Not SOTA's data until it has approved QSOXchange (lib/sota.ts): the summit isn't on the map till then.
+        const s = SOTA_DATA_ALLOWED ? await api.summitLookup(refs[0]).catch(() => null) : null;
         if (s) found = { latitude: s.latitude, longitude: s.longitude, label: `${s.reference} ${s.name}` };
       } else {
         const infos = await api.parkLookup(refs).catch(() => []);
@@ -762,7 +764,11 @@
               <PlaceMap latitude={place.latitude} longitude={place.longitude} label={place.label} {me} />
             {:else if placeChecked}
               <p class="muted">
-                {mine.length ? `${mine.join(", ")}: no position known yet. With internet, Refresh details (in the Activation tab's park card, or the log setup) keeps it for the field.` : "This log has no park, silo or summit to show."}
+                {sota && mine.length
+                  ? `${mine[0]}: summits aren't put on the map until SOTA has approved QSOXchange using its summit list.`
+                  : mine.length
+                    ? `${mine.join(", ")}: no position known yet. With internet, Refresh details (in the Activation tab's park card, or the log setup) keeps it for the field.`
+                    : "This log has no park, silo or summit to show."}
               </p>
             {/if}
           </div>

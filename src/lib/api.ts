@@ -1573,6 +1573,8 @@ export const api = {
   bleScan: () => invoke<BleRadio[]>("ble_scan"),
   /** The IC-705's CI-V traffic kept (tuning, PTT, CW and pairing, in hex, newest last). */
   rigTraffic: () => invoke<string[]>("rig_traffic"),
+  /** Forget the IC-705: its link dropped, and this device pairs afresh next time (a new ID for the radio). */
+  bleForget: () => invoke<void>("ble_forget"),
   /** Keep the screen on while QSOXchange is in front (a phone or tablet), or let it sleep again. */
   keepAwake: (on: boolean) => invoke<void>("keep_awake", { on }),
   /** The phone's own font size, as a scale (1 standard; 1 on a computer). */

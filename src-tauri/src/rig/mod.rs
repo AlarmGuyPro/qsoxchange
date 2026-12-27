@@ -20,6 +20,14 @@ use tauri::{AppHandle, Emitter, Manager};
 
 pub const STATUS_EVENT: &str = "rig-status";
 
+/// Forget the IC-705's pairing on this side (a new device ID next time), and drop its link.
+pub async fn icom_forget(app: &AppHandle) {
+    if let Ok(dir) = app.path().app_config_dir() {
+        icom::forget(&dir);
+    }
+    ble::disconnect(app).await;
+}
+
 /// The IC-705's CI-V traffic kept, for Settings › Radio.
 pub fn icom_traffic() -> Vec<String> {
     icom::traffic()
@@ -453,7 +461,10 @@ async fn run(
 
 impl Rig {
     pub fn start(&self, app: AppHandle, cfg: RigConfig) {
-        self.stop(&app);
+        // Connecting the IC-705 again (Connect, or Save in Settings): its link isn't closed apart, as a close sent off
+        // on its own could come after the new connection had begun, and drop it. Android's connect closes the last
+        // link itself, first, in order.
+        self.halt(&app, cfg.kind != RigKind::Ic705);
         *self.kind.guard() = cfg.kind;
         if cfg.kind == RigKind::None {
             return;
@@ -555,11 +566,16 @@ impl Rig {
     }
 
     pub fn stop(&self, app: &AppHandle) {
+        self.halt(app, true);
+    }
+
+    /// Stop the connection; `close_ble`: and close a Bluetooth radio's link (Android's to close: the task stopping
+    /// doesn't).
+    fn halt(&self, app: &AppHandle, close_ble: bool) {
         if let Some(h) = self.task.guard().take() {
             h.abort();
         }
-        // A Bluetooth radio's link is Android's to close: the task stopping doesn't.
-        if *self.kind.guard() == RigKind::Ic705 {
+        if close_ble && *self.kind.guard() == RigKind::Ic705 {
             let app = app.clone();
             tauri::async_runtime::spawn(async move { ble::disconnect(&app).await });
         }
