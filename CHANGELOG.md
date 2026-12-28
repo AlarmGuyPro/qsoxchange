@@ -7,6 +7,42 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [26.12.44] - 2026-12-29
+
+### Added
+
+- **ZLOTA (ZL On The Air).** New Zealand's parks, islands, huts, lighthouses, volcanoes and lakes as references
+  (ZLP/WC-0145, ZLH/BP-029, ZLL/0228…). Their list of about 7,800 places downloads with the park lists, so Parks near you,
+  the park card and the map have them offline. An activation counts as ontheair.nz's rules do, by the kind of place: a hut
+  or an island 1 contact, a lake 2, a park, lighthouse or volcano 4. ZLOTA's spots are in Park spots and Who's heard you.
+- **WWBOTA (World Wide Bunkers On The Air).** Bunkers (B/G-2055) as references: their live spots in Park spots, and a
+  bunker hunted logged as WWBOTA. Where there's a national scheme, an activation counts 25 on HF (or 5 all on VHF), and
+  Spot me posts it to WWBOTA.
+- **Spot me on the DX cluster too**, when chosen in Settings › DX cluster: one spot with the park first ("POTA AU-1961").
+  Off unless chosen (many cluster operators frown on spotting yourself), and never from a contest log.
+
+### Changed
+
+- **"Field computer" is now "field logger"**, beside the main logger: a laptop, phone or tablet you log on away from home.
+  On a phone, Settings › Other devices shows only that side, as "This phone is a field logger".
+- **The Android app has QSOXchange's own icon**, as the desktop does.
+- **Your logs on a phone** (#70): each log is a card with its whole name, and Delete's second tap says which log goes.
+
+### Fixed
+
+- **A phone reaches the main logger at home** (Android 17): it asks for Nearby devices (the local network permission) the
+  first time it's needed. Without it, Android stopped every connection to the home network: Find my main logger found
+  none, and the connection check said "no answer at all". The same goes for a radio on the network (TCI, FLRig, rigctld,
+  a FlexRadio). Find my main logger also looks harder: the network's own broadcast, then each address on it.
+- **Exports on a phone** (#75): Export ADIF, the Cabrillo log, the score sheet and the activation summary's picture are
+  saved into Downloads/QSOXchange (no storage permission needed), rather than an empty file; the summary has Share… too,
+  and Park upload files goes to the share sheet. Import ADIF works on a phone too.
+- **The files way on a phone**: the pairing file and each hand-off file go by the share sheet (email, Drive, Nearby
+  Share).
+- **The main window opens on the screen it was last on** (#74), on Windows: from 26.12.42 it opened on the main screen
+  every time, as Windows' invisible window border made a window in plain sight look off every screen.
+- **Upload files** for a ZLOTA place or a bunker are named without the reference's slash, which a file name can't have.
+
 ## [26.12.43] - 2026-12-28
 
 ### Added

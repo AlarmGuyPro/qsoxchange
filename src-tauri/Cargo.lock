@@ -3262,7 +3262,7 @@ dependencies = [
 
 [[package]]
 name = "qsoxchange"
-version = "26.12.43"
+version = "26.12.44"
 dependencies = [
  "base64 0.22.1",
  "chrono",
