@@ -60,6 +60,48 @@ pub fn font_scale<R: Runtime>(app: &AppHandle<R>) -> f64 {
     }
 }
 
+/// Whether QSOXchange may reach devices on your own network (the main logger at home, a radio's TCI, FLRig, rigctld or
+/// FlexRadio), asking (Android's own question, "Nearby devices") the first time. Android 17 on stops every connection to
+/// the home network without it, silently: "no answer at all". Before 17 there's no such permission, and nothing to ask.
+pub fn local_network<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        #[derive(serde::Deserialize)]
+        struct Sdk {
+            sdk: i64,
+        }
+        let plugin = &app.state::<Device<R>>().0;
+        let sdk = plugin.run_mobile_plugin::<Sdk>("sdk", serde_json::json!({})).map(|s| s.sdk).unwrap_or(0);
+        if sdk < 37 {
+            return Ok(());
+        }
+        let states = plugin
+            .run_mobile_plugin::<std::collections::HashMap<String, tauri::plugin::PermissionState>>(
+                "requestPermissions",
+                serde_json::json!({ "permissions": ["localNetwork"] }),
+            )
+            .map_err(|e| e.to_string())?;
+        match states.get("localNetwork") {
+            Some(tauri::plugin::PermissionState::Granted) => Ok(()),
+            _ => Err("QSOXchange may not reach devices on your network: allow Nearby devices in Android's Settings › Apps › \
+                      QSOXchange › Permissions"
+                .into()),
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(())
+    }
+}
+
+/// local_network, from an async command: Android's question waits on the person, so off the async threads.
+pub async fn local_network_async<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || local_network(&app)).await.map_err(|e| e.to_string())?
+}
+
 /// Whether the microphone may be used, asking (Android's own question) the first time.
 pub fn microphone<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     #[cfg(target_os = "android")]

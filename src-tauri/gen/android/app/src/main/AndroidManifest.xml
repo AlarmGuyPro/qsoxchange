@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Devices on your own network (Android 17 on): the main logger at home, a radio's TCI, FLRig or rigctld, a
+         FlexRadio, a shared log. Without it, Android stops every connection to them. Asked the first time it's needed. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- Where you are: the grid locator and the nearest parks and summits. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

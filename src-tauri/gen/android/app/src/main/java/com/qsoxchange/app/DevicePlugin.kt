@@ -20,13 +20,23 @@ class AwakeArgs {
  * microphone, asked for before a voice message is recorded (requestPermissions, from Tauri's Plugin, with
  * "microphone"). */
 @TauriPlugin(
-  permissions = [Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone")],
+  permissions = [
+    Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone"),
+    // Devices on your own network, from Android 17 (asked for only there: before, there's no such permission).
+    Permission(strings = ["android.permission.ACCESS_LOCAL_NETWORK"], alias = "localNetwork"),
+  ],
 )
 class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   /** The phone's own font size (Settings › Display › Font size), as a scale: 1 is the standard size. */
   @Command
   fun fontScale(invoke: Invoke) {
     invoke.resolve(JSObject().put("scale", activity.resources.configuration.fontScale.toDouble()))
+  }
+
+  /** Android's version (its API level): 37 is Android 17, the first to ask before an app reaches the home network. */
+  @Command
+  fun sdk(invoke: Invoke) {
+    invoke.resolve(JSObject().put("sdk", android.os.Build.VERSION.SDK_INT))
   }
 
   @Command

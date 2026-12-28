@@ -630,16 +630,56 @@ pub struct Found {
     pub address: String,
 }
 
-/// The main loggers on the home network: a broadcast, and whoever answers within a moment.
+/// This device's own address on the network, as the route to the internet goes (on a phone, its Wi-Fi's).
+fn own_ipv4() -> Option<std::net::Ipv4Addr> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?;
+    match s.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(a) if !a.is_unspecified() && !a.is_loopback() => Some(a),
+        _ => None,
+    }
+}
+
+/// Where to ask on `me`'s network (taken as a /24, as a home network nearly always is): its broadcast address first,
+/// then, if that's answered by no one, every address on it in turn.
+fn subnet(me: std::net::Ipv4Addr) -> (std::net::Ipv4Addr, Vec<std::net::Ipv4Addr>) {
+    let [a, b, c, mine] = me.octets();
+    let hosts = (1..=254u8).filter(|h| *h != mine).map(|h| std::net::Ipv4Addr::new(a, b, c, h)).collect();
+    (std::net::Ipv4Addr::new(a, b, c, 255), hosts)
+}
+
+/// The main loggers on the home network: whoever answers a broadcast within a moment, and if no one does, whoever
+/// answers when each address on the network is asked. A phone's broadcast to 255.255.255.255 often never reaches the
+/// Wi-Fi (Android sends it by the mobile network, or not at all), and some routers pass no broadcasts between devices:
+/// the network's own broadcast address (10.43.10.255), then each address, find the main logger all the same.
 pub async fn find() -> Result<Vec<Found>, String> {
     let udp = tokio::net::UdpSocket::bind("0.0.0.0:0").await.map_err(err)?;
     udp.set_broadcast(true).map_err(err)?;
+    let me = own_ipv4();
     let _ = udp.send_to(FIND, ("255.255.255.255", PORT)).await;
+    if let Some(me) = me {
+        let _ = udp.send_to(FIND, (subnet(me).0, PORT)).await;
+    }
     // This computer too, for trying both ends on one machine.
     let _ = udp.send_to(FIND, ("127.0.0.1", PORT)).await;
     let mut found: Vec<Found> = Vec::new();
+    listen_for(&udp, &mut found, Duration::from_millis(1200)).await;
+    // No one but this computer (or no one at all): each address on the network, asked in turn.
+    if found.iter().all(|f| f.address.starts_with("127.")) {
+        if let Some(me) = me {
+            for host in subnet(me).1 {
+                let _ = udp.send_to(FIND, (host, PORT)).await;
+            }
+            listen_for(&udp, &mut found, Duration::from_millis(1500)).await;
+        }
+    }
+    Ok(found)
+}
+
+/// The answers that come in on `udp` within `wait`, added to `found` (each main logger once).
+async fn listen_for(udp: &tokio::net::UdpSocket, found: &mut Vec<Found>, wait: Duration) {
     let mut buf = [0u8; 512];
-    let until = tokio::time::Instant::now() + Duration::from_millis(1500);
+    let until = tokio::time::Instant::now() + wait;
     while let Ok(Ok((n, from))) = tokio::time::timeout_at(until, udp.recv_from(&mut buf)).await {
         let Ok(v) = serde_json::from_slice::<Value>(&buf[..n]) else {
             continue;
@@ -650,11 +690,11 @@ pub async fn find() -> Result<Vec<Found>, String> {
         let port = v["port"].as_u64().unwrap_or(PORT as u64);
         let address = if port == PORT as u64 { from.ip().to_string() } else { format!("{}:{port}", from.ip()) };
         let name = v["name"].as_str().unwrap_or("Main logger").chars().take(60).collect();
+        // The same main logger answering twice (on its address and on 127.0.0.1) is listed once, by its address.
         if !found.iter().any(|f| f.address == address) {
             found.push(Found { name, address });
         }
     }
-    Ok(found)
 }
 
 fn url(address: &str) -> String {
@@ -1186,6 +1226,15 @@ mod seal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_network_to_ask_is_this_devices_own() {
+        let (broadcast, hosts) = subnet(std::net::Ipv4Addr::new(10, 43, 10, 33));
+        assert_eq!(broadcast, std::net::Ipv4Addr::new(10, 43, 10, 255));
+        assert_eq!(hosts.len(), 253, "every address but this device's own");
+        assert!(!hosts.contains(&std::net::Ipv4Addr::new(10, 43, 10, 33)));
+        assert_eq!((hosts[0], *hosts.last().unwrap()), (std::net::Ipv4Addr::new(10, 43, 10, 1), std::net::Ipv4Addr::new(10, 43, 10, 254)));
+    }
 
     #[test]
     fn both_ends_work_out_the_same_code_and_a_change_shows() {

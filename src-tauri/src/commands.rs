@@ -3289,6 +3289,7 @@ pub fn handoff_write(state: State<AppState>, path: String) -> CmdResult<usize> {
 /// On a field logger: send the open log to the main logger it's paired with, over the network.
 #[tauri::command]
 pub async fn handoff_send(app: AppHandle, state: State<'_, AppState>) -> CmdResult<crate::handoff_net::Sent> {
+    crate::device::local_network_async(&app).await?;
     let (log_id, name, def, setup, qsos) =
         with_log(&state, |log| Ok((log.log_id, log.name.clone(), log.def.clone(), log.setup.clone(), log.qsos.clone())))?;
     let (text, paired, device_id) = with_database(&state, |db| {
@@ -3350,17 +3351,20 @@ pub fn handoff_pair_answer(id: u64, accept: bool) {
 
 /// On a field logger: the main loggers listening on the home network.
 #[tauri::command]
-pub async fn handoff_find() -> CmdResult<Vec<crate::handoff_net::Found>> {
+pub async fn handoff_find(app: AppHandle) -> CmdResult<Vec<crate::handoff_net::Found>> {
+    crate::device::local_network_async(&app).await?;
     crate::handoff_net::find().await
 }
 
 /// On a field logger: ask the main logger at `address` to pair; returns the code to compare.
 #[tauri::command]
 pub async fn handoff_pair_start(
+    app: AppHandle,
     state: State<'_, AppState>,
     address: String,
     device_name: String,
 ) -> CmdResult<crate::handoff_net::PairCode> {
+    crate::device::local_network_async(&app).await?;
     crate::handoff_net::pair_start(&state, &address, &device_name).await
 }
 
@@ -3372,7 +3376,8 @@ pub fn handoff_history(state: State<AppState>) -> CmdResult<Vec<crate::handoff::
 
 /// On a field logger: check step by step that the main logger at `address` (or the paired one) can be reached.
 #[tauri::command]
-pub async fn handoff_check(state: State<'_, AppState>, address: Option<String>) -> CmdResult<Vec<crate::handoff_net::Check>> {
+pub async fn handoff_check(app: AppHandle, state: State<'_, AppState>, address: Option<String>) -> CmdResult<Vec<crate::handoff_net::Check>> {
+    crate::device::local_network_async(&app).await?;
     Ok(crate::handoff_net::check(&state, address).await)
 }
 
@@ -3950,8 +3955,16 @@ pub fn export_score_sheet(state: State<AppState>, path: String) -> CmdResult<()>
     std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))
 }
 
+/// Connect the radio. One on the network (rigctld, FLRig, TCI, a FlexRadio) needs Android 17's permission for the home
+/// network first: asked here, off the main thread, as it waits on the person.
 #[tauri::command]
-pub fn rig_connect(app: AppHandle, state: State<AppState>, config: RigConfig) -> CmdResult<()> {
+pub async fn rig_connect(app: AppHandle, state: State<'_, AppState>, config: RigConfig) -> CmdResult<()> {
+    use crate::rig::RigKind;
+    let on_network = matches!(config.kind, RigKind::Rigctld | RigKind::Flrig | RigKind::Tci | RigKind::Flex)
+        && !matches!(config.host.trim(), "127.0.0.1" | "localhost" | "::1");
+    if on_network {
+        crate::device::local_network_async(&app).await?;
+    }
     {
         let mut s = state.settings.guard();
         s.rig = config.clone();
@@ -4126,7 +4139,8 @@ pub fn antenna_calibrate(state: State<AppState>) -> CmdResult<()> {
 
 /// FlexRadios announcing themselves on the local network.
 #[tauri::command]
-pub async fn flex_discover() -> CmdResult<Vec<flex::Found>> {
+pub async fn flex_discover(app: AppHandle) -> CmdResult<Vec<flex::Found>> {
+    crate::device::local_network_async(&app).await?;
     flex::discover(std::time::Duration::from_secs(3)).await
 }
 
