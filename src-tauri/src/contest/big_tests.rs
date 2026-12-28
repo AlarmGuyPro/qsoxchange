@@ -2114,3 +2114,20 @@ fn ref_contest() {
     assert_eq!(e.results[3].new_mults, 1);
     assert!(e.results[4].warning.is_some());
 }
+
+#[test]
+fn a_zlota_hut_has_its_own_upload_file_named_without_its_slash() {
+    let d = def("pota");
+    let mine = "NZ-0053,ZLH/BP-029";
+    let s = setup("pota", "ZL2ABC/P", mine);
+    let qsos = [qso(1, 10, "ZL1AAA", "40m", "SSB", mine, "")];
+    let e = evaluate(&d, &s, &qsos, &Cty::default());
+    let files = crate::export::pota::files(&d, &s, &qsos, &e.results, &Cty::default(), "test");
+    assert_eq!(files.iter().map(|f| f.program).collect::<Vec<_>>(), ["POTA", "ZLOTA"]);
+    let hut = &files[1];
+    // A slash in a file name is a folder: the hut's goes to an underscore.
+    assert!(hut.name.starts_with("ZL2ABC-P@ZLH_BP-029 ") && !hut.name.contains('/'), "{}", hut.name);
+    for field in ["<MY_SIG:5>ZLOTA", "<MY_SIG_INFO:10>ZLH/BP-029"] {
+        assert!(hut.text.contains(field), "{field} in {}", hut.text);
+    }
+}

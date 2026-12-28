@@ -1210,6 +1210,10 @@
         {label}
       </label>
     {/each}
+    <label class="check" title="For hunters who watch the cluster rather than POTA's spots. Many cluster operators frown on spotting yourself, and some nodes refuse it; it's never sent from a contest log">
+      <input type="checkbox" checked={!!cluster.self_spot_parks} onchange={(e) => (cluster.self_spot_parks = e.currentTarget.checked)} />
+      In a park activation, Spot me goes to the DX cluster too (with the park first: "POTA AU-1961"), as well as POTA and ParksnPeaks
+    </label>
     <label class="check">
       <input type="checkbox" bind:checked={cluster.alert_spotted} />
       Alert me when my own callsign is spotted: flashing in the DX cluster list, and in the Minimal view a SPOTTED alert in the corner (and a notification when QSOXchange isn't in front)

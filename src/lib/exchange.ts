@@ -24,6 +24,22 @@ export const sentHint: Record<string, string> = {
 
 /** Park references in their usual form, as they're logged: "vkff0195, au1961" gives ["VKFF-0195", "AU-1961"].
  * One that isn't a reference is kept as typed (in capitals). */
+/** A ZLOTA reference (ontheair.nz) in its usual form: ZLP/WC-0145 (a park), ZLI/OT-038 (an island), ZLH/BP-029 (a hut),
+ * ZLB/XX-001 (a lighthouse), ZLV/ROT-002 (a volcano), ZLL/0228 (a lake); null if it isn't one. */
+export function zlotaRef(text: string): string | null {
+  const t = text.replace(/\s+/g, "").toUpperCase();
+  const lake = /^ZLL\/(\d{3,4})$/.exec(t);
+  if (lake) return `ZLL/${lake[1]}`;
+  const m = /^ZL([PIHBV])\/([A-Z]{2,3})-?(\d{3,4})$/.exec(t);
+  return m ? `ZL${m[1]}/${m[2]}-${m[3]}` : null;
+}
+
+/** A WWBOTA bunker in its usual form, B/G-2055 (B, the national scheme's prefix, four digits); null if it isn't one. */
+export function bunkerRef(text: string): string | null {
+  const m = /^B\/((?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,3})-?(\d{4})$/.exec(text.replace(/\s+/g, "").toUpperCase());
+  return m ? `B/${m[1]}-${m[2]}` : null;
+}
+
 export function parkRefs(text: string): string[] {
   const one = (s: string) => {
     const t = s.replace(/\s+/g, "").toUpperCase();
@@ -33,8 +49,12 @@ export function parkRefs(text: string): string[] {
     const m = /^([A-Z0-9]{1,4}?)-?(\d{4,5})$/.exec(t);
     return m && /[A-Z]/.test(m[1]) ? `${m[1]}-${m[2]}` : null;
   };
-  const parts = text.split(/[,;/ ]+/).filter(Boolean);
-  const refs = parts.map((p) => one(p));
+  // ZLOTA's and WWBOTA's references have a slash of their own: a slash only separates the others (US-1234/US-5678).
+  const parts = text
+    .split(/[,; ]+/)
+    .filter(Boolean)
+    .flatMap((p) => (zlotaRef(p) || bunkerRef(p) ? [p] : p.split("/").filter(Boolean)));
+  const refs = parts.map((p) => zlotaRef(p) ?? bunkerRef(p) ?? one(p));
   if (refs.every(Boolean)) return refs as string[];
   // "VK 0123": a space inside one reference.
   const whole = one(text);
@@ -47,6 +67,8 @@ export const SUMMIT_REF = /^(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,4}\/[A-Z][A-Z0-9]-?\d{3
 /** A summit reference in its usual form (w4c/cm001 becomes W4C/CM-001), or null if it isn't one. */
 export function summitRef(text: string): string | null {
   const s = text.replace(/\s+/g, "").toUpperCase();
+  // A ZLOTA hut or island (ZLH/WK-008) is written as a summit is, but isn't one: NZ's SOTA associations are ZL1, ZL3…
+  if (zlotaRef(s)) return null;
   if (!SUMMIT_REF.test(s)) return null;
   const m = s.match(/^(.+\/[A-Z0-9]{2})-?(\d{3})$/);
   return m ? `${m[1]}-${m[2]}` : null;
@@ -61,16 +83,28 @@ export const isAusParks = (ref: string) => /^AUS-?\d/.test(ref.toUpperCase());
 /** A SiOTA silo (VK-YND2): Silos on the Air, Australia's wheat-belt silos. Logged beside parks, often with one. */
 export const isSiota = (ref: string) => /^VK-?[A-Z]{3}\d$/.test(ref.toUpperCase());
 
+/** A ZLOTA place (ZLP/WC-0145, ZLH/BP-029): New Zealand's parks, islands, huts, lakes, lighthouses and volcanoes. */
+export const isZlota = (ref: string) => zlotaRef(ref) === ref.toUpperCase();
+
+/** A WWBOTA bunker (B/G-2055). */
+export const isWwbota = (ref: string) => bunkerRef(ref) === ref.toUpperCase();
+
+/** The contacts a ZLOTA place needs to count (ontheair.nz's rules): one for a hut or an island, two for a lake, four for a
+ * park, a lighthouse or a volcano. */
+export const zlotaNeeded = (ref: string) => (/^ZL[HI]\//i.test(ref) ? 1 : /^ZLL\//i.test(ref) ? 2 : 4);
+
 /** A park reference's program. */
-export const parkProgram = (ref: string): "POTA" | "WWFF" | "AUSPARKS" | "SIOTA" =>
-  isSiota(ref) ? "SIOTA" : isAusParks(ref) ? "AUSPARKS" : isWwff(ref) ? "WWFF" : "POTA";
+export const parkProgram = (ref: string): "POTA" | "WWFF" | "AUSPARKS" | "SIOTA" | "ZLOTA" | "WWBOTA" =>
+  isZlota(ref) ? "ZLOTA" : isWwbota(ref) ? "WWBOTA" : isSiota(ref) ? "SIOTA" : isAusParks(ref) ? "AUSPARKS" : isWwff(ref) ? "WWFF" : "POTA";
 
 /** A program's name as shown. */
-export const programName = (p: string) => (p === "SIOTA" ? "SiOTA" : p === "AUSPARKS" ? "AUSParks" : p === "WWFF" ? "WWFF (VKFF)" : "POTA");
+export const programName = (p: string) =>
+  p === "SIOTA" ? "SiOTA" : p === "AUSPARKS" ? "AUSParks" : p === "WWFF" ? "WWFF (VKFF)" : p === "ZLOTA" ? "ZLOTA" : p === "WWBOTA" ? "WWBOTA" : "POTA";
 
 /** A park reference: POTA's (US-1234) or WWFF's (VKFF-0195), a prefix of up to four letters and digits, and four or
  * five digits; or a SiOTA silo's (VK-YND2), VK and the silo's three letters and state digit. */
-export const PARK_REF = /^(?:(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,4}-?\d{4,5}|VK-?[A-Z]{3}\d)$/;
+export const PARK_REF =
+  /^(?:(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,4}-?\d{4,5}|VK-?[A-Z]{3}\d|ZL[PIHBV]\/[A-Z]{2,3}-?\d{3,4}|ZLL\/\d{3,4}|B\/(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,3}-?\d{4})$/;
 
 /** What's wrong with the exchange you send, if anything. The full lists of states and
  * sections are checked on the received side; here only the shape is. */
@@ -108,10 +142,11 @@ export function sentNumberProblem(contest: ContestDef, value: string): string | 
       // station sends its county, and is told on each contact if it hasn't set one.
       return v === "" || /^[A-Z]{2,3}$/.test(v) ? null : "Enter your county (like SBB) if you are a YU or YT station, otherwise leave it empty.";
     case "pota": {
-      // POTA parks (several, for an n-fer) and a WWFF reference (one at a time), with commas between.
-      const parks = v.split(/[,;/ ]+/).filter(Boolean);
+      // POTA parks (several, for an n-fer) and a WWFF reference (one at a time), with commas between. As parkRefs reads
+      // them: ZLOTA's and WWBOTA's have a slash of their own (ZLH/BP-029, B/G-2055).
+      const parks = parkRefs(v);
       if (!parks.length || !parks.every((p) => PARK_REF.test(p)))
-        return "Enter the park you're activating: a POTA park like AU-1961, a WWFF reference like VKFF-0195, an AUSParks park like AUS-0133, or more than one, with commas between.";
+        return "Enter the park you're activating: a POTA park like AU-1961, a WWFF reference like VKFF-0195, an AUSParks park like AUS-0133, a ZLOTA place like ZLP/WC-0145, or more than one, with commas between.";
       if (parks.filter(isWwff).length > 1) return "WWFF activates one reference at a time: keep one VKFF (or other WWFF) reference.";
       return null;
     }

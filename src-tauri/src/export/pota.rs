@@ -60,8 +60,10 @@ pub fn files(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], results: &[QsoRes
         .map(|((program, park, _), mut list)| {
             list.sort_by_key(|q| (q.time, q.id));
             let day = list[0].time.format("%Y%m%d").to_string();
+            // A ZLOTA place's or a bunker's reference has a slash (ZLH/BP-029), which can't be in a file name either.
+            let file_park = park.replace(['/', '\\'], "_");
             let name = if program != "POTA" {
-                format!("{}@{park} {day}.adi", call.replace(['/', '\\'], "-"))
+                format!("{}@{file_park} {day}.adi", call.replace(['/', '\\'], "-"))
             } else {
                 // "/" can't be in a file name: VK2YI/P becomes VK2YI_P.
                 format!("{}@{park}-{day}.adi", call.replace(['/', '\\'], "_"))

@@ -72,6 +72,8 @@ pub fn render(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], cty: &Cty, versi
                 let wwff: Vec<String> = all.iter().filter(|p| rules::is_wwff(p)).cloned().collect();
                 let aus: Vec<String> = all.iter().filter(|p| rules::is_ausparks(p)).cloned().collect();
                 let silos: Vec<String> = all.iter().filter(|p| rules::is_siota(p)).cloned().collect();
+                // ZLOTA's places (ZLP/WC-0145) and WWBOTA's bunkers (B/G-2055), each by its own program's name.
+                let other = all.iter().find(|p| matches!(rules::park_program(p), "ZLOTA" | "WWBOTA"));
                 if let Some(first) = pota.first() {
                     r.field(sig, "POTA");
                     r.field(info, first);
@@ -87,6 +89,9 @@ pub fn render(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], cty: &Cty, versi
                 } else if let Some(first) = silos.first() {
                     // SiOTA reads MY_SIG SIOTA (and its upload file has the silo alone, so it's always there).
                     r.field(sig, "SIOTA");
+                    r.field(info, first);
+                } else if let Some(first) = other {
+                    r.field(sig, rules::park_program(first));
                     r.field(info, first);
                 }
                 if let Some(first) = wwff.first() {

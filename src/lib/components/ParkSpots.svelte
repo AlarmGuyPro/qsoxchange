@@ -18,13 +18,14 @@
   } = $props();
 
   const FILTER_KEY = "qsoxchange.parkspots.filter";
-  type Filter = { myBand: boolean; program: "" | "POTA" | "WWFF" | "AUSPARKS" | "SIOTA"; country: string };
+  type Filter = { myBand: boolean; program: "" | "POTA" | "WWFF" | "AUSPARKS" | "SIOTA" | "ZLOTA" | "WWBOTA"; country: string };
+  const PROGRAMS = ["POTA", "WWFF", "AUSPARKS", "SIOTA", "ZLOTA", "WWBOTA"];
   function savedFilter(): Filter {
     try {
       const f = JSON.parse(localStorage.getItem(FILTER_KEY) ?? "{}");
       return {
         myBand: !!f.myBand,
-        program: f.program === "POTA" || f.program === "WWFF" || f.program === "AUSPARKS" || f.program === "SIOTA" ? f.program : "",
+        program: PROGRAMS.includes(f.program) ? f.program : "",
         country: typeof f.country === "string" ? f.country : "",
       };
     } catch {
@@ -53,6 +54,10 @@
     TR: "Turkey", EG: "Egypt", KE: "Kenya", NA: "Namibia", FJ: "Fiji", PG: "Papua New Guinea", NC: "New Caledonia",
   };
   function countryOf(reference: string): string {
+    // ZLOTA's places are New Zealand's; a bunker's country is its scheme's prefix (B/G-2055: G, the UK).
+    if (/^ZL[PIHBVL]\//i.test(reference)) return "NZ";
+    const bunker = /^B\/([A-Z0-9]{1,3})-/i.exec(reference);
+    if (bunker) return AS_ISO[bunker[1].toUpperCase()] ?? bunker[1].toUpperCase();
     const m = /^([A-Z0-9]+?)(FF)?-/i.exec(reference.trim().toUpperCase());
     if (!m) return "";
     return AS_ISO[m[1]] ?? m[1];
@@ -141,6 +146,8 @@
       <option value="WWFF">WWFF (VKFF)</option>
       <option value="AUSPARKS">AUSParks</option>
       <option value="SIOTA">SiOTA</option>
+      <option value="ZLOTA">ZLOTA</option>
+      <option value="WWBOTA">WWBOTA (bunkers)</option>
     </select>
     <select bind:value={filter.country} aria-label="Which country" title="Only the parks in one country">
       <option value="">All countries</option>

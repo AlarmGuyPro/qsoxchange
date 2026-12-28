@@ -1375,6 +1375,8 @@ export interface ClusterConfig {
   psk: boolean;
   /** Clusters the operator has added to the list to choose from, as "host:port". */
   nodes: string[];
+  /** A park activation's Spot me goes to the DX cluster too, with the park at the start of the comment. */
+  self_spot_parks?: boolean;
 }
 
 /** Who's hearing a station now, from the Reverse Beacon Network's skimmers. */

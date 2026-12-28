@@ -5,7 +5,7 @@
   import ActivationSummary from "./ActivationSummary.svelte";
   import ActivationPlan from "./ActivationPlan.svelte";
   import { api, errorText, type LogView } from "$lib/api";
-  import { isAusParks, isSiota, isWwff, parkRefs, PARK_REF } from "$lib/exchange";
+  import { isAusParks, isSiota, isWwbota, isWwff, isZlota, parkRefs, PARK_REF, zlotaNeeded } from "$lib/exchange";
   import { locatorToLatLon } from "$lib/contestinfo";
   import { nextSunTimes } from "$lib/sun";
   import { parkData } from "$lib/parks.svelte";
@@ -65,7 +65,7 @@
     const refs = new Map<string, { n: number; at: string | null }>(mine.map((p) => [p, { n: 0, at: null }]));
     for (const q of counted) {
       for (const p of parkRefs(q.sent_exch)) {
-        const wwff = isWwff(p) || isAusParks(p) || isSiota(p);
+        const wwff = isWwff(p) || isAusParks(p) || isSiota(p) || isZlota(p) || isWwbota(p);
         if (!wwff && !q.time.startsWith(day)) continue;
         const r = refs.get(p) ?? { n: 0, at: null };
         r.n++;
@@ -80,7 +80,11 @@
       const n = aus || silo ? Math.max(r.n, ausTotals[park] ?? 0) : r.n;
       // SiOTA: three contacts, any band and mode, one of them on HF (160m to 10m).
       const hf = !silo || counted.some((q) => parkRefs(q.sent_exch).includes(park) && HF.includes(q.band));
-      return { park, ...r, n, wwff: wwff || aus || silo, aus, silo, hf, needed: silo ? 3 : wwff ? (park.startsWith("VKFF-") ? 10 : 44) : 10 };
+      const zl = isZlota(park);
+      const bunker = isWwbota(park);
+      const vhfOnly = bunker && r.n > 0 && !counted.some((q) => parkRefs(q.sent_exch).includes(park) && HF.includes(q.band));
+      const needed = silo ? 3 : zl ? zlotaNeeded(park) : bunker ? (vhfOnly ? 5 : 25) : wwff ? (park.startsWith("VKFF-") ? 10 : 44) : 10;
+      return { park, ...r, n, wwff: wwff || aus || silo || zl || bunker, aus, silo, zl, bunker, hf, needed };
     });
   });
   let hasPota = $derived(parks.some((p) => !p.wwff));
@@ -226,7 +230,7 @@
       {#each spottable as p (p)}
         <label class="check"
           ><input type="checkbox" bind:checked={spotPick[p]} />
-          {p} to {isWwff(p) || isSiota(p) ? "ParksnPeaks" : "POTA"}</label
+          {p} to {isWwff(p) || isSiota(p) ? "ParksnPeaks" : isWwbota(p) ? "WWBOTA" : isZlota(p) ? "the DX cluster only, if chosen in Settings (ontheair.nz needs its own sign-in)" : "POTA"}</label
         >
       {/each}
       {#each mine.filter(isAusParks) as p (p)}
@@ -273,6 +277,10 @@
         ? `${p.n} of the ${p.needed} contacts ${p.park} needs, one of them on HF, from every visit in your logs (SiOTA counts them over any number of activations)`
         : p.aus
         ? `${p.n} of the ${p.needed} contacts ${p.park} needs, from every visit in your logs (AUSParks counts them over any number of visits)`
+        : p.zl
+        ? `${p.n} of the ${p.needed} contact${p.needed === 1 ? "" : "s"} ${p.park} needs for ZLOTA, in this log`
+        : p.bunker
+        ? `${p.n} of the ${p.needed} contacts ${p.park} needs for WWBOTA (25 on HF, or 5 all on VHF), in this log`
         : p.wwff
         ? `${p.n} of the ${p.needed} contacts ${p.park} needs, in this log (WWFF counts them over any number of activations)`
         : `${p.n} of the ${p.needed} contacts a UTC day needs for a valid POTA activation of ${p.park}`}
@@ -286,9 +294,13 @@
         ? ` · SiOTA, every visit${p.hf ? "" : ", one on HF"}`
         : p.aus
         ? " · AUSParks, every visit"
-        : p.wwff
-          ? " · WWFF, this log"
-          : ""}
+        : p.zl
+          ? " · ZLOTA, this log"
+          : p.bunker
+            ? " · WWBOTA, this log"
+            : p.wwff
+              ? " · WWFF, this log"
+              : ""}
     </p>
   {:else}
     <p class="muted">Set your park in the log setup.</p>

@@ -475,7 +475,7 @@ fn hunted_parks(adif: &std::collections::BTreeMap<String, String>) -> Vec<String
     let mut out = refs("POTA_REF");
     out.extend(refs("WWFF_REF"));
     let sig = adif.get("SIG").map(|s| s.trim().to_ascii_uppercase()).unwrap_or_default();
-    if sig == "POTA" || sig == "WWFF" || sig == "AUSPARKS" {
+    if matches!(sig.as_str(), "POTA" | "WWFF" | "AUSPARKS" | "SIOTA" | "ZLOTA" | "WWBOTA") {
         out.extend(refs("SIG_INFO"));
     }
     out.sort();
@@ -486,14 +486,20 @@ fn hunted_parks(adif: &std::collections::BTreeMap<String, String>) -> Vec<String
 /// Put the other station's parks in a contact's ADIF fields: POTA's in POTA_REF (and SIG POTA, SIG_INFO the
 /// first), WWFF's in WWFF_REF (and SIG WWFF when there's no POTA park). None clears them.
 fn set_hunted_parks(adif: &mut std::collections::BTreeMap<String, String>, refs: &[String]) {
-    let sig_is_park = adif.get("SIG").is_some_and(|s| matches!(s.trim().to_ascii_uppercase().as_str(), "POTA" | "WWFF" | "AUSPARKS"));
+    let sig_is_park = adif
+        .get("SIG")
+        .is_some_and(|s| matches!(s.trim().to_ascii_uppercase().as_str(), "POTA" | "WWFF" | "AUSPARKS" | "SIOTA" | "ZLOTA" | "WWBOTA"));
     for k in PARK_FIELDS {
         adif.remove(k);
     }
     if sig_is_park {
         adif.remove("SIG");
     }
-    let (aus, refs): (Vec<&String>, Vec<&String>) = refs.iter().partition(|r| contest::rules::is_ausparks(r));
+    // ZLOTA's, WWBOTA's and SiOTA's go in SIG and SIG_INFO alone, when there's no POTA or WWFF park: there's no
+    // field of their own.
+    let (others, refs): (Vec<&String>, Vec<&String>) =
+        refs.iter().partition(|r| matches!(contest::rules::park_program(r), "ZLOTA" | "WWBOTA" | "SIOTA"));
+    let (aus, refs): (Vec<&String>, Vec<&String>) = refs.into_iter().partition(|r| contest::rules::is_ausparks(r));
     let (wwff, pota): (Vec<&String>, Vec<&String>) = refs.into_iter().partition(|r| contest::rules::is_wwff(r));
     if !pota.is_empty() {
         adif.insert("POTA_REF".into(), pota.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(","));
@@ -511,6 +517,12 @@ fn set_hunted_parks(adif: &mut std::collections::BTreeMap<String, String>, refs:
         if pota.is_empty() && wwff.is_empty() {
             adif.insert("SIG".into(), "AUSPARKS".into());
             adif.insert("SIG_INFO".into(), (*a).clone());
+        }
+    }
+    if let Some(o) = others.first() {
+        if pota.is_empty() && wwff.is_empty() && aus.is_empty() {
+            adif.insert("SIG".into(), contest::rules::park_program(o).into());
+            adif.insert("SIG_INFO".into(), (*o).clone());
         }
     }
 }
@@ -2729,7 +2741,10 @@ pub async fn park_prepare(state: State<'_, AppState>, references: Vec<String>) -
 /// Spot yourself for each reference: a POTA park to POTA, a WWFF reference to ParksnPeaks. One sentence for each.
 #[tauri::command]
 pub async fn park_spot(state: State<'_, AppState>, spots: Vec<crate::parks::SelfSpot>) -> CmdResult<Vec<String>> {
-    let pnp = state.settings.guard().pnp.clone();
+    let (pnp, cluster) = {
+        let s = state.settings.guard();
+        (s.pnp.clone(), s.cluster.clone())
+    };
     let mut out = Vec::new();
     for s in &spots {
         out.push(match crate::parks::spot(s, &pnp).await {
@@ -2737,7 +2752,35 @@ pub async fn park_spot(state: State<'_, AppState>, spots: Vec<crate::parks::Self
             Err(e) => format!("✗ {e}"),
         });
     }
+    // Yourself, in a park log, with Spot me on the DX cluster chosen: once more there, every park in the comment.
+    // Never from a contest log (a contest's spotting rules), nor for another activator (the spot box sends those).
+    let in_park_log = state.log.guard().as_ref().is_some_and(|l| l.def.is_pota());
+    if cluster.self_spot_parks && in_park_log && let Some((freq, call, comment)) = cluster_self_spot(&spots) {
+        out.push(match state.cluster.spot(freq, &call, &comment) {
+            Ok(line) => format!("Spotted on the DX cluster: {line}"),
+            Err(e) => format!("✗ DX cluster: {e}"),
+        });
+    }
     Ok(out)
+}
+
+/// The DX cluster spot for spotting yourself at `spots`' parks: the frequency, your call, and the comment hunters filter
+/// on, the program and every park first ("POTA AU-1961 VKFF-0195 cq"), 30 characters at most as clusters take them.
+/// None for another activator's spot, or none at all.
+fn cluster_self_spot(spots: &[crate::parks::SelfSpot]) -> Option<(f64, String, String)> {
+    let first = spots.first().filter(|s| s.spotter.trim().is_empty())?;
+    let program = match crate::contest::rules::park_program(&first.reference) {
+        "AUSPARKS" => "AUSParks",
+        "SIOTA" => "SiOTA",
+        p => p,
+    };
+    let refs: Vec<&str> = spots.iter().map(|s| s.reference.as_str()).collect();
+    let text: String = format!("{program} {} {}", refs.join(" "), first.comment.trim())
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(30)
+        .collect();
+    Some((first.freq_khz, first.activator.trim().to_ascii_uppercase(), text.trim().to_string()))
 }
 
 /// The activators on the air now: POTA's spots and ParksnPeaks', newest first.
@@ -2838,11 +2881,12 @@ pub async fn pota_list_download(state: State<'_, AppState>) -> CmdResult<crate::
             .await
             .map_err(fail)
     }
-    let (pota, vkff, aus, silos) = tokio::join!(
+    let (pota, vkff, aus, silos, zlota) = tokio::join!(
         get(crate::parks::POTA_LIST_URL, "The POTA park list"),
         get(crate::parks::VKFF_LIST_URL, "The VKFF park list"),
         get(crate::parks::AUSPARKS_LIST_URL, "The AUSParks park list"),
-        get(crate::parks::SIOTA_LIST_URL, "The SiOTA silo list")
+        get(crate::parks::SIOTA_LIST_URL, "The SiOTA silo list"),
+        get(crate::parks::ZLOTA_LIST_URL, "ZLOTA's list of places")
     );
     state.parks.install_list(&pota?)?;
     state.parks.install_vkff(&vkff?)?;
@@ -2850,6 +2894,10 @@ pub async fn pota_list_download(state: State<'_, AppState>) -> CmdResult<crate::
     // The silos are a bonus: without them (ParksnPeaks down) the parks are still kept, and they're fetched next time.
     if let Err(e) = silos.and_then(|t| state.parks.install_siota(&t)) {
         eprintln!("SiOTA silos: {e}");
+    }
+    // ZLOTA's too (ontheair.nz).
+    if let Err(e) = zlota.and_then(|t| state.parks.install_zlota(&t)) {
+        eprintln!("ZLOTA places: {e}");
     }
     Ok(state.parks.list_status())
 }
@@ -5330,6 +5378,41 @@ mod tests {
         assert_eq!(log.evaluation(&Cty::default()).score.qsos, 1);
         log.changed();
         assert_eq!(log.evaluation(&Cty::default()).score.qsos, 2);
+    }
+
+    #[test]
+    fn a_hunted_zlota_place_or_bunker_goes_in_sig() {
+        let mut adif = std::collections::BTreeMap::new();
+        set_hunted_parks(&mut adif, &["ZLH/WK-008".into()]);
+        assert_eq!((adif.get("SIG").map(String::as_str), adif.get("SIG_INFO").map(String::as_str)), (Some("ZLOTA"), Some("ZLH/WK-008")));
+        assert!(!adif.contains_key("POTA_REF"), "not taken for a POTA park");
+        assert_eq!(hunted_parks(&adif), ["ZLH/WK-008"]);
+        set_hunted_parks(&mut adif, &["B/G-2055".into()]);
+        assert_eq!((adif.get("SIG").map(String::as_str), adif.get("SIG_INFO").map(String::as_str)), (Some("WWBOTA"), Some("B/G-2055")));
+        // With a POTA park too, POTA's has SIG, as before.
+        set_hunted_parks(&mut adif, &["NZ-0053".into(), "ZLP/WC-0145".into()]);
+        assert_eq!((adif.get("SIG").map(String::as_str), adif.get("POTA_REF").map(String::as_str)), (Some("POTA"), Some("NZ-0053")));
+    }
+
+    #[test]
+    fn spotting_yourself_on_the_cluster_names_every_park() {
+        let spot = |r: &str, spotter: &str| crate::parks::SelfSpot {
+            activator: "vk2yi".into(),
+            spotter: spotter.into(),
+            reference: r.into(),
+            freq_khz: 14244.0,
+            mode: "SSB".into(),
+            comment: "cq cq".into(),
+        };
+        let (freq, call, comment) = cluster_self_spot(&[spot("AU-1961", ""), spot("VKFF-0195", "")]).unwrap();
+        assert_eq!((freq, call.as_str(), comment.as_str()), (14244.0, "VK2YI", "POTA AU-1961 VKFF-0195 cq cq"));
+        // A long comment is cut to the cluster's 30 characters.
+        let mut long = spot("AU-1961", "");
+        long.comment = "calling CQ on 20m all afternoon".into();
+        assert_eq!(cluster_self_spot(&[long]).unwrap().2.chars().count(), 30);
+        // Another activator's spot (the spot box) isn't sent this way, nor none at all.
+        assert!(cluster_self_spot(&[spot("AU-1961", "VK3ABC")]).is_none());
+        assert!(cluster_self_spot(&[]).is_none());
     }
 
     #[test]

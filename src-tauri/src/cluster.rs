@@ -59,6 +59,10 @@ pub struct ClusterConfig {
     pub psk: bool,
     /// Clusters the operator has added to the list to choose from, as "host:port".
     pub nodes: Vec<String>,
+    /// A park activation's Spot me (and the field view's SPOT) goes to the DX cluster too, with the park at the start of
+    /// the comment ("POTA AU-1961"), for hunters who watch the cluster. Off unless chosen: many cluster operators
+    /// frown on spotting yourself, and some nodes refuse it.
+    pub self_spot_parks: bool,
 }
 
 impl Default for ClusterConfig {
@@ -75,6 +79,7 @@ impl Default for ClusterConfig {
             rbn: false,
             psk: false,
             nodes: Vec::new(),
+            self_spot_parks: false,
         }
     }
 }

@@ -178,7 +178,64 @@ pub fn park_ref(s: &str) -> Option<String> {
         && prefix.chars().all(|c| c.is_ascii_alphanumeric())
         && prefix.chars().any(|c| c.is_ascii_alphabetic());
     let number_ok = (4..=5).contains(&number.len()) && number.chars().all(|c| c.is_ascii_digit());
-    (prefix_ok && number_ok).then(|| format!("{prefix}-{number}")).or_else(|| siota_ref(&s))
+    (prefix_ok && number_ok)
+        .then(|| format!("{prefix}-{number}"))
+        .or_else(|| siota_ref(&s))
+        .or_else(|| zlota_ref(&s))
+        .or_else(|| bunker_ref(&s))
+}
+
+/// The kinds of ZLOTA (ZL On The Air, ontheair.nz) place, by the letter after ZL: a park, an island, a hut, a
+/// beacon (lighthouse), a volcano, or a lake.
+const ZLOTA_KINDS: &[u8] = b"PIHBVL";
+
+/// A ZLOTA reference in its usual form, from it typed in any case: ZLP/WC-0145 (a park), ZLI/OT-038 (an island),
+/// ZLH/BP-029 (a hut), ZLB/XX-001 (a lighthouse), ZLV/ROT-002 (a volcano), ZLL/0228 (a lake). Its region is two or
+/// three letters (a lake has none), and its number three or four digits.
+pub fn zlota_ref(s: &str) -> Option<String> {
+    let s: String = s.split_whitespace().collect::<String>().to_ascii_uppercase();
+    let (head, rest) = s.split_once('/')?;
+    let kind = *head.strip_prefix("ZL")?.as_bytes().first()?;
+    if head.len() != 3 || !ZLOTA_KINDS.contains(&kind) {
+        return None;
+    }
+    let digits = |n: &str| (3..=4).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit());
+    if kind == b'L' {
+        return digits(rest).then(|| format!("{head}/{rest}"));
+    }
+    let (region, number) = match rest.split_once('-') {
+        Some(p) => p,
+        None => rest.split_at(rest.trim_end_matches(|c: char| c.is_ascii_digit()).len()),
+    };
+    ((2..=3).contains(&region.len()) && region.bytes().all(|b| b.is_ascii_uppercase()) && digits(number))
+        .then(|| format!("{head}/{region}-{number}"))
+}
+
+/// A ZLOTA reference (ZLP/WC-0145), as park_ref writes it.
+pub fn is_zlota(reference: &str) -> bool {
+    zlota_ref(reference).is_some_and(|r| r == reference.to_ascii_uppercase())
+}
+
+/// A WWBOTA (World Wide Bunkers On The Air) bunker in its usual form, B/G-2055, from b/g2055 or B/G 2055: B, a slash,
+/// the national scheme's prefix (G, 9A, CA…), a hyphen and four digits.
+pub fn bunker_ref(s: &str) -> Option<String> {
+    let s: String = s.split_whitespace().collect::<String>().to_ascii_uppercase();
+    let rest = s.strip_prefix("B/")?;
+    let (scheme, number) = match rest.split_once('-') {
+        Some(p) => p,
+        None => rest.split_at(rest.trim_end_matches(|c: char| c.is_ascii_digit()).len()),
+    };
+    ((1..=3).contains(&scheme.len())
+        && scheme.bytes().all(|b| b.is_ascii_alphanumeric())
+        && scheme.bytes().any(|b| b.is_ascii_uppercase())
+        && number.len() == 4
+        && number.bytes().all(|b| b.is_ascii_digit()))
+    .then(|| format!("B/{scheme}-{number}"))
+}
+
+/// A WWBOTA bunker (B/G-2055), as park_ref writes it.
+pub fn is_wwbota(reference: &str) -> bool {
+    bunker_ref(reference).is_some_and(|r| r == reference.to_ascii_uppercase())
 }
 
 /// A Silos on the Air reference in its usual form, VK-YND2, from VK-YND2, vkynd2 or VK YND2: VK, a hyphen, the
@@ -208,9 +265,13 @@ pub fn is_ausparks(reference: &str) -> bool {
     reference.split_once('-').is_some_and(|(prefix, _)| prefix.eq_ignore_ascii_case("AUS"))
 }
 
-/// The program a park reference belongs to: "POTA", "WWFF", "AUSPARKS" or "SIOTA".
+/// The program a park reference belongs to: "POTA", "WWFF", "AUSPARKS", "SIOTA", "ZLOTA" or "WWBOTA".
 pub fn park_program(reference: &str) -> &'static str {
-    if is_siota(reference) {
+    if is_zlota(reference) {
+        "ZLOTA"
+    } else if is_wwbota(reference) {
+        "WWBOTA"
+    } else if is_siota(reference) {
         "SIOTA"
     } else if is_ausparks(reference) {
         "AUSPARKS"
@@ -224,18 +285,34 @@ pub fn park_program(reference: &str) -> &'static str {
 /// One or more park references (several for an n-fer), separated by commas, slashes or spaces; empty for
 /// none, and None if any of them isn't one.
 pub fn park_refs(s: &str) -> Option<Vec<String>> {
-    let parts: Vec<&str> = s.split([',', ';', '/', ' ']).filter(|p| !p.trim().is_empty()).collect();
-    match parts.iter().map(|p| park_ref(p)).collect::<Option<Vec<_>>>() {
-        Some(refs) => Some(refs),
-        // "US 1234", a space inside one reference.
-        None => park_ref(s).map(|r| vec![r]),
-    }
+    // ZLOTA's and WWBOTA's references have a slash of their own (ZLP/WC-0145, B/G-2055), so a slash only separates
+    // references inside a part that isn't one of those.
+    let each = || -> Option<Vec<String>> {
+        let mut out = Vec::new();
+        for part in s.split([',', ';', ' ']).filter(|p| !p.trim().is_empty()) {
+            if let Some(r) = zlota_ref(part).or_else(|| bunker_ref(part)) {
+                out.push(r);
+                continue;
+            }
+            for p in part.split('/').filter(|p| !p.trim().is_empty()) {
+                out.push(park_ref(p)?);
+            }
+        }
+        Some(out)
+    };
+    // Or "US 1234", a space inside one reference.
+    each().or_else(|| park_ref(s).map(|r| vec![r]))
 }
 
 /// A SOTA summit reference in its usual form, W4C/CM-001, from W4C/CM-001, w4c/cm001 or W4C/CM 001: the association
 /// (one to four letters and digits, with a letter), a slash, the region (two letters, or a letter and a digit) and
 /// the summit's three-digit number.
 pub fn summit_ref(s: &str) -> Option<String> {
+    // A ZLOTA hut or island (ZLH/WK-008, ZLI/OT-038) is written as a summit is, but isn't one: New Zealand's SOTA
+    // associations are ZL1, ZL3 and so on.
+    if zlota_ref(s).is_some() {
+        return None;
+    }
     let s: String = s.split_whitespace().collect::<String>().to_ascii_uppercase();
     // Only letters, digits and the separators: anything else isn't a summit, and the cut below counts bytes.
     if !s.is_ascii() {
@@ -353,6 +430,41 @@ pub fn cq_zone(s: &str) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zlota_references_of_every_kind() {
+        assert_eq!(zlota_ref("zlp/wc-0145").as_deref(), Some("ZLP/WC-0145"));
+        assert_eq!(zlota_ref("ZLP/WC0145").as_deref(), Some("ZLP/WC-0145"));
+        assert_eq!(zlota_ref("ZLI/OT-038").as_deref(), Some("ZLI/OT-038"));
+        assert_eq!(zlota_ref("ZLH/BP-029").as_deref(), Some("ZLH/BP-029"));
+        assert_eq!(zlota_ref("ZLV/ROT-002").as_deref(), Some("ZLV/ROT-002"));
+        assert_eq!(zlota_ref("zll/0228").as_deref(), Some("ZLL/0228"));
+        for not in ["ZLX/WC-0145", "ZL1/WK-034", "ZLP/W-0145", "ZLL/WC-0228", "ZLP/WC-01"] {
+            assert_eq!(zlota_ref(not), None, "{not}");
+        }
+        assert_eq!(park_program("ZLH/BP-029"), "ZLOTA");
+        // A hut is written as a summit is, but isn't one; New Zealand's summits still are.
+        assert_eq!(summit_ref("ZLH/WK-008"), None);
+        assert_eq!(summit_ref("ZL1/WK-034").as_deref(), Some("ZL1/WK-034"));
+    }
+
+    #[test]
+    fn wwbota_bunkers() {
+        assert_eq!(bunker_ref("b/g2055").as_deref(), Some("B/G-2055"));
+        assert_eq!(bunker_ref("B/9A-0001").as_deref(), Some("B/9A-0001"));
+        assert_eq!(bunker_ref("B/G-205"), None);
+        assert_eq!(park_program("B/G-2055"), "WWBOTA");
+    }
+
+    #[test]
+    fn references_with_a_slash_of_their_own_are_kept_whole() {
+        assert_eq!(park_refs("ZLP/WC-0145, NZ-0053").unwrap(), ["ZLP/WC-0145", "NZ-0053"]);
+        assert_eq!(park_refs("B/G-2055 B/G-2634").unwrap(), ["B/G-2055", "B/G-2634"]);
+        // A slash between POTA parks still separates them.
+        assert_eq!(park_refs("US-1234/US-5678").unwrap(), ["US-1234", "US-5678"]);
+        assert_eq!(park_refs("AU-1961, VKFF-0195").unwrap(), ["AU-1961", "VKFF-0195"]);
+        assert_eq!(park_refs("VK 0123").unwrap(), ["VK-0123"]);
+    }
 
     #[test]
     fn a_field_day_class_that_isnt_ascii_is_refused_not_a_panic() {

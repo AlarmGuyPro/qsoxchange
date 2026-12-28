@@ -24,6 +24,14 @@ pub const POTA_LIST_URL: &str = "https://pota.app/all_parks_ext.csv";
 pub const VKFF_LIST_URL: &str = "https://parksnpeaks.org/api/assets?asset_type=wwff%20park";
 /// SiOTA's silos, from ParksnPeaks likewise: codes, names and positions.
 pub const SIOTA_LIST_URL: &str = "https://parksnpeaks.org/api/assets?asset_type=silo";
+/// ZLOTA's places (ontheair.nz): New Zealand's parks, islands, huts, lakes, lighthouses and volcanoes, about 8,000.
+pub const ZLOTA_LIST_URL: &str = "https://ontheair.nz/api/assets/";
+/// ZLOTA's spots: the activators on the air now, from ontheair.nz.
+const ZLOTA_SPOTS_URL: &str = "https://ontheair.nz/api/spots/";
+/// WWBOTA's spots (World Wide Bunkers On The Air): bunkers on the air now, from the last hour.
+const WWBOTA_SPOTS_URL: &str = "https://api.wwbota.org/spots/?age=1";
+/// Where a WWBOTA spot is posted (no account needed).
+const WWBOTA_SPOT_URL: &str = "https://api.wwbota.org/spots/";
 /// AUSParks' active parks: what its directory's Download CSV gives with no filters, in the same form as the one built in.
 pub const AUSPARKS_LIST_URL: &str = "https://ausparks.com/parks.php?status=active&download=csv";
 const POTA_SPOT_URL: &str = "https://api.pota.app/spot/";
@@ -83,6 +91,9 @@ pub struct ListStatus {
     /// SiOTA's silos (counted in `count` too): none until their list is fetched, which an older copy hadn't.
     #[serde(default)]
     pub silos: usize,
+    /// ZLOTA's places (counted in `count` too): none until their list is fetched.
+    #[serde(default)]
+    pub zlota: usize,
 }
 
 pub struct Parks {
@@ -97,6 +108,8 @@ pub struct Parks {
     aus: Mutex<Option<Arc<HashMap<String, ParkInfo>>>>,
     /// SiOTA's silos, from their file the first time they're wanted.
     silos: Mutex<Option<Arc<HashMap<String, ParkInfo>>>>,
+    /// ZLOTA's places, likewise.
+    zlota: Mutex<Option<Arc<HashMap<String, ParkInfo>>>>,
 }
 
 /// AUSParks' directory as built in (its "Download CSV" of active parks).
@@ -106,7 +119,7 @@ impl Parks {
     pub fn new(config_dir: &Path) -> Self {
         let dir = config_dir.join("parks");
         let known = std::fs::read_to_string(dir.join("parks.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        Parks { dir, known: Mutex::new(known), list: Mutex::new(None), vkff: Mutex::new(None), aus: Mutex::new(None), silos: Mutex::new(None) }
+        Parks { dir, known: Mutex::new(known), list: Mutex::new(None), vkff: Mutex::new(None), aus: Mutex::new(None), silos: Mutex::new(None), zlota: Mutex::new(None) }
     }
 
     pub fn aus_path(&self) -> PathBuf {
@@ -130,7 +143,7 @@ impl Parks {
             .and_then(|m| m.modified())
             .ok()
             .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
-        ListStatus { count: self.aus_list().len(), updated, silos: 0 }
+        ListStatus { count: self.aus_list().len(), updated, silos: 0, zlota: 0 }
     }
 
     /// Keep a newer AUSParks list, from its directory's Download CSV, if it reads as one.
@@ -151,6 +164,9 @@ impl Parks {
             "AUSPARKS" => self.aus_list(),
             "WWFF" => self.vkff_list(),
             "SIOTA" => self.silo_list(),
+            "ZLOTA" => self.zlota_list(),
+            // WWBOTA's bunkers aren't kept here: none to check against (so none is called unknown).
+            "WWBOTA" => Arc::new(HashMap::new()),
             _ => self.pota_list(),
         }
     }
@@ -197,6 +213,32 @@ impl Parks {
         list
     }
 
+    pub fn zlota_path(&self) -> PathBuf {
+        self.dir.join("zlota_places.json")
+    }
+
+    fn zlota_list(&self) -> Arc<HashMap<String, ParkInfo>> {
+        let mut guard = self.zlota.guard();
+        if let Some(list) = guard.as_ref() {
+            return list.clone();
+        }
+        let list = Arc::new(std::fs::read_to_string(self.zlota_path()).map(|t| parse_zlota_list(&t)).unwrap_or_default());
+        *guard = Some(list.clone());
+        list
+    }
+
+    /// Keep a newly downloaded list of ZLOTA's places, if it reads as one.
+    pub fn install_zlota(&self, text: &str) -> Result<(), String> {
+        let list = parse_zlota_list(text);
+        if list.len() < 1000 {
+            return Err("ZLOTA's list of places didn't download properly: try again later".into());
+        }
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        std::fs::write(self.zlota_path(), text).map_err(|e| format!("Couldn't keep ZLOTA's list: {e}"))?;
+        *self.zlota.guard() = Some(Arc::new(list));
+        Ok(())
+    }
+
     /// Keep a newly downloaded list of SiOTA's silos, if it reads as one.
     pub fn install_siota(&self, text: &str) -> Result<(), String> {
         let list = parse_siota_list(text);
@@ -221,7 +263,8 @@ impl Parks {
         .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
         let aus_count = if aus.is_some() { self.aus_list().len() } else { 0 };
         let silos = self.silo_list().len();
-        ListStatus { count: self.pota_list().len() + self.vkff_list().len() + aus_count + silos, updated, silos }
+        let zlota = self.zlota_list().len();
+        ListStatus { count: self.pota_list().len() + self.vkff_list().len() + aus_count + silos + zlota, updated, silos, zlota }
     }
 
     /// Keep a newly downloaded VKFF list, if it reads as one.
@@ -242,7 +285,7 @@ impl Parks {
         let Some(r) = rules::park_ref(reference) else { return Vec::new() };
         let Some(me) = self.lookup(std::slice::from_ref(&r)).pop().flatten() else { return Vec::new() };
         let mine = rules::park_program(&r);
-        let others: Vec<_> = ["POTA", "WWFF", "AUSPARKS", "SIOTA"].into_iter().filter(|p| *p != mine).map(|p| self.list_for(p)).collect();
+        let others: Vec<_> = ["POTA", "WWFF", "AUSPARKS", "SIOTA", "ZLOTA"].into_iter().filter(|p| *p != mine).map(|p| self.list_for(p)).collect();
         let name = simple_name(&me.name);
         let mut out: Vec<(f64, ParkInfo)> = others
             .iter()
@@ -264,7 +307,7 @@ impl Parks {
     /// program, so AUSParks' many small parks don't crowd out the others.
     pub fn near(&self, lat: f64, lon: f64, within_km: f64, limit: usize) -> Vec<(ParkInfo, f64)> {
         let mut out = Vec::new();
-        for list in [self.pota_list(), self.vkff_list(), self.aus_list(), self.silo_list()] {
+        for list in [self.pota_list(), self.vkff_list(), self.aus_list(), self.silo_list(), self.zlota_list()] {
             let mut some: Vec<(ParkInfo, f64)> = list
                 .values()
                 .filter_map(|p| {
@@ -313,6 +356,7 @@ impl Parks {
                     .or_else(|| self.vkff_list().get(&r).cloned())
                     .or_else(|| self.aus_list().get(&r).cloned())
                     .or_else(|| self.silo_list().get(&r).cloned())
+                    .or_else(|| self.zlota_list().get(&r).cloned())
             })
             .collect()
     }
@@ -382,6 +426,8 @@ impl Parks {
                 // No lookup online: the list is all there is.
                 "AUSPARKS" => self.aus_list().get(&r).cloned().ok_or_else(|| format!("{r} isn't in the AUSParks park list")),
                 "SIOTA" => self.silo_list().get(&r).cloned().ok_or_else(|| format!("{r} isn't in the SiOTA silo list")),
+                "ZLOTA" => self.zlota_list().get(&r).cloned().ok_or_else(|| format!("{r} isn't in ZLOTA's list (download the park lists)")),
+                "WWBOTA" => Err(format!("{r}: WWBOTA's bunkers aren't kept here")),
                 "WWFF" => fetch_wwff(&client, &r).await,
                 _ => fetch_pota(&client, &r).await,
             };
@@ -456,6 +502,31 @@ pub async fn spot(s: &SelfSpot, pnp: &PnpConfig) -> Result<String, String> {
         own => own,
     };
     let freq = format!("{:.1}", s.freq_khz);
+    // ZLOTA's spots go on ontheair.nz, which takes them signed in (an account's PIN): not from here yet.
+    if rules::is_zlota(&reference) {
+        return Err(format!(
+            "{reference}: spot yourself on ontheair.nz (or on the DX cluster, with Spot me there chosen in Settings › DX cluster)"
+        ));
+    }
+    // WWBOTA's spots: open to all, in MHz, with the bunker in the comment, as its spots are filtered on.
+    if rules::is_wwbota(&reference) {
+        let body = serde_json::json!({
+            "spotter": spotter,
+            "call": activator,
+            "freq": (s.freq_khz / 1000.0 * 10_000.0).round() / 10_000.0,
+            "mode": s.mode.trim().to_ascii_uppercase(),
+            "comment": format!("{reference} {}", s.comment.trim()).trim(),
+            "type": "Live",
+        });
+        let resp = client.post(WWBOTA_SPOT_URL).json(&body).send().await.map_err(|e| crate::http::describe("WWBOTA", e))?;
+        let status = resp.status();
+        return if status.is_success() {
+            Ok(format!("Spotted on WWBOTA: {activator} at {reference}, {freq} kHz"))
+        } else {
+            let text = resp.text().await.unwrap_or_default();
+            Err(format!("WWBOTA didn't take the spot ({status}): {}", text.chars().take(200).collect::<String>()))
+        };
+    }
     // ParksnPeaks takes WWFF's spots and SiOTA's.
     if rules::is_wwff(&reference) || rules::is_siota(&reference) {
         if pnp.user_id.trim().is_empty() || pnp.api_key.trim().is_empty() {
@@ -538,12 +609,21 @@ pub async fn activator_spots() -> Result<Vec<ParkSpot>, String> {
         return Ok(parse_pota_spots(&text));
     }
     let client = crate::commands::shared_http();
-    let (pota, pnp) = tokio::join!(fetch_text(&client, POTA_SPOTS_URL, "POTA"), fetch_text(&client, PNP_SPOTS_URL, "ParksnPeaks"));
+    let (pota, pnp, zlota, bunkers) = tokio::join!(
+        fetch_text(&client, POTA_SPOTS_URL, "POTA"),
+        fetch_text(&client, PNP_SPOTS_URL, "ParksnPeaks"),
+        fetch_text(&client, ZLOTA_SPOTS_URL, "ontheair.nz"),
+        fetch_text(&client, WWBOTA_SPOTS_URL, "WWBOTA")
+    );
     if let (Err(a), Err(_)) = (&pota, &pnp) {
         return Err(a.clone());
     }
     let mut out = pota.map(|t| parse_pota_spots(&t)).unwrap_or_default();
-    for s in pnp.map(|t| parse_pnp_spots(&t)).unwrap_or_default() {
+    // ZLOTA's and WWBOTA's are extra: either one down, the rest are still there.
+    let more = pnp.map(|t| parse_pnp_spots(&t)).unwrap_or_default().into_iter()
+        .chain(zlota.map(|t| parse_zlota_spots(&t)).unwrap_or_default())
+        .chain(bunkers.map(|t| parse_wwbota_spots(&t)).unwrap_or_default());
+    for s in more {
         if !out.iter().any(|o| o.activator == s.activator && o.reference == s.reference) {
             out.push(s);
         }
@@ -569,6 +649,13 @@ pub async fn spots_of(call: &str, references: &[String]) -> Result<Vec<ParkSpot>
         histories.push(fetch_text(&client, &url, "POTA").await.map(|t| parse_pota_history(&t, &call, r)));
     }
     let pnp = fetch_text(&client, PNP_SPOTS_URL, "ParksnPeaks").await;
+    // ZLOTA's places (ontheair.nz) and WWBOTA's bunkers: their spots now, when the activation has any.
+    let zlota = if references.iter().any(|r| rules::is_zlota(r)) { fetch_text(&client, ZLOTA_SPOTS_URL, "ontheair.nz").await.ok() } else { None };
+    let bunkers = if references.iter().any(|r| rules::is_wwbota(r)) { fetch_text(&client, WWBOTA_SPOTS_URL, "WWBOTA").await.ok() } else { None };
+    let extra: Vec<ParkSpot> = zlota.map(|t| parse_zlota_spots(&t)).unwrap_or_default().into_iter()
+        .chain(bunkers.map(|t| parse_wwbota_spots(&t)).unwrap_or_default())
+        .filter(|s| same_station(&s.activator, &call) && references.contains(&s.reference))
+        .collect();
     let mut errors = Vec::new();
     let mut out = Vec::new();
     for h in histories {
@@ -581,6 +668,7 @@ pub async fn spots_of(call: &str, references: &[String]) -> Result<Vec<ParkSpot>
         Ok(t) => out.extend(parse_pnp_spots(&t).into_iter().filter(|s| same_station(&s.activator, &call) && references.contains(&s.reference))),
         Err(e) => errors.push(e),
     }
+    out.extend(extra);
     if out.is_empty() && let Some(e) = errors.into_iter().next() {
         return Err(e);
     }
@@ -733,6 +821,121 @@ pub fn parse_pnp_spots(text: &str) -> Vec<ParkSpot> {
                 comments: r.comments.unwrap_or_default(),
                 source: "ParksnPeaks".into(),
             })
+        })
+        .collect()
+}
+
+/// ZLOTA's spots, from ontheair.nz: each one's ZLOTA place, which is in its name ("Lake Roundabout [ZLL/0694]
+/// {RE56nj}; Lake Roundabout [LLNZ-0694] …") when its reference is another program's. Spots of places that aren't
+/// ZLOTA's (POTA's, LLOTA's alone) are POTA's or ParksnPeaks' to give, and are left out.
+pub fn parse_zlota_spots(text: &str) -> Vec<ParkSpot> {
+    #[derive(Deserialize)]
+    struct Raw {
+        #[serde(default)]
+        activator: String,
+        #[serde(default)]
+        reference: String,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        frequency: serde_json::Value,
+        #[serde(default)]
+        mode: String,
+        #[serde(default)]
+        referenced_time: String,
+        #[serde(default)]
+        spotter: String,
+        #[serde(default)]
+        comments: Option<String>,
+    }
+    let raw: Vec<Raw> = serde_json::from_str(text).unwrap_or_default();
+    raw.into_iter()
+        .filter_map(|r| {
+            let in_name = || {
+                r.name.split('[').skip(1).filter_map(|p| p.split(']').next()).find_map(|code| rules::zlota_ref(code))
+            };
+            let reference = rules::zlota_ref(&r.reference).or_else(in_name)?;
+            // The place's own name, before its code.
+            let park_name = r.name.split(';').find(|p| p.contains(&format!("[{reference}]"))).unwrap_or(&r.name);
+            let park_name = park_name.split(['[', '{']).next().unwrap_or_default().trim().to_string();
+            let khz = match &r.frequency {
+                serde_json::Value::Number(n) => n.as_f64(),
+                serde_json::Value::String(s) => s.trim().parse().ok(),
+                _ => None,
+            }?;
+            // ontheair.nz now takes MHz (7.090); its older spots are in kHz (7090.0).
+            let freq_khz = if khz < 1000.0 { khz * 1000.0 } else { khz };
+            (freq_khz > 0.0).then(|| ParkSpot {
+                activator: r.activator.trim().to_ascii_uppercase(),
+                reference,
+                program: "ZLOTA".into(),
+                park_name,
+                freq_khz,
+                mode: r.mode.trim().to_ascii_uppercase(),
+                time: utc_time(&r.referenced_time),
+                spotter: r.spotter.trim().to_string(),
+                comments: r.comments.unwrap_or_default(),
+                source: "ontheair.nz".into(),
+            })
+        })
+        .collect()
+}
+
+/// WWBOTA's spots: the bunkers on the air now (Live ones: a QRT or a test isn't), one for each bunker a spot names.
+pub fn parse_wwbota_spots(text: &str) -> Vec<ParkSpot> {
+    #[derive(Deserialize)]
+    struct Raw {
+        #[serde(default)]
+        call: String,
+        #[serde(default)]
+        spotter: String,
+        /// MHz.
+        #[serde(default)]
+        freq: Option<f64>,
+        #[serde(default)]
+        mode: Option<String>,
+        #[serde(default)]
+        comment: String,
+        #[serde(default, rename = "type")]
+        kind: String,
+        #[serde(default)]
+        time: String,
+        #[serde(default)]
+        references: Vec<serde_json::Value>,
+    }
+    let raw: Vec<Raw> = serde_json::from_str(text).unwrap_or_default();
+    raw.into_iter()
+        .filter(|r| r.kind.eq_ignore_ascii_case("live"))
+        .flat_map(|r| {
+            let freq_khz = r.freq.filter(|f| *f > 0.0).map(|f| f * 1000.0);
+            // A reference is given as its code, or as an object with one.
+            let codes: Vec<String> = r
+                .references
+                .iter()
+                .filter_map(|v| match v {
+                    serde_json::Value::String(s) => Some(s.clone()),
+                    serde_json::Value::Object(o) => o.get("reference").and_then(|x| x.as_str()).map(str::to_string),
+                    _ => None,
+                })
+                .filter_map(|c| rules::bunker_ref(&c))
+                .collect();
+            codes
+                .into_iter()
+                .filter_map(|reference| {
+                    Some(ParkSpot {
+                        activator: r.call.trim().to_ascii_uppercase(),
+                        reference,
+                        program: "WWBOTA".into(),
+                        park_name: String::new(),
+                        freq_khz: freq_khz?,
+                        mode: r.mode.clone().unwrap_or_default().trim().to_ascii_uppercase(),
+                        time: utc_time(&r.time),
+                        spotter: r.spotter.trim().to_string(),
+                        comments: r.comment.clone(),
+                        source: "WWBOTA".into(),
+                    })
+                })
+                .collect::<Vec<_>>()
         })
         .collect()
 }
@@ -898,6 +1101,11 @@ pub fn parse_vkff_list(text: &str) -> HashMap<String, ParkInfo> {
 }
 
 /// SiOTA's silos, as ParksnPeaks lists them (asset_type silo): the same form as its WWFF parks.
+/// ZLOTA's places, as ontheair.nz gives them (its assets: the same shape as ParksnPeaks').
+pub fn parse_zlota_list(text: &str) -> HashMap<String, ParkInfo> {
+    parse_pnp_assets(text, "ZLOTA")
+}
+
 pub fn parse_siota_list(text: &str) -> HashMap<String, ParkInfo> {
     parse_pnp_assets(text, "SIOTA")
 }
@@ -916,6 +1124,9 @@ fn parse_pnp_assets(text: &str, program: &'static str) -> HashMap<String, ParkIn
         region: Option<String>,
         #[serde(default)]
         is_active: Option<bool>,
+        /// ontheair.nz's kind of place: "park", "hut", "volcano"…
+        #[serde(default)]
+        asset_type: Option<String>,
     }
     let assets: Vec<Asset> = serde_json::from_str(text).unwrap_or_default();
     assets
@@ -939,6 +1150,10 @@ fn parse_pnp_assets(text: &str, program: &'static str) -> HashMap<String, ParkIn
                     reference,
                     program: program.into(),
                     name: a.name,
+                    kind: a.asset_type.map(|k| {
+                        let mut c = k.chars();
+                        c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+                    }).unwrap_or_default(),
                     location: a.region.unwrap_or_default(),
                     latitude: lat,
                     longitude: lon,
@@ -972,6 +1187,40 @@ pub(crate) fn csv_fields(line: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn zlota_spots_from_ontheair() {
+        let text = r#"[{"id":21292,"comments":"Lake roundabout","referenced_time":"2026-12-28T00:38:01.809Z","name":"Lake Roundabout [ZLL/0694] {RE56nj}; Lake Roundabout [LLNZ-0694] {RE56nj}","reference":"LLNZ-0694","frequency":"7095.0","mode":"SSB","activator":"zl3yf","spotter":"ZL4KD"},
+            {"id":2,"referenced_time":"2026-12-28T00:30:00Z","name":"Some Park [NZ-0053]","reference":"NZ-0053","frequency":"14.244","mode":"SSB","activator":"ZL1AA","spotter":"ZL1AA"},
+            {"id":3,"referenced_time":"2026-12-28T00:20:00Z","name":"Hut","reference":"ZLH/WK-008","frequency":7.09,"mode":"cw","activator":"ZL1BB","spotter":"ZL1BB"}]"#;
+        let s = parse_zlota_spots(text);
+        assert_eq!(s.len(), 2, "a POTA park alone is POTA's to give");
+        assert_eq!((s[0].reference.as_str(), s[0].park_name.as_str(), s[0].freq_khz, s[0].activator.as_str()), ("ZLL/0694", "Lake Roundabout", 7095.0, "ZL3YF"));
+        assert_eq!((s[1].reference.as_str(), s[1].freq_khz, s[1].mode.as_str(), s[1].program.as_str()), ("ZLH/WK-008", 7090.0, "CW", "ZLOTA"));
+    }
+
+    #[test]
+    fn wwbota_spots_live_only_one_for_each_bunker() {
+        let text = r#"[{"spotter":"G4ABC","call":"G4XYZ/P","freq":7.155,"mode":"SSB","comment":"B/G-2055 B/G-2634","type":"Live","time":"2026-12-28T10:00:00","references":["B/G-2055","B/G-2634"]},
+            {"spotter":"G4ABC","call":"G4QRT","freq":7.1,"mode":"CW","comment":"B/G-1000","type":"QRT","time":"2026-12-28T09:00:00","references":["B/G-1000"]}]"#;
+        let s = parse_wwbota_spots(text);
+        assert_eq!(s.len(), 2, "two bunkers, and the QRT left out");
+        assert_eq!((s[0].reference.as_str(), s[0].freq_khz, s[0].activator.as_str()), ("B/G-2055", 7155.0, "G4XYZ/P"));
+        assert_eq!((s[1].reference.as_str(), s[1].program.as_str(), s[1].time.as_str()), ("B/G-2634", "WWBOTA", "2026-12-28T10:00:00Z"));
+    }
+
+    #[test]
+    fn zlota_places_from_ontheair() {
+        let text = r#"[{"code":"ZLP/WC-0145","name":"Paparoa National Park","asset_type":"park","location":"POINT (171.4 -42.1)","region":"WC","is_active":true},
+            {"code":"ZLH/BP-029","name":"Some Hut","asset_type":"hut","location":"POINT (176.1 -38.5)","is_active":true},
+            {"code":"NZ-0053","name":"A POTA park","asset_type":"pota park","is_active":true},
+            {"code":"ZLL/0001","name":"Gone","asset_type":"lake","is_active":false}]"#;
+        let l = parse_zlota_list(text);
+        assert_eq!(l.len(), 2, "ZLOTA's own, and active");
+        let p = &l["ZLP/WC-0145"];
+        assert_eq!((p.name.as_str(), p.kind.as_str(), p.latitude, p.longitude), ("Paparoa National Park", "Park", Some(-42.1), Some(171.4)));
+        assert_eq!(l["ZLH/BP-029"].kind, "Hut");
+    }
+
     #[test]
     fn an_activations_spots_from_potas_history() {
         let text = r#"[{"spotId": 2, "spotTime": "2026-12-27T02:40:45", "spotter": "W1NT-6-#", "mode": "FT8", "frequency": "7074", "band": "40m", "source": "RBN", "comments": "RBN -7 dB via W1NT-6-#"},

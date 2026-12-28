@@ -5,11 +5,13 @@
 //   WWFF      10 for VKFF (44 elsewhere), over the log
 //   AUSParks  10, over every visit (in every log)
 //   SiOTA     3, one of them on HF (160 m to 10 m), over every visit
+//   ZLOTA     1 for a hut or an island, 2 for a lake, 4 for a park, lighthouse or volcano, over the log
+//   WWBOTA    25 (5 if all on VHF), over the log
 //   SOTA      4 different stations in the UTC day
 //
 // With several references (a two-fer or more), it's the one with the most to go: done when all of them are.
 
-import { isAusParks, isSiota, isWwff, parkRefs } from "./exchange.ts";
+import { isAusParks, isSiota, isWwbota, isWwff, isZlota, parkRefs, zlotaNeeded } from "./exchange.ts";
 import { SOTA_NEEDED, summitProgress } from "./summit.ts";
 
 export interface CountedContact {
@@ -49,6 +51,9 @@ export function countdown(kind: "pota" | "sota", refs: string[], qsos: CountedCo
     const from = (ref: string) => counted.filter((q) => parkRefs(q.sent_exch).includes(ref));
     each = refs.map((ref) => {
       const mine = from(ref);
+      // ZLOTA: by the kind of place (a hut 1, a lake 2, a park 4), over the log. WWBOTA: 25, or 5 all on VHF, over the log.
+      if (isZlota(ref)) return { ref, have: mine.length, need: zlotaNeeded(ref), hf: true };
+      if (isWwbota(ref)) return { ref, have: mine.length, need: mine.length && mine.every((q) => !HF.includes(q.band)) ? 5 : 25, hf: true };
       if (isSiota(ref)) return { ref, have: Math.max(mine.length, totals[ref] ?? 0), need: 3, hf: mine.some((q) => HF.includes(q.band)) };
       if (isAusParks(ref)) return { ref, have: Math.max(mine.length, totals[ref] ?? 0), need: 10, hf: true };
       if (isWwff(ref)) return { ref, have: mine.length, need: ref.startsWith("VKFF-") ? 10 : 44, hf: true };

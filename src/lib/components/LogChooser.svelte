@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isMobile } from "$lib/platform";
   import { onMount, tick } from "svelte";
   import type { ContestDef, LogInfo } from "$lib/api";
 
@@ -119,7 +120,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
-<div class="chooser" role="group" tabindex="-1" aria-label="Your logs. Arrow keys choose one, Enter opens it." bind:this={root} {onkeydown}>
+<div class="chooser" class:mobile={isMobile} role="group" tabindex="-1" aria-label="Your logs. Arrow keys choose one, Enter opens it." bind:this={root} {onkeydown}>
   {#if offer}
     <div class="offer">
       <span>
@@ -179,10 +180,10 @@
                 {#if l.pinned}<span class="pin-mark" title="Pinned to the top">📌</span>{/if}{l.name}{#if l.id === current}<span class="now">open</span>{/if}
               {/if}
             </td>
-            <td>{contestName(l.contest_id)}</td>
-            <td class="mono">{l.station}</td>
-            <td class="num">{l.qsos.toLocaleString()}</td>
-            <td class="muted">{when(l)}</td>
+            <td class="type">{contestName(l.contest_id)}</td>
+            <td class="mono station">{l.station}</td>
+            <td class="num count"><span class="on-phone before">Contacts</span>{l.qsos.toLocaleString()}</td>
+            <td class="muted used">{when(l)}</td>
             <td class="acts">
               {#if onpin}
                 <button
@@ -194,7 +195,7 @@
                   onclick={(e) => (e.stopPropagation(), onpin(l.id, !l.pinned))}>📌</button
                 >
               {/if}
-              <button class="icon" title="Rename" aria-label="Rename {l.name}" onclick={(e) => (e.stopPropagation(), startRename(l))}>✎</button>
+              <button class="icon" title="Rename" aria-label="Rename {l.name}" onclick={(e) => (e.stopPropagation(), startRename(l))}>✎<span class="on-phone">Rename</span></button>
               <button
                 class="icon del"
                 class:armed={armed === l.id}
@@ -202,7 +203,7 @@
                 aria-label="Delete {l.name}"
                 onclick={(e) => (e.stopPropagation(), askDelete(l))}
               >
-                {armed === l.id ? "Sure?" : "✕"}
+                {#if armed === l.id}<span class="off-phone">Sure?</span><span class="on-phone">Tap again to delete “{l.name}”</span>{:else}✕<span class="on-phone">Delete</span>{/if}
               </button>
             </td>
           </tr>
@@ -370,5 +371,88 @@
     margin-left: 6px;
     color: var(--accent);
     text-decoration: underline;
+  }
+  .on-phone {
+    display: none;
+  }
+  /* A phone (#70): each log a card, its whole name on its own line (wrapping), what it is under it, and its buttons
+   * big enough for a thumb, rather than a table wider than the screen whose names were cut short and whose Delete was
+   * off its edge. */
+  @media (max-width: 700px) {
+    .mobile thead {
+      display: none;
+    }
+    .mobile table,
+    .mobile tbody {
+      display: block;
+    }
+    .mobile tbody tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 2px 10px;
+      padding: 10px 8px;
+      border-top: 1px solid var(--border);
+    }
+    .mobile td {
+      display: block;
+      padding: 0;
+      border: none;
+      background: none !important;
+    }
+    .mobile tbody tr.sel {
+      background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+    .mobile td.name {
+      flex-basis: 100%;
+      max-width: none;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      font-size: 1rem;
+    }
+    .mobile td.type,
+    .mobile td.station,
+    .mobile td.count,
+    .mobile td.used {
+      font-size: 0.85rem;
+      color: var(--muted);
+      text-align: left;
+    }
+    .mobile td.acts {
+      flex-basis: 100%;
+      display: flex;
+      justify-content: flex-start;
+      gap: 8px;
+      margin-top: 6px;
+      width: auto;
+    }
+    .mobile .icon {
+      padding: 8px 12px;
+      min-height: 24px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.9rem;
+    }
+    .mobile .on-phone {
+      display: inline;
+      margin-left: 0.35em;
+    }
+    .mobile .on-phone.before {
+      margin: 0 0.35em 0 0;
+    }
+    .mobile .off-phone {
+      display: none;
+    }
+    /* The second tap's button says which log goes, in full: on a line of its own when the name is long. */
+    .mobile .icon.del.armed {
+      flex: 1 1 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: left;
+    }
+    .mobile .icon.del.armed .on-phone {
+      margin-left: 0;
+    }
   }
 </style>

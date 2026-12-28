@@ -59,3 +59,16 @@ test("no references, no countdown", () => {
   assert.equal(countdown("pota", [], [], day), null);
   assert.equal(countdown("sota", [], [], day), null);
 });
+
+test("ZLOTA counts by the kind of place, over the log; WWBOTA 25, or 5 all on VHF", () => {
+  const q = (n: number, ref: string, band = "40m") =>
+    Array.from({ length: n }, (_, i) => ({ time: `2026-12-2${i % 2}T01:0${i % 10}:00Z`, call: `ZL1A${String.fromCharCode(65 + i)}`, band, sent_exch: ref, rcvd_exch: "" }));
+  // A hut needs one, a lake two, a park four, and the days don't matter.
+  assert.equal(countdown("pota", ["ZLH/WK-008"], q(1, "ZLH/WK-008"), "2026-12-21")?.done, true);
+  assert.equal(countdown("pota", ["ZLL/0228"], q(1, "ZLL/0228"), "2026-12-21")?.left, 1);
+  assert.equal(countdown("pota", ["ZLP/WC-0145"], q(3, "ZLP/WC-0145"), "2026-12-21")?.left, 1);
+  assert.equal(countdown("pota", ["ZLP/WC-0145"], q(4, "ZLP/WC-0145"), "2026-12-21")?.done, true);
+  // A bunker: 25 on HF, or 5 all on VHF.
+  assert.equal(countdown("pota", ["B/G-2055"], q(20, "B/G-2055"), "2026-12-21")?.left, 5);
+  assert.equal(countdown("pota", ["B/G-2055"], q(5, "B/G-2055", "2m"), "2026-12-21")?.done, true);
+});
