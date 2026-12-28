@@ -1,0 +1,15 @@
+<!-- The Android launcher icon's foreground: app-icon.svg with room around it, inside the safe zone Android masks to (a circle or a squircle). Regenerate with `npx tauri icon app-icon-android.svg -o <a folder>` and copy only its android/mipmap-*/ic_launcher_foreground.png into src-tauri/gen/android/app/src/main/res; the rest of the Android icons come from app-icon.svg. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12.5 -12.5 57 57" width="1024" height="1024">
+  <defs>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="0" stdDeviation="0.8" flood-color="#ffa630" flood-opacity="0.45" />
+    </filter>
+  </defs>
+  <rect x="1" y="1" width="30" height="30" rx="6" fill="#0a0a08" stroke="#ffa630" stroke-width="1.5" />
+  <g filter="url(#glow)">
+    <path d="M11 6.5 21 16.5M21 6.5 11 16.5" stroke="#ffb347" stroke-width="3.2" stroke-linecap="round" fill="none" />
+    <path d="M7.5 24H11M21 24H24.5" stroke="#ffb347" stroke-width="2.6" stroke-linecap="round" fill="none" />
+    <circle cx="14.2" cy="24" r="1.4" fill="#ffb347" />
+    <circle cx="17.8" cy="24" r="1.4" fill="#ffb347" />
+  </g>
+</svg>
