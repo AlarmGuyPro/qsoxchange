@@ -3,6 +3,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import Brand from "./Brand.svelte";
   import Modal from "./Modal.svelte";
+  import ReportIssue from "./ReportIssue.svelte";
   import { checkForUpdate, restartNow, reviewUpdate, STORE_BUILD, updates } from "$lib/updates.svelte";
   import { save } from "@tauri-apps/plugin-dialog";
   import { api, errorText } from "$lib/api";
@@ -85,18 +86,19 @@
   const openvkcl = "https://github.com/zl2brg/openvkcl";
   const gpl = "https://www.gnu.org/licenses/gpl-3.0.html";
   const kofi = "https://ko-fi.com/ezypezy";
-  /** A new issue on GitHub: a problem, or an idea. */
-  const newIssue = `${github}/issues/new`;
+  /** Report a problem or suggest an idea: a new GitHub issue, written here and filled in. */
+  let reporting = $state(false);
 </script>
 
-<Modal title="About QSOXchange" {onclose}>
+<!-- Escape with Report open closes only that. -->
+<Modal title="About QSOXchange" onclose={() => reporting || onclose()}>
   <div class="about">
     <div class="top">
       <div>
         <h3><Brand size={30} /></h3>
         <p class="muted">Version {version}</p>
       </div>
-      <button class="report" onclick={() => openUrl(newIssue)} title="Open a new issue on GitHub, in your browser: a problem, or an idea for QSOXchange. Copy diagnostics report below helps with a problem">
+      <button class="report" onclick={() => (reporting = true)} title="Write it here: it opens as a new GitHub issue in your browser, with the version, system and radio filled in and the diagnostics report ready to paste">
         Report a problem or suggest an idea
       </button>
     </div>
@@ -196,6 +198,10 @@
     <button class="primary" onclick={onclose}>Close</button>
   {/snippet}
 </Modal>
+
+{#if reporting}
+  <ReportIssue onclose={() => (reporting = false)} />
+{/if}
 
 <style>
   .top {

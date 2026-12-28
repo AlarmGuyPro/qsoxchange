@@ -234,6 +234,7 @@ pub fn run() {
             commands::cabrillo_check,
             commands::connection_log,
             commands::diagnostics,
+            commands::issue_context,
             commands::diagnostics_save,
             commands::diagnostics_share,
             commands::share_path,

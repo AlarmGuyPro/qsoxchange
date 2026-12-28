@@ -1592,6 +1592,8 @@ export const api = {
   connectionLog: () => invoke<ConnectionEntry[]>("connection_log"),
   /** A report for the developers (passwords, keys and tokens left out). */
   diagnostics: () => invoke<string>("diagnostics"),
+  /** A few lines about this QSOXchange (version, system, radio, open log), for a new GitHub issue. */
+  issueContext: () => invoke<[string, string][]>("issue_context"),
   /** The same, saved as a .txt file at `path`. */
   diagnosticsSave: (path: string) => invoke<void>("diagnostics_save", { path }),
   /** The diagnostics report to another app (email, Drive, a browser): on a phone or tablet. */

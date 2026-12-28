@@ -1,0 +1,50 @@
+name: Something's not working
+description: A problem with QSOXchange
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what QSOXchange did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The steps, if you can. A screenshot helps.
+  - type: input
+    id: version
+    attributes:
+      label: QSOXchange version
+      description: In QSOXchange's About window (on Android, the menu's About, and the diagnostics report).
+      placeholder: 26.12.44
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Android
+    validations:
+      required: true
+  - type: input
+    id: radio
+    attributes:
+      label: Radio (if it's to do with one)
+      description: The make and model, and how it's connected (USB, network, Bluetooth, Flex, TCI).
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic report
+      description: >-
+        In QSOXchange's About window: Copy diagnostics report, then paste it here (on Android: Share diagnostics report,
+        and attach the file). It leaves out your passwords and keys. Report a problem in the same window fills all of
+        this in for you.
+      render: text

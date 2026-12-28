@@ -1,0 +1,26 @@
+name: An idea
+description: Something new for QSOXchange, or a better way to do something
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What you'd like QSOXchange to do, and when you'd use it.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How you do it now
+      description: Another program that does it, or how you get by without it.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where you'd use it
+      multiple: true
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Android

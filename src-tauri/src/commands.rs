@@ -2626,6 +2626,23 @@ pub fn diagnostics(app: AppHandle, state: State<AppState>) -> String {
     diagnostics_text(&app, &state)
 }
 
+/// A few lines about this QSOXchange for a new GitHub issue (version, system, radio, open log): short enough to go in
+/// the issue's link, with the whole diagnostics report pasted in after.
+#[tauri::command]
+pub fn issue_context(state: State<AppState>) -> Vec<(String, String)> {
+    let rig = state.settings.guard().rig.clone();
+    let named: Vec<&str> =
+        [rig.icom_model.as_str(), rig.usb_name.as_str(), rig.ble_name.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
+    let radio = if named.is_empty() { format!("{:?}", rig.kind) } else { format!("{:?} ({})", rig.kind, named.join(", ")) };
+    let log = state.log.guard().as_ref().map_or("none".to_string(), |l| format!("{}, {} contacts", l.def.name, l.qsos.len()));
+    vec![
+        ("Version".into(), VERSION.to_string()),
+        ("System".into(), crate::diag::system()),
+        ("Radio".into(), radio),
+        ("Open log".into(), log),
+    ]
+}
+
 /// Save the diagnostics report as a text file at `path`, chosen in a save window.
 #[tauri::command(async)]
 pub fn diagnostics_save(app: AppHandle, state: State<AppState>, path: String) -> CmdResult<()> {
