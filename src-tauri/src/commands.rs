@@ -3302,6 +3302,17 @@ pub fn save_to_downloads(app: AppHandle, path: String, name: String, mime: Strin
     Ok(crate::share::save_to_downloads(&app, &path, &name, &mime)?)
 }
 
+/// A file written to share (by share_path), saved where the user chooses in the phone's Save as window: where it went,
+/// or None if they closed it without saving.
+#[tauri::command(async)]
+pub fn save_as(app: AppHandle, path: String, name: String, mime: String) -> CmdResult<Option<String>> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("share");
+    if PathBuf::from(&path).parent() != Some(dir.as_path()) {
+        return Err("Only a file just written to share can be saved".into());
+    }
+    Ok(crate::share::save_as(&app, &path, &name, &mime)?)
+}
+
 /// A file chosen in a phone's open window, copied where it can be read: its path (as it is, on a computer).
 #[tauri::command(async)]
 pub fn copy_in(app: AppHandle, uri: String) -> CmdResult<String> {

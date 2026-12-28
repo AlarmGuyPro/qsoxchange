@@ -240,6 +240,7 @@ pub fn run() {
             commands::share_path,
             commands::share_files,
             commands::save_to_downloads,
+            commands::save_as,
             commands::copy_in,
             commands::connection_log_note,
             commands::export_cabrillo,

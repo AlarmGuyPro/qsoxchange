@@ -21,6 +21,13 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **New issues on GitHub have forms**, one for a problem and one for an idea, asking for the version, the platform and the
   diagnostics report, and each new issue is sorted (labelled by kind, platform and part of QSOXchange) as it comes in.
 
+### Fixed
+
+- **Saving a file on a phone asks where** (#81): Export ADIF, the Cabrillo log, the score sheet and the activation
+  summary's picture open Android's Save as window, to choose the folder (or Drive) and the name, and QSOXchange says
+  where it went. They went into Downloads without a word, which looked like nothing had happened. Closing the window
+  saves nothing, and the export window stays open.
+
 ## [26.12.44] - 2026-12-29
 
 ### Added

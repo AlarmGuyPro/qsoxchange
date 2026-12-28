@@ -65,6 +65,32 @@ pub fn save_to_downloads<R: Runtime>(app: &AppHandle<R>, path: &str, name: &str,
     }
 }
 
+/// A file written to share, saved where the user chooses in Android's Save as window: where it went, or None if the
+/// window was closed without saving.
+pub fn save_as<R: Runtime>(app: &AppHandle<R>, path: &str, name: &str, mime: &str) -> Result<Option<String>, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        #[derive(serde::Deserialize)]
+        struct Saved {
+            r#where: Option<String>,
+        }
+        app.state::<Share<R>>()
+            .0
+            .run_mobile_plugin::<Saved>("saveAs", serde_json::json!({ "path": path, "name": name, "mime": mime }))
+            .map(|s| s.r#where)
+            .map_err(|e| match e {
+                tauri::plugin::mobile::PluginInvokeError::InvokeRejected(r) => r.message.unwrap_or_else(|| "Couldn't save it".into()),
+                e => e.to_string(),
+            })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, path, name, mime);
+        Err("Save as here is a phone's: on a computer, a save window chooses where".into())
+    }
+}
+
 /// A file chosen in a phone's open window (a content:// address), copied where it can be read as a file: its path. A
 /// path is given back as it is, and on a computer it always is one.
 pub fn copy_in<R: Runtime>(app: &AppHandle<R>, uri: &str) -> Result<String, String> {

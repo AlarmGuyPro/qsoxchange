@@ -1,6 +1,6 @@
 <script lang="ts">
   import { isMobile } from "$lib/platform";
-  import { saveToDownloads, shareFile } from "$lib/phonefiles";
+  import { saveOnPhone, shareFile } from "$lib/phonefiles";
   import { onMount } from "svelte";
   import { save } from "@tauri-apps/plugin-dialog";
   import Modal from "./Modal.svelte";
@@ -127,12 +127,15 @@
     return { bytes: Array.from(new Uint8Array(await blob.arrayBuffer())), name: `${call}-${parkRefs(view.setup.sent_number).join("-").replace(/[/\\]/g, "_")}-${day}.png` };
   }
 
-  /** On a phone: into Downloads/QSOXchange (Photos and Files see it), or to the share sheet (#75). */
+  /** On a phone: saved where chosen in Android's Save as window, or to the share sheet (#75, #81). */
   async function onPhone(how: "save" | "share") {
     if (!canvas) return;
     try {
       const { bytes, name } = await png();
-      if (how === "save") note = `Saved to ${await saveToDownloads(name, "image/png", (p) => api.savePng(p, bytes))}`;
+      if (how === "save") {
+        const where = await saveOnPhone(name, "image/png", (p) => api.savePng(p, bytes));
+        note = where ? `Saved to ${where}` : "Not saved";
+      }
       else await shareFile(name, "Activation summary", (p) => api.savePng(p, bytes));
     } catch (e) {
       note = errorText(e);

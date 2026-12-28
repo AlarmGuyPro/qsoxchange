@@ -127,7 +127,7 @@
   import { bandLock, multiSingle } from "$lib/bandrule";
   import { checkForUpdate, restartNow, reviewUpdate, updates } from "$lib/updates.svelte";
   import { fieldView, isMobile } from "$lib/platform";
-  import { readable, saveToDownloads } from "$lib/phonefiles";
+  import { readable, saveOnPhone } from "$lib/phonefiles";
   import FieldView from "$lib/components/FieldView.svelte";
   import QuickStart from "$lib/components/QuickStart.svelte";
 
@@ -1743,7 +1743,8 @@
     if (!view) return;
     if (isMobile) {
       try {
-        const where = await saveToDownloads(exportName("log"), "application/octet-stream", (p) => api.exportCabrillo(p));
+        const where = await saveOnPhone(exportName("log"), "application/octet-stream", (p) => api.exportCabrillo(p));
+        if (!where) return say("Cabrillo log not saved");
         cabrillo = null;
         say(`Saved Cabrillo log to ${where}`);
       } catch (e) {
@@ -1775,10 +1776,12 @@
   }
 
   async function exportAdif(r: DateRange): Promise<boolean> {
-    // A phone: into Downloads/QSOXchange (its save window can't be written to, #75).
+    // A phone: Android's Save as window, written through it (a computer's save window there can't be written to, #75;
+    // Downloads without asking looked like nothing happened, #81). Closed without saving: the export window stays.
     if (isMobile) {
       let n = 0;
-      const where = await saveToDownloads(exportName("adi"), "application/octet-stream", async (p) => (n = await api.exportAdif(p, dayBound(r.from), dayBound(r.to, true))));
+      const where = await saveOnPhone(exportName("adi"), "application/octet-stream", async (p) => (n = await api.exportAdif(p, dayBound(r.from), dayBound(r.to, true))));
+      if (!where) return false;
       say(`Exported ${n.toLocaleString()} contacts to ${where}`);
       return true;
     }
@@ -1929,7 +1932,8 @@
     if (!view) return;
     if (isMobile) {
       try {
-        say(`Exported score sheet to ${await saveToDownloads(exportName("csv"), "text/csv", (p) => api.exportScoreSheet(p))}`);
+        const where = await saveOnPhone(exportName("csv"), "text/csv", (p) => api.exportScoreSheet(p));
+        say(where ? `Exported score sheet to ${where}` : "Score sheet not saved");
       } catch (e) {
         say(errorText(e), true);
       }

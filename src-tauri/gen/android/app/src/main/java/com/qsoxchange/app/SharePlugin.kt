@@ -7,9 +7,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.activity.result.ActivityResult
 import androidx.core.content.FileProvider
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -109,6 +112,54 @@ class SharePlugin(private val activity: Activity) : Plugin(activity) {
     } catch (e: Exception) {
       invoke.reject("Couldn't save to Downloads: ${e.message}")
     }
+  }
+
+  /** A file written to share, saved where the user chooses: Android's own Save as window (any folder, Drive too), the
+   * name ready to change. Asked rather than put in Downloads without a word, which looked like nothing had happened
+   * (#81). Gives back where it went, or nothing if the window was closed without saving. */
+  @Command
+  fun saveAs(invoke: Invoke) {
+    try {
+      val args = invoke.parseArgs(DownloadArgs::class.java)
+      if (!File(args.path).isFile) return invoke.reject("Nothing to save: ${args.name} wasn't written")
+      val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        type = args.mime
+        putExtra(Intent.EXTRA_TITLE, args.name)
+      }
+      startActivityForResult(invoke, intent, "savedAs")
+    } catch (e: Exception) {
+      invoke.reject("No Save as window: ${e.message}")
+    }
+  }
+
+  @ActivityCallback
+  fun savedAs(invoke: Invoke, result: ActivityResult) {
+    try {
+      val uri = result.data?.data
+      if (result.resultCode != Activity.RESULT_OK || uri == null) return invoke.resolve(JSObject())
+      val args = invoke.parseArgs(DownloadArgs::class.java)
+      val resolver = activity.contentResolver
+      resolver.openOutputStream(uri, "wt")?.use { out -> File(args.path).inputStream().use { it.copyTo(out) } }
+        ?: return invoke.reject("Android wouldn't open the file to write")
+      invoke.resolve(JSObject().put("where", placeOf(uri) ?: args.name))
+    } catch (e: Exception) {
+      invoke.reject("Couldn't save it: ${e.message}")
+    }
+  }
+
+  /** Where a saved document is, as a person would say it: "Download/VK5IR-log.adi" for one on the phone's storage
+   * (its document ID is "primary:Download/VK5IR-log.adi") or in Downloads, or just its name (Drive, say). */
+  private fun placeOf(uri: Uri): String? {
+    val id = try { DocumentsContract.getDocumentId(uri) } catch (e: Exception) { null }
+    if (uri.authority == "com.android.externalstorage.documents" && id != null && id.contains(':')) {
+      return id.substringAfter(':')
+    }
+    val name = activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+      if (it.moveToFirst()) it.getString(0) else null
+    }
+    // Downloads has its own provider, whose IDs say nothing of the folder: the top of Downloads, most likely.
+    return if (name != null && uri.authority == "com.android.providers.downloads.documents") "Download/$name" else name
   }
 
   /** A file chosen in Android's open window, copied into the app's cache so it can be read as a file: the window gives a
