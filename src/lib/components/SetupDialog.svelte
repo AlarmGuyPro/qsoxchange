@@ -56,7 +56,7 @@
     onsave: (setup: LogSetup | null, lookups: Lookups | null, name: string) => void;
     onlogchange: (view: LogView) => void;
     onctychange?: () => void;
-    /** Pairing as a field computer gave it its own DX cluster name, already saved. */
+    /** Pairing as a field logger gave it its own DX cluster name, already saved. */
     onclusterlogin?: (login: string) => void;
     oncodeschange?: () => void;
     /** The Radio, Rotator and Antenna tabs, each with its own Connect. */

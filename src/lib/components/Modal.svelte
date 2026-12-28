@@ -22,7 +22,7 @@
     /** Shown in place, inside another window (a tab of Settings): no frame, title or backdrop, and Escape is left to
      * the window it's in. */
     inline?: boolean;
-    /** Above any other window that's open: for a question that can come at any time (a field computer asking to pair). */
+    /** Above any other window that's open: for a question that can come at any time (a field logger asking to pair). */
     top?: boolean;
   } = $props();
 

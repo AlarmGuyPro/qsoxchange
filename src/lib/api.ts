@@ -665,7 +665,7 @@ export interface DeviceStatus {
   paired_with: { device_name: string; desktop_name: string; paired: string; address: string } | null;
   /** The devices paired with this computer, if it's the desktop. */
   devices: PairedDevice[];
-  /** Set when pairing as a field computer just gave this computer its own DX cluster name (KQ4WLR-1). */
+  /** Set when pairing as a field logger just gave this computer its own DX cluster name (KQ4WLR-1). */
   cluster_login?: string;
 }
 
@@ -693,14 +693,14 @@ export interface HandoffResult {
   view: LogView | null;
 }
 
-/** The main logger's listening for its field computers. */
+/** The main logger's listening for its field loggers. */
 export interface ListenStatus {
   on: boolean;
-  /** The name field computers find it by. */
+  /** The name field loggers find it by. */
   name: string;
   /** The one port it listens on, TCP and UDP: 7374 unless chosen otherwise. */
   port: number;
-  /** Its addresses on the network, to type on a field computer if finding it doesn't work. */
+  /** Its addresses on the network, to type on a field logger if finding it doesn't work. */
   addresses: string[];
 }
 
@@ -714,7 +714,7 @@ export interface ConnectionStep {
 /** One hand-off sent from or received on this computer. */
 export interface HandoffHistoryEntry {
   at: string;
-  /** Sent from here (a field computer), or received here (the main logger). */
+  /** Sent from here (a field logger), or received here (the main logger). */
   sent: boolean;
   /** Over the network, or as a file. */
   network: boolean;
@@ -734,14 +734,14 @@ export interface FoundLogger {
   address: string;
 }
 
-/** A field computer asking the main logger to pair: the code its screen shows too. */
+/** A field logger asking the main logger to pair: the code its screen shows too. */
 export interface PairRequest {
   id: number;
   device_name: string;
   code: string;
 }
 
-/** A hand-off a field computer sent over the network, taken. */
+/** A hand-off a field logger sent over the network, taken. */
 export interface HandoffReceived {
   device_name: string;
   log_id: number;
@@ -1589,6 +1589,9 @@ export const api = {
   diagnosticsSave: (path: string) => invoke<void>("diagnostics_save", { path }),
   /** The diagnostics report to another app (email, Drive, a browser): on a phone or tablet. */
   diagnosticsShare: () => invoke<void>("diagnostics_share"),
+  /** On a phone: a place in the share folder for a file named `name`, and handing files there to another app. */
+  sharePath: (name: string) => invoke<string>("share_path", { name }),
+  shareFiles: (paths: string[], title: string) => invoke<void>("share_files", { paths, title }),
   /** Note what happened to the chat's connection, for Settings › Connections. */
   noteChat: (ok: boolean, text: string) => invoke<void>("connection_log_note", { service: "chat", ok, text }).catch(() => {}),
   exportCabrillo: (path: string) => invoke<void>("export_cabrillo", { path }),

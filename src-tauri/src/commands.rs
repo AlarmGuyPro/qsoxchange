@@ -1147,7 +1147,7 @@ pub fn database_open(app: AppHandle, state: State<AppState>, path: Option<String
     state.remember_database(&path);
     state.back_up_soon(false);
     crate::handoff_net::autostart(&app);
-    // A field computer starting at home: bring its lists up to date from the main logger, in the background.
+    // A field logger starting at home: bring its lists up to date from the main logger, in the background.
     let a = app.clone();
     tauri::async_runtime::spawn(async move { share_lists(&a).await });
     database_state_of(&state)
@@ -2136,7 +2136,7 @@ pub fn log_qso(app: AppHandle, state: State<AppState>, input: QsoInput) -> CmdRe
 
 /// Log a contact. `operator` is who made it, when someone other than the host did; `local` is whether it was
 /// made at this computer's own radio, which is what spots it on the radio.
-/// Whether this computer is a field computer (paired with a main logger, over the network or by file): its contacts go
+/// Whether this computer is a field logger (paired with a main logger, over the network or by file): its contacts go
 /// home in a hand-off, and the main logger uploads them, so nothing is uploaded from here as it's logged (#14).
 fn sends_home(state: &AppState) -> bool {
     state.database.guard().as_ref().is_some_and(|db| crate::handoff::paired_with(db).ok().flatten().is_some())
@@ -3105,7 +3105,7 @@ pub struct DeviceStatus {
     this_id: String,
     paired_with: Option<PairedWithView>,
     devices: Vec<crate::handoff::PairedDevice>,
-    /// Set when pairing as a field computer just gave this computer its own DX cluster name (KQ4WLR-1).
+    /// Set when pairing as a field logger just gave this computer its own DX cluster name (KQ4WLR-1).
     #[serde(skip_serializing_if = "Option::is_none")]
     cluster_login: Option<String>,
 }
@@ -3133,7 +3133,7 @@ fn device_status_of(db: &Database) -> CmdResult<DeviceStatus> {
     })
 }
 
-/// The DX cluster name a field computer takes when it pairs, if it still logs in as the station callsign: the
+/// The DX cluster name a field logger takes when it pairs, if it still logs in as the station callsign: the
 /// callsign with -1, so it and the main logger aren't one login knocking each other off the cluster. None if it
 /// already has a name of its own.
 fn field_cluster_name(settings: &Settings) -> Option<String> {
@@ -3143,7 +3143,7 @@ fn field_cluster_name(settings: &Settings) -> Option<String> {
         .then(|| format!("{}-1", station.to_ascii_uppercase()))
 }
 
-/// On a field computer that just paired: give it its own DX cluster name, and log in with it if the cluster is on.
+/// On a field logger that just paired: give it its own DX cluster name, and log in with it if the cluster is on.
 fn use_field_cluster_name(app: &AppHandle, state: &AppState) -> CmdResult<Option<String>> {
     let (config, login) = {
         let mut s = state.settings.guard();
@@ -3214,6 +3214,34 @@ pub fn device_pairing_file(
     Ok(status)
 }
 
+/// A place for a file named `name` in the cache's share folder (emptied of the last ones first): on a phone, where a
+/// file to hand to another app (a pairing file, a hand-off) is written before the share sheet takes it.
+#[tauri::command(async)]
+pub fn share_path(app: AppHandle, name: String) -> CmdResult<String> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("share");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    // Only the name: nothing outside the folder.
+    let name: String = name.chars().filter(|c| !matches!(c, '/' | '\\' | ':')).collect();
+    let name = name.trim_start_matches('.').trim();
+    if name.is_empty() {
+        return Err("No file name".into());
+    }
+    Ok(dir.join(name).display().to_string())
+}
+
+/// Hand files in the cache's share folder to another app (email, Drive, Nearby Share): a phone's share sheet. Files
+/// anywhere else aren't, as only that folder is shared.
+#[tauri::command(async)]
+pub fn share_files(app: AppHandle, paths: Vec<String>, title: String) -> CmdResult<()> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("share");
+    let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+    if paths.is_empty() || !paths.iter().all(|p| p.parent() == Some(dir.as_path()) && p.is_file()) {
+        return Err("Only a file just written to share can be shared".into());
+    }
+    Ok(crate::share::share(&app, &paths, &title)?)
+}
+
 /// On the desktop: pair the device whose pairing file this is.
 #[tauri::command]
 pub fn device_pair_from_file(state: State<AppState>, path: String) -> CmdResult<DeviceStatus> {
@@ -3258,7 +3286,7 @@ pub fn handoff_write(state: State<AppState>, path: String) -> CmdResult<usize> {
     Ok(qsos.len())
 }
 
-/// On a field computer: send the open log to the main logger it's paired with, over the network.
+/// On a field logger: send the open log to the main logger it's paired with, over the network.
 #[tauri::command]
 pub async fn handoff_send(app: AppHandle, state: State<'_, AppState>) -> CmdResult<crate::handoff_net::Sent> {
     let (log_id, name, def, setup, qsos) =
@@ -3297,13 +3325,13 @@ pub async fn handoff_send(app: AppHandle, state: State<'_, AppState>) -> CmdResu
     sent
 }
 
-/// On the main logger: whether it's listening for field computers, its name, port and addresses.
+/// On the main logger: whether it's listening for field loggers, its name, port and addresses.
 #[tauri::command]
 pub fn handoff_listen_status(state: State<AppState>) -> CmdResult<crate::handoff_net::ListenStatus> {
     Ok(crate::handoff_net::listen_status(&state))
 }
 
-/// On the main logger: start or stop listening for field computers, and its name and port (remembered with the database).
+/// On the main logger: start or stop listening for field loggers, and its name and port (remembered with the database).
 #[tauri::command]
 pub fn handoff_set_listening(
     app: AppHandle,
@@ -3314,19 +3342,19 @@ pub fn handoff_set_listening(
     crate::handoff_net::set_listening(&app, on, name, port)
 }
 
-/// On the main logger: the person's answer to a field computer asking to pair.
+/// On the main logger: the person's answer to a field logger asking to pair.
 #[tauri::command]
 pub fn handoff_pair_answer(id: u64, accept: bool) {
     crate::handoff_net::answer(id, accept)
 }
 
-/// On a field computer: the main loggers listening on the home network.
+/// On a field logger: the main loggers listening on the home network.
 #[tauri::command]
 pub async fn handoff_find() -> CmdResult<Vec<crate::handoff_net::Found>> {
     crate::handoff_net::find().await
 }
 
-/// On a field computer: ask the main logger at `address` to pair; returns the code to compare.
+/// On a field logger: ask the main logger at `address` to pair; returns the code to compare.
 #[tauri::command]
 pub async fn handoff_pair_start(
     state: State<'_, AppState>,
@@ -3342,13 +3370,13 @@ pub fn handoff_history(state: State<AppState>) -> CmdResult<Vec<crate::handoff::
     with_database(&state, |db| crate::handoff::history(db, 500))
 }
 
-/// On a field computer: check step by step that the main logger at `address` (or the paired one) can be reached.
+/// On a field logger: check step by step that the main logger at `address` (or the paired one) can be reached.
 #[tauri::command]
 pub async fn handoff_check(state: State<'_, AppState>, address: Option<String>) -> CmdResult<Vec<crate::handoff_net::Check>> {
     Ok(crate::handoff_net::check(&state, address).await)
 }
 
-/// On a field computer: accept (or refuse) the code; once both ends accept, it's paired.
+/// On a field logger: accept (or refuse) the code; once both ends accept, it's paired.
 #[tauri::command]
 pub async fn handoff_pair_finish(app: AppHandle, state: State<'_, AppState>, accept: bool) -> CmdResult<DeviceStatus> {
     crate::handoff_net::pair_finish(&state, accept).await?;
@@ -3361,7 +3389,7 @@ pub async fn handoff_pair_finish(app: AppHandle, state: State<'_, AppState>, acc
     Ok(status)
 }
 
-/// On a field computer paired over the network: bring its lists (parks, country file, MASTER.SCP) and the main
+/// On a field logger paired over the network: bring its lists (parks, country file, MASTER.SCP) and the main
 /// logger's level, each newer one to the other. Quietly does nothing if the main logger isn't there (in the field).
 pub async fn share_lists(app: &AppHandle) -> Option<crate::handoff_net::Synced> {
     let state = app.state::<AppState>();
@@ -3500,7 +3528,7 @@ pub(crate) fn take_handoff(
 }
 
 /// Contacts a hand-off just brought in, sent to the online logs set to take contacts as they're logged (Settings),
-/// in the background: the field computer doesn't upload, so the main logger does, once it has them. Contacts
+/// in the background: the field logger doesn't upload, so the main logger does, once it has them. Contacts
 /// already marked sent to one are skipped for it.
 fn upload_received(app: &AppHandle, state: &AppState, log_id: i64, qsos: &[Qso]) {
     let qsos: Vec<Qso> = qsos.iter().filter(|q| !q.details.adif.contains_key("APP_QSOX_QTC_SERIES")).cloned().collect();

@@ -1,5 +1,5 @@
-//! The lists a field computer needs offline (POTA's, VKFF's and AUSParks' parks, the country file and MASTER.SCP), kept the same
-//! on the main logger and its field computers: whenever they talk, the newer copy of each goes to the other.
+//! The lists a field logger needs offline (POTA's, VKFF's and AUSParks' parks, the country file and MASTER.SCP), kept the same
+//! on the main logger and its field loggers: whenever they talk, the newer copy of each goes to the other.
 //!
 //! A list keeps the time it was downloaded as its file's modified time, here and on the computer it's copied to, so
 //! the same list isn't sent back again. The AUSParks list built into the app has no file, so only one downloaded or

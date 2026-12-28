@@ -1,21 +1,21 @@
 //! Pairing and hand-offs over the network: the home network, or a VPN such as Tailscale.
 //!
 //! The main logger (the desktop) listens on one port (`PORT` unless the person chose another), over TCP for a WebSocket and over UDP for "is a main logger
-//! there?". A field computer finds it with a UDP broadcast (or is given its address), then:
+//! there?". A field logger finds it with a UDP broadcast (or is given its address), then:
 //!
 //! - **Pairs:** each side has its own Ed25519 signing key, and they swap the public halves. Both work out a 6-digit
 //!   code from everything exchanged (both IDs, both keys, and a random number from each side) and show it, and the
-//!   pairing is made only when both people accept. The field computer commits to its random number (sends its hash)
+//!   pairing is made only when both people accept. The field logger commits to its random number (sends its hash)
 //!   before it sees the main logger's, and reveals it after, so nobody in between can choose numbers to make the two
 //!   codes match: they get one blind guess in a million, and both people still have to accept.
 //! - **Sends a hand-off:** each side makes a one-off X25519 key; the main logger signs both with its own key, so the
-//!   field computer knows it's talking to the main logger it paired with. From the two one-off keys comes a key that
+//!   field logger knows it's talking to the main logger it paired with. From the two one-off keys comes a key that
 //!   seals (ChaCha20-Poly1305) the hand-off and the answer, so nobody else on the network can read or change them.
 //!   The hand-off inside is the same signed file as by hand (`handoff`): the main logger checks it as it does a file,
 //!   adds the contacts it hasn't got and answers with how many.
 //! - **Shares lists:** over the same sealed connection, each side says when its lists (`lists`) were downloaded, and
-//!   the newer copy of each goes to the other: after pairing, after a send, and when a field computer starts. A list
-//!   isn't signed as a hand-off is, so the field computer first signs both one-off keys with its own key: the main
+//!   the newer copy of each goes to the other: after pairing, after a send, and when a field logger starts. A list
+//!   isn't signed as a hand-off is, so the field logger first signs both one-off keys with its own key: the main
 //!   logger takes nothing from a connection until that checks out.
 
 use crate::commands::AppState;
@@ -39,7 +39,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 pub const PORT: u16 = 7374;
 /// Where the main logger keeps a port chosen in place of `PORT`.
 const PORT_KEY: &str = "handoff_port";
-/// What a field computer broadcasts to find main loggers.
+/// What a field logger broadcasts to find main loggers.
 const FIND: &[u8] = b"QSOXCHANGE-FIND-1";
 /// How long both people have to accept a pairing.
 const PAIR_WAIT: Duration = Duration::from_secs(180);
@@ -47,7 +47,7 @@ const PAIR_WAIT: Duration = Duration::from_secs(180);
 const MESSAGE_WAIT: Duration = Duration::from_secs(30);
 /// The most a message can be: a hand-off of a big log.
 const MAX_MESSAGE: usize = 32 << 20;
-/// The most a field computer asks in one connection: a hand-off, the lists, and each list it sends back.
+/// The most a field logger asks in one connection: a hand-off, the lists, and each list it sends back.
 const MAX_ASKS: usize = 8;
 /// How long a list (the POTA park list is about 10 MB) may take to come over.
 const LIST_WAIT: Duration = Duration::from_secs(120);
@@ -98,7 +98,7 @@ fn code(
     format!("{:03} {:03}", n / 1000, n % 1000)
 }
 
-/// The field computer's commitment to its random number: its hash, sent before it sees the main logger's.
+/// The field logger's commitment to its random number: its hash, sent before it sees the main logger's.
 fn commit(nonce: &str) -> String {
     Sha256::digest(format!("qsoxchange-commit-1\0{nonce}").as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -108,7 +108,7 @@ fn hello_message(device_eph: &str, desktop_eph: &str) -> Vec<u8> {
     format!("qsoxchange-hello-1\0{device_eph}\0{desktop_eph}").into_bytes()
 }
 
-/// What the field computer signs to show it's the one paired, before the main logger takes anything from it: both
+/// What the field logger signs to show it's the one paired, before the main logger takes anything from it: both
 /// one-off keys again, under another name, so neither signature stands for the other.
 fn proof_message(device_eph: &str, desktop_eph: &str) -> Vec<u8> {
     format!("qsoxchange-device-1\0{device_eph}\0{desktop_eph}").into_bytes()
@@ -120,7 +120,7 @@ fn nonce() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// The main logger's name as field computers see it: chosen, or the station's callsign.
+/// The main logger's name as field loggers see it: chosen, or the station's callsign.
 fn main_name(state: &AppState) -> String {
     let chosen = state.database.guard().as_ref().and_then(|db| db.meta(NAME_KEY).ok().flatten()).unwrap_or_default();
     if !chosen.trim().is_empty() {
@@ -137,7 +137,7 @@ fn this_id(state: &AppState) -> Option<String> {
 // ---------------------------------------------------------------------------------------------------------------
 // The main logger.
 
-/// Whether this computer is listening for its field computers, its name, and the addresses it can be reached at.
+/// Whether this computer is listening for its field loggers, its name, and the addresses it can be reached at.
 #[derive(Serialize)]
 pub struct ListenStatus {
     pub on: bool,
@@ -224,7 +224,7 @@ pub fn autostart(app: &AppHandle) {
 fn stop() {
     if let Some((stop, _)) = listener().running.guard().take() {
         let _ = stop.send(true);
-        crate::netlog::note("handoff", true, "Stopped listening for field computers");
+        crate::netlog::note("handoff", true, "Stopped listening for field loggers");
     }
 }
 
@@ -256,7 +256,7 @@ fn start_listening(app: &AppHandle) -> Result<(), String> {
     udp.set_nonblocking(true).map_err(err)?;
     let (stop, stopped) = watch::channel(false);
     *running = Some((stop, port));
-    crate::netlog::note("handoff", true, format!("Listening for field computers on port {port}"));
+    crate::netlog::note("handoff", true, format!("Listening for field loggers on port {port}"));
     tauri::async_runtime::spawn(serve_tcp(app.clone(), tcp, stopped.clone()));
     tauri::async_runtime::spawn(serve_udp(app.clone(), udp, stopped));
     Ok(())
@@ -326,11 +326,11 @@ struct PairAsk {
     device_id: String,
     name: String,
     public_key: String,
-    /// The hash of the field computer's random number, revealed once it has the main logger's.
+    /// The hash of the field logger's random number, revealed once it has the main logger's.
     commit: String,
 }
 
-/// One connection from a field computer: a pairing, or a hand-off.
+/// One connection from a field logger: a pairing, or a hand-off.
 async fn session(app: AppHandle, stream: tokio::net::TcpStream) {
     let config = WebSocketConfig::default().max_message_size(Some(MAX_MESSAGE)).max_frame_size(Some(MAX_MESSAGE));
     let Ok(Ok(mut ws)) =
@@ -379,7 +379,7 @@ async fn pair_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     };
     let mine = nonce();
     send(ws, json!({ "type": "pair_code", "id": desktop_id, "name": main_name(&state), "public_key": desktop_key, "nonce": mine })).await;
-    // Now the field computer reveals its number, which must be the one it committed to before it saw ours.
+    // Now the field logger reveals its number, which must be the one it committed to before it saw ours.
     let Some(reveal) = next_json(ws, MESSAGE_WAIT).await else {
         return;
     };
@@ -454,7 +454,7 @@ pub fn answer(id: u64, accept: bool) {
     }
 }
 
-/// A hand-off: prove this is the main logger, agree a key with the field computer, and take the sealed hand-off.
+/// A hand-off: prove this is the main logger, agree a key with the field logger, and take the sealed hand-off.
 async fn handoff_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     app: &AppHandle,
     ws: &mut Ws<S>,
@@ -489,7 +489,7 @@ async fn handoff_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin
         return;
     };
     send(ws, json!({ "type": "hello", "eph": mine, "sig": sig })).await;
-    // The field computer's ID goes in the open, so it alone proves nothing: it signs both one-off keys with its own key,
+    // The field logger's ID goes in the open, so it alone proves nothing: it signs both one-off keys with its own key,
     // as paired. A hand-off is signed besides, but a list isn't, so nothing is taken until this checks out.
     let Some(proof) = next_json(ws, MESSAGE_WAIT).await else {
         return;
@@ -503,7 +503,7 @@ async fn handoff_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin
     let Ok(mut channel) = eph.channel(&their_eph, false) else {
         return;
     };
-    // A hand-off, or the lists both keep (each newer one to the other), or both, until the field computer is done.
+    // A hand-off, or the lists both keep (each newer one to the other), or both, until the field logger is done.
     for _ in 0..MAX_ASKS {
         let Some(msg) = hear(ws, &mut channel, MESSAGE_WAIT).await else {
             return;
@@ -533,10 +533,10 @@ async fn handoff_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin
                 crate::netlog::note("handoff", took.is_ok(), match &took {
                     Ok(true) => {
                         let _ = app.emit(LISTS_EVENT, json!({ "got": [lists::label(name)] }));
-                        format!("A newer {} from a field computer: kept", lists::label(name))
+                        format!("A newer {} from a field logger: kept", lists::label(name))
                     }
-                    Ok(false) => format!("The {} from a field computer is no newer: left", lists::label(name)),
-                    Err(e) => format!("The {} from a field computer wasn't kept: {e}", lists::label(name)),
+                    Ok(false) => format!("The {} from a field logger is no newer: left", lists::label(name)),
+                    Err(e) => format!("The {} from a field logger wasn't kept: {e}", lists::label(name)),
                 });
                 say(ws, &mut channel, &json!({ "type": "ok" })).await;
             }
@@ -621,7 +621,7 @@ fn take(app: &AppHandle, text: &str) -> Value {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The field computer.
+// The field logger.
 
 /// A main logger answering on the network.
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -678,7 +678,7 @@ async fn connect(address: &str) -> Result<Client, String> {
     }
 }
 
-/// A pairing under way on the field computer: the connection, kept until both people have answered.
+/// A pairing under way on the field logger: the connection, kept until both people have answered.
 struct Pairing {
     ws: Client,
     address: String,
@@ -747,7 +747,7 @@ pub async fn pair_start(state: &AppState, address: &str, device_name: &str) -> R
     Ok(PairCode { code, desktop_name })
 }
 
-/// The person at the field computer accepts (or refuses) the code: once the main logger has too, they're paired.
+/// The person at the field logger accepts (or refuses) the code: once the main logger has too, they're paired.
 pub async fn pair_finish(state: &AppState, accept: bool) -> Result<String, String> {
     let Some(mut p) = pairing().lock().await.take() else {
         return Err("No pairing is under way".into());
@@ -890,7 +890,7 @@ fn host_port(address: &str) -> (String, u16) {
     (a.trim_matches(['[', ']']).to_string(), PORT)
 }
 
-/// On a field computer: check, step by step, whether the main logger at `address` (or the one this computer is
+/// On a field logger: check, step by step, whether the main logger at `address` (or the one this computer is
 /// paired with) can be reached, and say what's wrong if not. Stops at the first step that fails.
 pub async fn check(state: &AppState, address: Option<String>) -> Vec<Check> {
     let mut out = Vec::new();
@@ -940,7 +940,7 @@ pub async fn check(state: &AppState, address: Option<String>) -> Vec<Check> {
     match tokio::time::timeout(Duration::from_secs(6), tokio::net::TcpStream::connect(target)).await {
         Ok(Ok(_)) => step(&mut out, &format!("Connect to port {port} (TCP)"), Some(true), "The main logger's port is open."),
         Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
-            step(&mut out, &format!("Connect to port {port} (TCP)"), Some(false), format!("The computer at {} answered, but nothing is listening on port {port}. On the main logger: is QSOXchange running, with your database open? In Settings › Other devices, is “Let my field computers pair and send here” ticked, and is its port {port}?", target.ip()));
+            step(&mut out, &format!("Connect to port {port} (TCP)"), Some(false), format!("The computer at {} answered, but nothing is listening on port {port}. On the main logger: is QSOXchange running, with your database open? In Settings › Other devices, is “Let my field loggers pair and send here” ticked, and is its port {port}?", target.ip()));
             return out;
         }
         Ok(Err(e)) => {
@@ -1001,7 +1001,7 @@ pub async fn check(state: &AppState, address: Option<String>) -> Vec<Check> {
     out
 }
 
-/// The hand-off part of the diagnostics report: what this computer is (main logger, field computer), how it's set
+/// The hand-off part of the diagnostics report: what this computer is (main logger, field logger), how it's set
 /// up, who it's paired with and the latest hand-offs. No key of any kind, public or private, goes in it.
 pub fn report(state: &AppState) -> String {
     use std::fmt::Write as _;
@@ -1019,17 +1019,17 @@ pub fn report(state: &AppState) -> String {
     let _ = writeln!(out, "This database  {}", db.origin());
     match handoff::paired_devices(db) {
         Ok(devices) if devices.is_empty() => {
-            let _ = writeln!(out, "Field computers paired here: none");
+            let _ = writeln!(out, "Field loggers paired here: none");
         }
         Ok(devices) => {
-            let _ = writeln!(out, "Field computers paired here:");
+            let _ = writeln!(out, "Field loggers paired here:");
             for d in devices {
                 let state = d.unpaired.map_or("paired".to_string(), |u| format!("unpaired {u}"));
                 let _ = writeln!(out, "  {} ({}), paired {}, {state}", d.name, d.id, d.paired);
             }
         }
         Err(e) => {
-            let _ = writeln!(out, "Field computers: can't read: {e}");
+            let _ = writeln!(out, "Field loggers: can't read: {e}");
         }
     }
     match handoff::paired_with(db) {
@@ -1038,15 +1038,15 @@ pub fn report(state: &AppState) -> String {
             let at = if p.address.is_empty() { "no address (paired by file)".to_string() } else { p.address.clone() };
             let _ = writeln!(
                 out,
-                "This field computer: \"{}\", paired {how} {} with \"{}\" ({}) at {at}",
+                "This field logger: \"{}\", paired {how} {} with \"{}\" ({}) at {at}",
                 p.device_name, p.paired, p.desktop_name, if p.desktop_id.is_empty() { "?" } else { &p.desktop_id }
             );
         }
         Ok(None) => {
-            let _ = writeln!(out, "This field computer: not paired with a main logger");
+            let _ = writeln!(out, "This field logger: not paired with a main logger");
         }
         Err(e) => {
-            let _ = writeln!(out, "This field computer: can't read: {e}");
+            let _ = writeln!(out, "This field logger: can't read: {e}");
         }
     }
     let _ = writeln!(out, "Latest hand-offs (newest first):");
@@ -1122,7 +1122,7 @@ mod seal {
             B64.encode(&self.public)
         }
 
-        /// The connection's key, from this one-off key and the other side's. The field computer starts it.
+        /// The connection's key, from this one-off key and the other side's. The field logger starts it.
         pub fn channel(self, theirs: &str, field_computer: bool) -> Result<Channel, String> {
             let theirs = B64.decode(theirs.trim()).map_err(|_| "The other side's key is damaged".to_string())?;
             let (first, second) = if field_computer { (&self.public, &theirs) } else { (&theirs, &self.public) };
@@ -1237,7 +1237,7 @@ mod tests {
         // Not for other one-off keys, nor from another key.
         assert!(!handoff::verify(&device_public, &proof_message("a", "c"), &proof));
         assert!(!handoff::verify(&desktop_public, &proof_message("a", "b"), &proof));
-        // The main logger's signed hello can't be passed off as a field computer's proof, nor the other way.
+        // The main logger's signed hello can't be passed off as a field logger's proof, nor the other way.
         let hello = handoff::sign(&desktop, &hello_message("a", "b")).unwrap();
         assert!(!handoff::verify(&desktop_public, &proof_message("a", "b"), &hello));
         assert!(!handoff::verify(&device_public, &hello_message("a", "b"), &proof));

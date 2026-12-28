@@ -351,17 +351,17 @@
   let replayDialog = $state(false);
   /** The windows for sharing this computer's log, and for joining another's. */
   let shareDialog = $state(false);
-  /** Paired field computers and this computer's own pairing, for the Log menu's hand-off items. */
+  /** Paired field loggers and this computer's own pairing, for the Log menu's hand-off items. */
   let devices = $state<DeviceStatus | null>(null);
   /** A hand-off file checked and waiting to be taken. */
   let handoff = $state<{ path: string; preview: HandoffPreview } | null>(null);
-  /** On the main logger: field computers asking to pair, each with the code its screen shows. */
+  /** On the main logger: field loggers asking to pair, each with the code its screen shows. */
   let pairAsks = $state<PairRequest[]>([]);
-  /** On the main logger: what a field computer just sent, to say so and offer its log. */
+  /** On the main logger: what a field logger just sent, to say so and offer its log. */
   let received = $state<HandoffReceived | null>(null);
-  /** On a field computer: sending failed, so check the connection step by step. */
+  /** On a field logger: sending failed, so check the connection step by step. */
   let sendFailed = $state("");
-  /** On a field computer: what the main logger did with a send, to say so plainly. */
+  /** On a field logger: what the main logger did with a send, to say so plainly. */
   let sent = $state<{ added: number; repeats: number; log_name: string } | null>(null);
   let joinDialog = $state(false);
   /** Who has joined the log this computer is sharing. */
@@ -858,19 +858,19 @@
     const unlisten = listen<RigStatus>(RIG_STATUS_EVENT, (e) => (rig = e.payload));
     // A log double-clicked while QSOXchange is open.
     const unlistenClose = listen<string>(CONFIRM_CLOSE_EVENT, (e) => (closeAsk = e.payload));
-    // On the main logger: a field computer asking to pair, the ask ending, and what one sent.
+    // On the main logger: a field logger asking to pair, the ask ending, and what one sent.
     const unlistenPairAsk = listen<PairRequest>(PAIR_REQUEST_EVENT, (e) => (pairAsks = [...pairAsks, e.payload]));
     const unlistenPairClosed = listen<{ id: number }>(PAIR_CLOSED_EVENT, (e) => (pairAsks = pairAsks.filter((a) => a.id !== e.payload.id)));
     const unlistenReceived = listen<HandoffReceived>(HANDOFF_RECEIVED_EVENT, (e) => {
       const r = e.payload;
       if (r.view) setView(fillView(r.view));
       const n = r.added === 1 ? "1 new contact" : `${r.added.toLocaleString()} new contacts`;
-      say(r.added ? `${r.device_name || "A field computer"} sent ${n}` : `${r.device_name || "A field computer"} sent “${r.log_name}” again: nothing new`);
+      say(r.added ? `${r.device_name || "A field logger"} sent ${n}` : `${r.device_name || "A field logger"} sent “${r.log_name}” again: nothing new`);
       // Said in a window too, with the log to open, unless they went into the log that's open.
       if (!r.view && r.added > 0) received = r;
       refreshDatabase().catch(() => {});
     });
-    // Newer lists from the main logger or a field computer: in use already; the log's countries follow a new
+    // Newer lists from the main logger or a field logger: in use already; the log's countries follow a new
     // country file.
     const unlistenLists = listen<{ got: string[] }>(HANDOFF_LISTS_EVENT, async (e) => {
       if (!notice) say(`Brought over from the other computer: the newer ${e.payload.got.join(" and ")}`);
@@ -1784,14 +1784,14 @@
     if (file) adifDialog = { kind: "import", file };
   }
 
-  // Whether this computer is paired as a field computer, or has field computers paired with it: read again when the
+  // Whether this computer is paired as a field logger, or has field loggers paired with it: read again when the
   // database changes and when Settings (where pairing is done) closes.
   $effect(() => {
     if (!database?.path || setupDialog) return;
     api.deviceStatus().then((s) => (devices = s)).catch(() => (devices = null));
   });
 
-  /** On a field computer: send the open log to the main logger, over the network. */
+  /** On a field logger: send the open log to the main logger, over the network. */
   async function sendToMainLogger() {
     say("Sending to the main logger…");
     try {
@@ -1808,12 +1808,24 @@
   function answerPairing(id: number, accept: boolean) {
     pairAsks = pairAsks.filter((a) => a.id !== id);
     api.handoffPairAnswer(id, accept).catch(() => {});
-    if (accept) say("Accepted: they're paired once the field computer accepts too");
+    if (accept) say("Accepted: they're paired once the field logger accepts too");
   }
 
-  /** On a field computer: the open log as a signed file for the main logger, for when there's no network. */
+  /** On a field logger: the open log as a signed file for the main logger, for when there's no network. */
   async function sendToDesktop() {
     const safe = (view?.name ?? "log").replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "log";
+    // A phone has no folders to save in: the file goes to the share sheet (email, Drive, Nearby Share) instead.
+    if (isMobile) {
+      try {
+        const path = await api.sharePath(`${safe}-handoff.adi`);
+        const n = await api.handoffWrite(path);
+        await api.shareFiles([path], `QSOXchange hand-off: ${view?.name ?? "log"}`);
+        say(`${n === 1 ? "1 contact" : `${n.toLocaleString()} contacts`} ready to send: open the file on the main logger with Log › Take a hand-off file…`);
+      } catch (e) {
+        say(errorText(e), true);
+      }
+      return;
+    }
     const path = await save({
       title: "Save a hand-off file for your main logger",
       defaultPath: `${safe}-handoff.adi`,
@@ -1828,7 +1840,7 @@
     }
   }
 
-  /** On the desktop: check a hand-off file a field computer sent, then say where its contacts go. */
+  /** On the desktop: check a hand-off file a field logger sent, then say where its contacts go. */
   async function takeHandoff() {
     const path = await open({ title: "Open a hand-off file", multiple: false, filters: [{ name: "ADIF hand-off", extensions: ["adi", "adif"] }] });
     if (typeof path !== "string") return;
@@ -2896,7 +2908,9 @@
       {#await import("$lib/components/ConnectionCheck.svelte") then { default: ConnectionCheck }}
         <ConnectionCheck address={devices?.paired_with?.address ?? ""} />
       {/await}
-      <p class="muted">No network where you are? Log › Save a hand-off file… saves the log to carry to the main logger instead.</p>
+      <p class="muted">
+        No network where you are? {isMobile ? "☰ › Send a hand-off file… sends the log to the main logger by email, Drive or Nearby Share" : "Log › Save a hand-off file… saves the log to carry to the main logger"} instead.
+      </p>
     </div>
     {#snippet footer()}
       <button
@@ -2936,7 +2950,7 @@
   <Modal title="Contacts from the field" top onclose={() => (received = null)}>
     <div class="pair-ask">
       <p>
-        <strong>{r.device_name || "A field computer"}</strong> sent {r.added === 1 ? "1 new contact" : `${r.added.toLocaleString()} new contacts`}
+        <strong>{r.device_name || "A field logger"}</strong> sent {r.added === 1 ? "1 new contact" : `${r.added.toLocaleString()} new contacts`}
         into {r.new_log ? "a new log," : ""} “{r.log_name}”{r.repeats ? `; ${r.repeats.toLocaleString()} ${r.repeats === 1 ? "was" : "were"} here already` : ""}.
       </p>
     </div>
@@ -2954,11 +2968,11 @@
   </Modal>
 {/if}
 {#each pairAsks.slice(0, 1) as ask (ask.id)}
-  <Modal title="Pair a field computer?" top onclose={() => answerPairing(ask.id, false)}>
+  <Modal title="Pair a field logger?" top onclose={() => answerPairing(ask.id, false)}>
     <div class="pair-ask">
       <p><strong>{ask.device_name}</strong> wants to pair with this computer and send it contacts.</p>
       <p class="pair-code">{ask.code}</p>
-      <p class="muted">Accept only if the field computer shows the same code.</p>
+      <p class="muted">Accept only if the field logger shows the same code.</p>
     </div>
     {#snippet footer()}
       <button onclick={() => answerPairing(ask.id, false)}>Refuse</button>
@@ -3344,10 +3358,10 @@
         {#if devices.paired_with.address}
           <button role="menuitem" onclick={() => menuDo(sendToMainLogger)} disabled={!view || joined} title="Send this log's new contacts to {devices.paired_with.desktop_name || 'your main logger'} over the network">Send to main logger</button>
         {/if}
-        <button role="menuitem" onclick={() => menuDo(sendToDesktop)} disabled={!view || joined} title="No network? Save this log as a signed file to carry to your main logger">Save a hand-off file…</button>
+        <button role="menuitem" onclick={() => menuDo(sendToDesktop)} disabled={!view || joined} title={isMobile ? "No network? Send this log as a signed file to your main logger (email, Drive, Nearby Share)" : "No network? Save this log as a signed file to carry to your main logger"}>{isMobile ? "Send a hand-off file…" : "Save a hand-off file…"}</button>
       {/if}
       {#if devices?.devices.some((d) => !d.unpaired)}
-        <button role="menuitem" onclick={() => menuDo(takeHandoff)} disabled={joined} title="Add the contacts in a hand-off file a paired field computer saved">Take a hand-off file…</button>
+        <button role="menuitem" onclick={() => menuDo(takeHandoff)} disabled={joined} title="Add the contacts in a hand-off file a paired field logger saved">Take a hand-off file…</button>
       {/if}
       {#if view?.contest.number_rules === "pota"}
         <hr />

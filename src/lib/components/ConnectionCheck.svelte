@@ -3,7 +3,7 @@
   import { api, errorText, type ConnectionStep } from "$lib/api";
   import FirewallHelp from "./FirewallHelp.svelte";
 
-  /** Checks, step by step, that this field computer can reach the main logger at `address` (or the paired one). */
+  /** Checks, step by step, that this field logger can reach the main logger at `address` (or the paired one). */
   let { address = "" }: { address?: string } = $props();
 
   let steps = $state<ConnectionStep[] | null>(null);

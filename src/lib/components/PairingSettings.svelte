@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { isMobile } from "$lib/platform";
   import { open, save } from "@tauri-apps/plugin-dialog";
   import { listen } from "@tauri-apps/api/event";
   import ConnectionCheck from "./ConnectionCheck.svelte";
@@ -8,13 +9,13 @@
   import { api, errorText, PAIR_CLOSED_EVENT, type DeviceStatus, type FoundLogger, type ListenStatus } from "$lib/api";
 
   let { onclusterlogin }: {
-    /** Pairing as a field computer gave it its own DX cluster name: keep it in the settings being edited. */
+    /** Pairing as a field logger gave it its own DX cluster name: keep it in the settings being edited. */
     onclusterlogin?: (login: string) => void;
   } = $props();
 
   let status = $state<DeviceStatus | null>(null);
   let listening = $state<ListenStatus | null>(null);
-  /** The main logger's name, as field computers see it. */
+  /** The main logger's name, as field loggers see it. */
   let mainName = $state("");
   let port = $state(7374);
   /** This computer's name, as the main logger sees it, when it goes to the field. */
@@ -22,7 +23,7 @@
   let found = $state<FoundLogger[] | null>(null);
   let finding = $state(false);
   let typed = $state("");
-  /** A pairing under way from this field computer: the code to compare, and whether it's been accepted here. */
+  /** A pairing under way from this field logger: the code to compare, and whether it's been accepted here. */
   let pairing = $state<{ code: string; desktop_name: string; accepted: boolean } | null>(null);
   let error = $state("");
   let said = $state("");
@@ -37,7 +38,7 @@
       mainName = l.name;
       port = l.port;
     });
-    // A field computer paired here while this was open: show it in the list.
+    // A field logger paired here while this was open: show it in the list.
     const unlisten = listen<{ paired: boolean }>(PAIR_CLOSED_EVENT, (e) => {
       if (e.payload.paired) api.deviceStatus().then((s) => (status = s)).catch(() => {});
     });
@@ -67,7 +68,7 @@
     act(async () => {
       listening = await api.handoffSetListening(on, mainName.trim() || null);
       mainName = listening.name;
-      if (on) said = "Listening. Now, on the field computer, open Settings › Other devices and press Find my main logger.";
+      if (on) said = "Listening. Now, on the field logger, open Settings › Other devices and press Find my main logger.";
     });
   }
 
@@ -79,7 +80,7 @@
       } finally {
         port = listening!.port;
       }
-      said = `Listening on port ${listening.port} now. Allow it through this computer's firewall, and on the field computer type the address with :${listening.port} on the end.`;
+      said = `Listening on port ${listening.port} now. Allow it through this computer's firewall, and on the field logger type the address with :${listening.port} on the end.`;
     });
   }
 
@@ -98,7 +99,7 @@
     });
   }
 
-  // ---- The field computer.
+  // ---- The field logger.
 
   function find() {
     finding = true;
@@ -146,7 +147,7 @@
   function clusterNote(s: DeviceStatus): string {
     if (!s.cluster_login) return "";
     onclusterlogin?.(s.cluster_login);
-    return ` The DX cluster sees this computer as ${s.cluster_login}, so it and the main logger can both be logged in (change it under DX cluster).`;
+    return ` The DX cluster sees this ${isMobile ? "phone" : "computer"} as ${s.cluster_login}, so it and the main logger can both be logged in (change it under DX cluster).`;
   }
 
   // ---- The file way, with no network.
@@ -156,6 +157,15 @@
 
   function makePairingFile() {
     act(async () => {
+      // A phone has no folders to save in: the file goes to the share sheet, to get it to the main logger.
+      if (isMobile) {
+        const path = await api.sharePath(`${fileName(fileDeviceName)}.qsoxpair`);
+        status = await api.devicePairingFile(path, fileDeviceName);
+        await api.shareFiles([path], "QSOXchange pairing file");
+        fileDeviceName = "";
+        said = "Pairing file ready: send it to the main logger (email, Drive, Nearby Share) and open it there with Open a pairing file…." + clusterNote(status);
+        return;
+      }
       const path = await save({
         title: "Save this computer's pairing file",
         defaultPath: `${fileName(fileDeviceName)}.qsoxpair`,
@@ -171,7 +181,7 @@
   function pairFromFile() {
     act(async () => {
       const path = await open({
-        title: "Open a field computer's pairing file",
+        title: "Open a field logger's pairing file",
         multiple: false,
         filters: [{ name: "QSOXchange pairing file", extensions: ["qsoxpair"] }],
       });
@@ -189,15 +199,16 @@
 
 <div class="devices">
   <p class="muted">
-    Log on a laptop in the field, then send the contacts home. Your <strong>main logger</strong> keeps the log and does the uploads to
-    LoTW, eQSL, Club Log and QRZ. Pair each <strong>field computer</strong> with it once, on the same network; after that it's one menu
-    item. A contact only ever comes over once, however often it's sent.
+    Log away from home on a <strong>field logger</strong> (a laptop, phone or tablet), then send the contacts to your
+    <strong>main logger</strong>, the computer at home that keeps your logs and does the uploads to LoTW, eQSL, Club Log and QRZ.
+    Pair each field logger with it once, on the same network; after that sending is one menu item. A contact only ever comes over
+    once, however often it's sent.
   </p>
 
   {#snippet mainLogger()}
     <label class="check">
       <input type="checkbox" checked={listening?.on ?? false} disabled={busy || !listening} onchange={(e) => setListening(e.currentTarget.checked)} />
-      Let my field computers pair and send here
+      Let my field loggers pair and send here
     </label>
     {#if listening?.on}
       <div class="row">
@@ -210,18 +221,18 @@
         <span class="muted small">{port === 7374 ? "TCP and UDP; leave it unless something else uses 7374" : "TCP and UDP; Find my main logger only looks on 7374"}</span>
       </div>
       <p class="muted small">
-        Field computers find it by that name{listening.addresses.length ? `, or at ${listening.addresses.join(" or ")}` : ""}. Your firewall may ask
+        Field loggers find it by that name{listening.addresses.length ? `, or at ${listening.addresses.join(" or ")}` : ""}. Your firewall may ask
         whether to allow QSOXchange: allow it on private networks.
       </p>
       <details>
-        <summary class="small">Field computers can't connect? Firewall help</summary>
+        <summary class="small">Field loggers can't connect? Firewall help</summary>
         <FirewallHelp port={listening.port} address={listening.addresses[0]?.split(":")[0] ?? ""} />
       </details>
     {:else}
-      <p class="muted small">Off: this computer opens no port. Turn it on to pair a field computer, and leave it on to take what they send.</p>
+      <p class="muted small">Off: this computer opens no port. Turn it on to pair a field logger, and leave it on to take what they send.</p>
     {/if}
     {#if active.length}
-      <h4>Paired field computers</h4>
+      <h4>Paired field loggers</h4>
       <ul class="list">
         {#each active as d (d.id)}
           <li>
@@ -268,12 +279,12 @@
       </details>
     {:else}
       <ol class="steps small">
-        <li>On the main logger, tick <strong>Let my field computers pair and send here</strong> in this same Settings tab.</li>
-        <li>Here, name this computer and press <strong>Find my main logger</strong>.</li>
+        <li>On the main logger, tick <strong>Let my field loggers pair and send here</strong> in this same Settings tab.</li>
+        <li>Here, name this {isMobile ? "phone" : "computer"} and press <strong>Find my main logger</strong>.</li>
         <li>Check both screens show the same code, and press Accept on both.</li>
       </ol>
       <div class="row">
-        <input bind:value={deviceName} placeholder="Field laptop" maxlength="60" />
+        <input bind:value={deviceName} placeholder={isMobile ? "My phone" : "Field laptop"} maxlength="60" />
         <button class="primary" onclick={find} disabled={busy || finding || !deviceName.trim()}>{finding ? "Looking…" : "Find my main logger"}</button>
       </div>
     {/if}
@@ -310,9 +321,15 @@
     {/if}
   {/snippet}
 
-  {#if role === "field"}
+  {#if isMobile}
+    <!-- A phone is the one going out: it doesn't take other devices' pairings and files (that's the main logger at home). -->
     <section>
-      <h3>This computer goes to the field</h3>
+      <h3>This phone is a field logger</h3>
+      {@render fieldComputer()}
+    </section>
+  {:else if role === "field"}
+    <section>
+      <h3>{isMobile ? "This phone is a field logger" : "This is a field logger"}</h3>
       {@render fieldComputer()}
     </section>
     <details class="other">
@@ -326,12 +343,12 @@
     </section>
     {#if role === "main"}
       <details class="other">
-        <summary class="small">Use this computer in the field instead</summary>
+        <summary class="small">Use this computer as a field logger instead</summary>
         {@render fieldComputer()}
       </details>
     {:else}
       <section>
-        <h3>This computer goes to the field</h3>
+        <h3>{isMobile ? "This phone is a field logger" : "This is a field logger"}</h3>
         {@render fieldComputer()}
       </section>
     {/if}
@@ -345,19 +362,27 @@
   <details class="files">
     <summary>No network? Pair and send with files instead</summary>
     <p class="muted small">
-      For when the two computers can't reach each other. Carry the files on a USB stick, by email or in a shared folder.
+      {#if isMobile}
+        For when the phone and the main logger can't reach each other: the files go by email, Drive or Nearby Share.
+      {:else}
+        For when the two can't reach each other. Carry the files on a USB stick, by email or in a shared folder.
+      {/if}
     </p>
-    <h4>On the field computer</h4>
+    <h4>On the field logger</h4>
     <div class="row">
-      <input bind:value={fileDeviceName} placeholder="Field laptop" maxlength="60" />
-      <button onclick={makePairingFile} disabled={busy || !fileDeviceName.trim()}>Save a pairing file…</button>
+      <input bind:value={fileDeviceName} placeholder={isMobile ? "My phone" : "Field laptop"} maxlength="60" />
+      <button onclick={makePairingFile} disabled={busy || !fileDeviceName.trim()}>{isMobile ? "Send a pairing file…" : "Save a pairing file…"}</button>
     </div>
-    <p class="muted small">Then save each log with Log › Save a hand-off file….</p>
+    <p class="muted small">Then {isMobile ? "send" : "save"} each log with Log › {isMobile ? "Send" : "Save"} a hand-off file….</p>
     <h4>On the main logger</h4>
-    <div class="row">
-      <button onclick={pairFromFile} disabled={busy}>Open a pairing file…</button>
-    </div>
-    <p class="muted small">Then take each log with Log › Take a hand-off file….</p>
+    {#if isMobile}
+      <p class="muted small">Open the pairing file with Settings › Other devices › Open a pairing file…, and each log with Log › Take a hand-off file….</p>
+    {:else}
+      <div class="row">
+        <button onclick={pairFromFile} disabled={busy}>Open a pairing file…</button>
+      </div>
+      <p class="muted small">Then take each log with Log › Take a hand-off file….</p>
+    {/if}
   </details>
 
   {#if error}<p class="bad">{error}</p>{/if}

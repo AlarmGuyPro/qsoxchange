@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** How to let field computers through the main logger's firewall, for each system, with the port filled in. */
+  /** How to let field loggers through the main logger's firewall, for each system, with the port filled in. */
   let { port = 7374, address = "" }: { port?: number; address?: string } = $props();
 
   type System = "windows" | "mac" | "linux" | "router";
@@ -25,8 +25,8 @@
   }
 
   const winRule = $derived(
-    `New-NetFirewallRule -DisplayName "QSOXchange field computers (TCP)" -Direction Inbound -Protocol TCP -LocalPort ${port} -Profile Private -Action Allow\n` +
-      `New-NetFirewallRule -DisplayName "QSOXchange field computers (UDP)" -Direction Inbound -Protocol UDP -LocalPort ${port} -Profile Private -Action Allow`,
+    `New-NetFirewallRule -DisplayName "QSOXchange field loggers (TCP)" -Direction Inbound -Protocol TCP -LocalPort ${port} -Profile Private -Action Allow\n` +
+      `New-NetFirewallRule -DisplayName "QSOXchange field loggers (UDP)" -Direction Inbound -Protocol UDP -LocalPort ${port} -Profile Private -Action Allow`,
   );
   const ufw = $derived(`sudo ufw allow ${port}/tcp\nsudo ufw allow ${port}/udp`);
   const firewalld = $derived(`sudo firewall-cmd --permanent --add-port=${port}/tcp --add-port=${port}/udp\nsudo firewall-cmd --reload`);
@@ -53,7 +53,7 @@
   {#if shown === "windows"}
     <ol>
       <li>
-        The first time you tick <em>Let my field computers pair and send here</em>, Windows asks about QSOXchange. Tick <strong>Private networks</strong> and
+        The first time you tick <em>Let my field loggers pair and send here</em>, Windows asks about QSOXchange. Tick <strong>Private networks</strong> and
         press <strong>Allow access</strong>.
       </li>
       <li>
@@ -94,8 +94,8 @@
   {:else}
     <ol>
       <li>
-        Field computer and main logger on different networks (VLANs, guest Wi-Fi, separate zones)? The router must allow TCP and UDP port {port} from
-        the field computer's network to the main logger's address, with return traffic allowed.
+        Field logger and main logger on different networks (VLANs, guest Wi-Fi, separate zones)? The router must allow TCP and UDP port {port} from
+        the field logger's network to the main logger's address, with return traffic allowed.
       </li>
       <li>Find my main logger can't see across networks, as routers don't pass broadcasts: type the main logger's address instead. It's remembered.</li>
       <li>Guest Wi-Fi usually keeps devices apart on purpose ("client isolation"): use your main network.</li>
@@ -103,7 +103,7 @@
     </ol>
   {/if}
 
-  <p class="muted small">To test by hand from the field computer:</p>
+  <p class="muted small">To test by hand from the field logger:</p>
   {@render command(/Windows/.test(ua) ? `Test-NetConnection ${at} -Port ${port}` : `nc -vz ${at} ${port}`)}
 </div>
 

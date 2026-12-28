@@ -137,7 +137,7 @@ pub fn set_paired_with(db: &Database, paired: &PairedWith) -> Result<(), String>
 
 /// Why two computers with one database (a copy of the main logger's, say) can't pair: their record IDs would clash.
 pub const SAME_DATABASE: &str = "That computer has a copy of this database, so the two can't pair: their contacts \
-     would get the same record IDs. On the field computer, start a database of its own (Log › New database…) and pair again";
+     would get the same record IDs. On the field logger, start a database of its own (Log › New database…) and pair again";
 
 /// On the desktop: pair a device, by its ID, name and public key (base64). Pairing a device again replaces its key.
 pub fn pair_device(db: &Database, id: &str, name: &str, public_key: &str) -> Result<(), String> {
@@ -308,7 +308,7 @@ pub enum Destination {
 #[derive(Debug, Clone, Serialize, PartialEq, Default)]
 pub struct HistoryEntry {
     pub at: String,
-    /// Sent from here (a field computer), or received here (the main logger).
+    /// Sent from here (a field logger), or received here (the main logger).
     pub sent: bool,
     /// Over the network, or as a file.
     pub network: bool,
