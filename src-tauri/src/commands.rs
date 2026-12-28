@@ -3242,6 +3242,22 @@ pub fn share_files(app: AppHandle, paths: Vec<String>, title: String) -> CmdResu
     Ok(crate::share::share(&app, &paths, &title)?)
 }
 
+/// A file written to share (by share_path), saved into the phone's Downloads/QSOXchange: where it went.
+#[tauri::command(async)]
+pub fn save_to_downloads(app: AppHandle, path: String, name: String, mime: String) -> CmdResult<String> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("share");
+    if PathBuf::from(&path).parent() != Some(dir.as_path()) {
+        return Err("Only a file just written to share can be saved to Downloads".into());
+    }
+    Ok(crate::share::save_to_downloads(&app, &path, &name, &mime)?)
+}
+
+/// A file chosen in a phone's open window, copied where it can be read: its path (as it is, on a computer).
+#[tauri::command(async)]
+pub fn copy_in(app: AppHandle, uri: String) -> CmdResult<String> {
+    Ok(crate::share::copy_in(&app, &uri)?)
+}
+
 /// On the desktop: pair the device whose pairing file this is.
 #[tauri::command]
 pub fn device_pair_from_file(state: State<AppState>, path: String) -> CmdResult<DeviceStatus> {

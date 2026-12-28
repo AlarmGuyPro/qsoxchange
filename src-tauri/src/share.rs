@@ -39,6 +39,58 @@ pub fn share<R: Runtime>(app: &AppHandle<R>, paths: &[PathBuf], title: &str) -> 
     }
 }
 
+/// Save a file written to share (`path`, in the cache's share folder) into the phone's Downloads/QSOXchange as `name`:
+/// where it went, as the phone's Files shows it.
+pub fn save_to_downloads<R: Runtime>(app: &AppHandle<R>, path: &str, name: &str, mime: &str) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        #[derive(serde::Deserialize)]
+        struct Saved {
+            r#where: String,
+        }
+        app.state::<Share<R>>()
+            .0
+            .run_mobile_plugin::<Saved>("saveToDownloads", serde_json::json!({ "path": path, "name": name, "mime": mime }))
+            .map(|s| s.r#where)
+            .map_err(|e| match e {
+                tauri::plugin::mobile::PluginInvokeError::InvokeRejected(r) => r.message.unwrap_or_else(|| "Couldn't save to Downloads".into()),
+                e => e.to_string(),
+            })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, path, name, mime);
+        Err("Saving to Downloads is a phone's: here, a save window chooses where".into())
+    }
+}
+
+/// A file chosen in a phone's open window (a content:// address), copied where it can be read as a file: its path. A
+/// path is given back as it is, and on a computer it always is one.
+pub fn copy_in<R: Runtime>(app: &AppHandle<R>, uri: &str) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        #[derive(serde::Deserialize)]
+        struct In {
+            path: String,
+        }
+        app.state::<Share<R>>()
+            .0
+            .run_mobile_plugin::<In>("copyIn", serde_json::json!({ "uri": uri }))
+            .map(|i| i.path)
+            .map_err(|e| match e {
+                tauri::plugin::mobile::PluginInvokeError::InvokeRejected(r) => r.message.unwrap_or_else(|| "Couldn't open that file".into()),
+                e => e.to_string(),
+            })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(uri.to_string())
+    }
+}
+
 /// A file name from a log's name: letters, digits and hyphens, the rest as underscores ("AU-1961, VKFF-0195
 /// 2026-12-26" is "AU-1961_VKFF-0195_2026-12-26").
 pub fn file_stem(name: &str) -> String {

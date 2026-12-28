@@ -237,6 +237,8 @@ pub fn run() {
             commands::diagnostics_share,
             commands::share_path,
             commands::share_files,
+            commands::save_to_downloads,
+            commands::copy_in,
             commands::connection_log_note,
             commands::export_cabrillo,
             commands::export_pota,

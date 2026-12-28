@@ -126,6 +126,7 @@
   import { bandLock, multiSingle } from "$lib/bandrule";
   import { checkForUpdate, restartNow, reviewUpdate, updates } from "$lib/updates.svelte";
   import { fieldView, isMobile } from "$lib/platform";
+  import { readable, saveToDownloads } from "$lib/phonefiles";
   import FieldView from "$lib/components/FieldView.svelte";
   import QuickStart from "$lib/components/QuickStart.svelte";
 
@@ -1739,6 +1740,16 @@
 
   async function saveCabrillo() {
     if (!view) return;
+    if (isMobile) {
+      try {
+        const where = await saveToDownloads(exportName("log"), "application/octet-stream", (p) => api.exportCabrillo(p));
+        cabrillo = null;
+        say(`Saved Cabrillo log to ${where}`);
+      } catch (e) {
+        say(errorText(e), true);
+      }
+      return;
+    }
     const path = await save({
       title: "Save Cabrillo log",
       defaultPath: exportName("log"),
@@ -1763,6 +1774,13 @@
   }
 
   async function exportAdif(r: DateRange): Promise<boolean> {
+    // A phone: into Downloads/QSOXchange (its save window can't be written to, #75).
+    if (isMobile) {
+      let n = 0;
+      const where = await saveToDownloads(exportName("adi"), "application/octet-stream", async (p) => (n = await api.exportAdif(p, dayBound(r.from), dayBound(r.to, true))));
+      say(`Exported ${n.toLocaleString()} contacts to ${where}`);
+      return true;
+    }
     const path = await save({
       title: "Export ADIF",
       defaultPath: exportName("adi"),
@@ -1781,7 +1799,14 @@
       multiple: false,
       directory: false,
     });
-    if (file) adifDialog = { kind: "import", file };
+    // A phone's open window gives a content:// address: copied in first, so it can be read.
+    if (file) {
+      try {
+        adifDialog = { kind: "import", file: isMobile ? await readable(file) : file };
+      } catch (e) {
+        say(errorText(e), true);
+      }
+    }
   }
 
   // Whether this computer is paired as a field logger, or has field loggers paired with it: read again when the
@@ -1860,6 +1885,17 @@
 
   /** The files POTA takes, one for each park and UTC day, into a folder chosen here. */
   async function exportPotaFiles() {
+    // A phone has no folder to choose (its open window gives none that can be written to): the files go to the share
+    // sheet, as the field view's Share log files does.
+    if (isMobile) {
+      try {
+        const names = await api.shareLog();
+        say(`Shared ${names.length === 1 ? names[0] : `${names.length} files: ${names.join(", ")}`}`);
+      } catch (e) {
+        say(errorText(e), true);
+      }
+      return;
+    }
     const folder = await open({ title: "Where to put the park upload files", directory: true, multiple: false });
     if (typeof folder !== "string") return;
     try {
@@ -1879,6 +1915,14 @@
 
   async function exportScoreSheet() {
     if (!view) return;
+    if (isMobile) {
+      try {
+        say(`Exported score sheet to ${await saveToDownloads(exportName("csv"), "text/csv", (p) => api.exportScoreSheet(p))}`);
+      } catch (e) {
+        say(errorText(e), true);
+      }
+      return;
+    }
     const path = await save({
       title: "Export score sheet",
       defaultPath: exportName("csv"),
