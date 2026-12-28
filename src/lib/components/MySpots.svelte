@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ParkSpot } from "$lib/api";
+  import { baseCall, isRbn } from "$lib/myspots.svelte";
 
   /** Who's heard you: your activation's spots, newest first. People's are listed; the RBN's skimmers (CW and the data
    * modes), many a minute, are summed up in a line: how many heard you lately, and the strongest. */
@@ -18,10 +19,7 @@
     now: number;
   } = $props();
 
-  /** VK2XYZ/P is VK2XYZ. */
-  const base = (c: string) => c.toUpperCase().split("/").sort((a, b) => Number(/\d/.test(b)) - Number(/\d/.test(a)) || b.length - a.length)[0] ?? "";
-  const isMe = (s: ParkSpot) => base(s.spotter) === base(call);
-  const isRbn = (s: ParkSpot) => s.source.toUpperCase() === "RBN" || /^RBN\b/i.test(s.comments);
+  const isMe = (s: ParkSpot) => baseCall(s.spotter) === baseCall(call);
   const ago = (t: string) => {
     const m = Math.max(0, Math.round((now - new Date(t).getTime()) / 60_000));
     return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;

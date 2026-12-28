@@ -4,6 +4,7 @@
   import SummitPanel from "./SummitPanel.svelte";
   import ParkSpots from "./ParkSpots.svelte";
   import MySpots from "./MySpots.svelte";
+  import { MySpots as MySpotsWatch } from "$lib/myspots.svelte";
   import ClusterPanel from "./ClusterPanel.svelte";
   import { spotMode } from "$lib/bandplan";
   import PlaceMap from "./PlaceMap.svelte";
@@ -432,40 +433,15 @@
   }
 
   /** Who's heard you: your activation's spots (POTA's and ParksnPeaks'), looked at every two minutes. */
-  let mySpots = $state<ParkSpot[]>([]);
-  let mySpotsError = $state("");
-  let mySpotsLoaded = $state(false);
+  const heard = new MySpotsWatch();
   // By the call and parks as text: the log's view is new with every contact, and so is the list of parks made from
   // it, so watching the list itself asked POTA and ParksnPeaks again after each contact, not every two minutes.
   const spotsFor = $derived(pota && view.setup.station.callsign && mine.length ? `${view.setup.station.callsign}|${mine.join(",")}` : "");
   $effect(() => {
-    const key = spotsFor;
-    const [call, list] = key.split("|");
-    const refs = list ? list.split(",") : [];
-    if (!key) {
-      mySpots = [];
-      return;
-    }
-    let current = true;
-    const look = () => {
-      if (document.hidden) return;
-      api
-        .mySpots(call, refs)
-        .then((s) => {
-          if (!current) return;
-          mySpots = s;
-          mySpotsError = "";
-        })
-        .catch((e) => current && (mySpotsError = errorText(e)))
-        .finally(() => current && (mySpotsLoaded = true));
-    };
-    look();
-    const id = setInterval(look, 120_000);
-    return () => {
-      current = false;
-      clearInterval(id);
-    };
+    const [call, list] = spotsFor.split("|");
+    return heard.watch(spotsFor ? call : "", list ? list.split(",") : []);
   });
+  const mySpots = $derived(heard.spots);
   /** The latest spot of you by a person, in the last half hour, for the log's line: you're being heard. */
   const myBase = $derived(view.setup.station.callsign.toUpperCase().split("/").sort((a, b) => Number(/\d/.test(b)) - Number(/\d/.test(a)) || b.length - a.length)[0] ?? "");
   const heardBy = $derived(
@@ -1065,7 +1041,7 @@
             <ParkSpots {band} worked={(r) => parksWorked.has(r)} onwork={workSpot} />
           {/if}
         {:else if pota}
-          <MySpots spots={mySpots} call={view.setup.station.callsign} error={mySpotsError} loaded={mySpotsLoaded} {now} />
+          <MySpots spots={mySpots} call={view.setup.station.callsign} error={heard.error} loaded={heard.loaded} {now} />
           <ActivationPanel {view} {radioKhz} {onpark} />
         {:else if sota}
           <SummitPanel {view} />

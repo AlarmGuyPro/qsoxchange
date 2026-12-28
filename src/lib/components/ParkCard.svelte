@@ -14,6 +14,15 @@
   let busy = $state(false);
   let said = $state("");
 
+  /** Directions there in Google Maps (the website, on a computer), as the field view's map has: to the first
+   * reference with a position. Not when it's the New log form's card, beside its map. */
+  const there = $derived(infos.find((i) => i?.latitude != null && i?.longitude != null) ?? null);
+  function directions() {
+    if (!there) return;
+    const url = `https://www.google.com/maps/dir/?api=1&destination=${there.latitude!.toFixed(6)},${there.longitude!.toFixed(6)}`;
+    openUrl(url).catch((e) => (said = `Couldn't open Google Maps: ${errorText(e)}`));
+  }
+
   async function load(refs: string[]) {
     infos = await api.parkLookup(refs).catch(() => []);
     // One map: the first reference with a position (a POTA park and its WWFF reference are the same place).
@@ -95,6 +104,9 @@
     </div>
     <p class="credit">© OpenStreetMap contributors</p>
     </div>
+  {/if}
+  {#if there && !side}
+    <button class="directions" onclick={directions} title="Open Google Maps with directions to {there.reference}">🧭 Directions in Google Maps</button>
   {/if}
   </div>
   {#if unknown.length}
@@ -219,5 +231,8 @@
     font-size: 0.65rem;
     color: var(--muted);
     text-align: right;
+  }
+  .directions {
+    margin-top: 6px;
   }
 </style>

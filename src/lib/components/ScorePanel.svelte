@@ -60,6 +60,8 @@
   import ChasePanel from "./ChasePanel.svelte";
   import PopOutButton from "./PopOutButton.svelte";
   import ActivationPanel from "./ActivationPanel.svelte";
+  import ActivationToGo from "./ActivationToGo.svelte";
+  import HeardYou from "./HeardYou.svelte";
   import SummitPanel from "./SummitPanel.svelte";
   import ParkCard from "./ParkCard.svelte";
   import ParkSpots from "./ParkSpots.svelte";
@@ -727,8 +729,11 @@
 
 {#snippet tile(id: TileId)}
   {#if id === "pota" && pota}
+    <ActivationToGo {view} />
     <ActivationPanel {view} {radioKhz} {onpark} />
+    <HeardYou {view} />
   {:else if id === "sota" && sota}
+    <ActivationToGo {view} />
     <SummitPanel {view} />
   {:else if id === "parkspots" && onparkspot}
     <ParkSpots {band} worked={parkWorked} onwork={onparkspot} />

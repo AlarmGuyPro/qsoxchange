@@ -229,6 +229,32 @@
     freqKhz = rig.freq_hz != null ? rig.freq_hz / 1000 : null;
   });
 
+  /** Your power, in watts (5, 0.5, 100): kept with each contact as TX_PWR, from contact to contact, and on this
+   * computer between logs, as a rig's is. Empty: none kept. */
+  const POWER_KEY = "qsoxchange.entry.power";
+  let power = $state(
+    (() => {
+      try {
+        return localStorage.getItem(POWER_KEY) ?? "";
+      } catch {
+        return "";
+      }
+    })(),
+  );
+  $effect(() => {
+    const p = power;
+    try {
+      localStorage.setItem(POWER_KEY, p);
+    } catch {
+      // Not kept: it lasts until QSOXchange closes.
+    }
+  });
+  /** The power as a number of watts, or "" for none (or nonsense, which the box shows as wrong). */
+  const watts = $derived.by(() => {
+    const w = Number(power.trim().replace(/w$/i, "").replace(",", "."));
+    return power.trim() && w > 0 && w <= 2000 ? String(w) : "";
+  });
+
   /** `useKnown` falls back to the locator and number last received from this station, but only from a check of the call
    * as it is now: one typed in the moment before (corrected, and Enter pressed before the next check) is another's. */
   function input(useKnown: boolean): QsoInput {
@@ -248,6 +274,7 @@
       name: name.trim() || (useKnown ? knownName : "") || "",
       qth: "",
       comment: comment.trim(),
+      power: general ? watts : "",
       run: keySet === "run",
       // For WAS: QRZ.com's state for this call (the lookup is cleared whenever the call changes).
       state: useKnown ? (qrz?.state ?? "") : "",
@@ -1135,6 +1162,10 @@
         Name
         <input bind:this={nameInput} bind:value={name} placeholder={knownName} data-text="1" autocomplete="off" />
       </label>
+      <label class="power" title="Your power in watts (5, 0.5, 100): kept with each contact (ADIF TX_PWR), and from one contact to the next">
+        Power
+        <input class="mono" class:bad={!!power.trim() && !watts} bind:value={power} placeholder="W" inputmode="decimal" autocomplete="off" />
+      </label>
       <label class="text comment">
         Comment
         <input bind:this={commentInput} bind:value={comment} data-text="1" autocomplete="off" />
@@ -1777,5 +1808,11 @@
   .callnote {
     color: var(--accent);
     font-style: italic;
+  }
+  label.power input {
+    width: 4.5em;
+  }
+  label.power input.bad {
+    border-color: var(--bad);
   }
 </style>
