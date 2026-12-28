@@ -2712,7 +2712,7 @@
                   {rig}
                   {logVersion}
                   {worked}
-                  qrzEnabled={!!settings?.qrz.enabled}
+                  qrzEnabled={!!(settings?.qrz.enabled || settings?.qrz.hamqth)}
                   keyer={settings?.keyer ?? null}
                   onkeyerchange={saveKeyer}
                   onkeyersettings={() => openSettings("keyer")}
@@ -3025,7 +3025,7 @@
       spot={lookupSpot}
       myLocator={view?.setup.station.locator || settings?.station.locator || ""}
       myCall={view?.setup.station.callsign || settings?.station.callsign || ""}
-      qrzEnabled={!!settings?.qrz.enabled}
+      qrzEnabled={!!(settings?.qrz.enabled || settings?.qrz.hamqth)}
       onwork={(sp) => entry?.workSpot(sp)}
       onclose={() => {
         lookupSpot = null;
@@ -3216,7 +3216,7 @@
     <EditQsoDialog
       row={editRow}
       contest={view.contest}
-      qrzEnabled={!!settings?.qrz.enabled}
+      qrzEnabled={!!(settings?.qrz.enabled || settings?.qrz.hamqth)}
       onsave={saveQso}
       ondelete={deleteQso}
       onclose={() => {

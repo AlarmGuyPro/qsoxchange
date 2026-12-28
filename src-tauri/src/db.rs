@@ -380,6 +380,22 @@ impl Database {
         self.set_meta(PINNED_KEY, &serde_json::to_string(&ids).map_err(err)?)
     }
 
+    /// Your note about a station (its own call: VK2ABC/P's is VK2ABC's), kept with every log in the database.
+    pub fn call_note(&self, call: &str) -> Result<Option<String>, String> {
+        self.meta(&format!("callnote:{}", crate::callsign::station(call)))
+    }
+
+    /// Keep a note about a station; an empty one removes it.
+    pub fn set_call_note(&self, call: &str, note: &str) -> Result<(), String> {
+        let key = format!("callnote:{}", crate::callsign::station(call));
+        let note = note.trim();
+        if note.is_empty() {
+            self.conn.execute("DELETE FROM meta WHERE key = ?1", [key]).map(|_| ()).map_err(err)
+        } else {
+            self.set_meta(&key, note)
+        }
+    }
+
     /// The chase list, as the page keeps it (JSON): an empty list if there's none yet.
     pub fn chase(&self) -> Result<serde_json::Value, String> {
         Ok(self.meta(CHASE_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_else(|| serde_json::json!([])))
@@ -897,6 +913,19 @@ mod tests {
         assert_eq!(sa.qsos().unwrap()[0].details.dxcc, Some(339));
         assert_eq!(sb.qsos().unwrap()[0].details.dxcc, None);
         std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn a_note_about_a_station_is_kept_for_it_wherever_it_operates() {
+        let d = dir("callnote");
+        let db = Database::create(&d.join("me.qsodb")).unwrap();
+        assert_eq!(db.call_note("VK3ABC").unwrap(), None);
+        db.set_call_note("vk3abc", "  Club president, likes CW  ").unwrap();
+        assert_eq!(db.call_note("VK3ABC/P").unwrap().as_deref(), Some("Club president, likes CW"));
+        assert_eq!(db.call_note("ZL/VK3ABC").unwrap().as_deref(), Some("Club president, likes CW"));
+        assert_eq!(db.call_note("VK3ABD").unwrap(), None);
+        db.set_call_note("VK3ABC", " ").unwrap();
+        assert_eq!(db.call_note("VK3ABC").unwrap(), None, "an empty note takes it out");
     }
 
     #[test]

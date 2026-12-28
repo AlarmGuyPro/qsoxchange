@@ -175,6 +175,46 @@
       return words.every((w) => text.includes(w));
     });
   });
+  /** Common radios, a tap each: its Hamlib model, and what to set on it. A Yaesu's USB is two ports: CAT goes on the
+   * Enhanced one (the Standard one keys PTT and CW), the classic wrong choice, so that one's picked where it can be
+   * told. The FTX-1 is new in Hamlib 4.7, and its "beta" there. */
+  type Common = { name: string; id: number; yaesu?: boolean; note: string };
+  const ICOM_NOTE = "On the radio, set CI-V USB Baud Rate (MENU › SET › Connectors › CI-V) to the baud rate here, or Auto.";
+  const YAESU_NOTE =
+    "On the radio, set CAT RATE (in its menu) to the baud rate here. Its USB is two ports: choose the Enhanced one for CAT (the Standard one keys PTT and CW).";
+  const COMMON: Common[] = [
+    { name: "IC-7300", id: 3073, note: ICOM_NOTE },
+    { name: "IC-7100", id: 3070, note: ICOM_NOTE },
+    { name: "IC-705", id: 3085, note: ICOM_NOTE },
+    { name: "IC-9700", id: 3081, note: ICOM_NOTE },
+    { name: "IC-7610", id: 3078, note: ICOM_NOTE },
+    { name: "FTDX-10", id: 1042, yaesu: true, note: YAESU_NOTE },
+    { name: "FTX-1", id: 1051, yaesu: true, note: `${YAESU_NOTE} Hamlib lists the FTX-1 as beta: tell us if something doesn't work.` },
+    { name: "FT-991A", id: 1035, yaesu: true, note: YAESU_NOTE },
+    { name: "FT-710", id: 1049, yaesu: true, note: YAESU_NOTE },
+    { name: "FTDX-101D", id: 1040, yaesu: true, note: YAESU_NOTE },
+  ];
+  /** The common radio chosen, if the model is one. */
+  const common = $derived(COMMON.find((c) => c.id === config.model) ?? null);
+  /** A common radio this Hamlib doesn't know (an older one, as a Linux distribution's may be). */
+  let commonMissing = $state("");
+  function pickCommon(c: Common) {
+    commonMissing = "";
+    if (models.length && !models.some((m) => m.id === c.id)) {
+      commonMissing = `This computer's Hamlib doesn't know the ${c.name}: it needs Hamlib 4.7 or later (rigctl --version says which).`;
+      return;
+    }
+    config.model = c.id;
+    search = "";
+    if (c.yaesu) {
+      // The Enhanced port by its name (Windows), or its first interface (Linux's by-id names end -if00-port0).
+      const enhanced = ports.find((p) => /enhanced/i.test(p.label)) ?? ports.find((p) => /cp210|silicon/i.test(p.label) && /if00/i.test(p.path));
+      if (enhanced) {
+        config.serial_port = enhanced.path;
+        otherPort = false;
+      }
+    }
+  }
   let portMissing = $derived(!!config.serial_port && !ports.some((p) => p.path === config.serial_port));
 
   async function loadHamlib() {
@@ -281,6 +321,13 @@
       {#if modelsError}
         <p class="bad">{modelsError}</p>
       {:else}
+        <div class="common" role="group" aria-label="Common radios">
+          <span class="muted small">Common radios</span>
+          {#each COMMON as c (c.id)}
+            <button type="button" class:on={config.model === c.id} onclick={() => pickCommon(c)}>{c.name}</button>
+          {/each}
+        </div>
+        {#if commonMissing}<p class="bad">{commonMissing}</p>{/if}
         <label>
           Radio model {#if modelName}<span class="muted">— {modelName}</span>{/if}
           <input bind:value={search} placeholder="Search, e.g. 9700 or Yaesu" />
@@ -343,6 +390,7 @@
             <input type="number" bind:value={config.share_port} min="1024" max="65535" disabled={!config.share} />
           </label>
         </div>
+        {#if common}<p class="hint"><b>{common.name}:</b> {common.note}</p>{/if}
         <p class="hint">
           QSOXchange runs Hamlib's rigctld for you while connected. If the radio doesn't answer, set the baud rate to
           match the radio's CAT or CI-V USB setting.
@@ -575,6 +623,23 @@
   .forget.arm {
     border-color: var(--bad);
     color: var(--bad);
+  }
+  .common {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .common button {
+    padding: 3px 10px;
+    font-size: 0.8rem;
+  }
+  .common button.on {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .small {
+    font-size: 0.8rem;
   }
   .radios {
     display: flex;

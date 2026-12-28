@@ -25,7 +25,7 @@
   /** The online services, together under one tab. */
   export type Integration = "qrz" | "clublog" | "lotw" | "eqsl" | "pnp";
   export const INTEGRATIONS: [Integration, string][] = [
-    ["qrz", "QRZ.com"],
+    ["qrz", "QRZ.com · HamQTH"],
     ["clublog", "Club Log"],
     ["lotw", "LoTW"],
     ["eqsl", "eQSL"],
@@ -612,6 +612,24 @@
       notifyAllowed = false;
     }
   }
+
+  /** HamQTH's Test login. */
+  let hamqthBusy = $state(false);
+  let hamqthMessage = $state("");
+  let hamqthError = $state(false);
+  async function testHamqth() {
+    hamqthBusy = true;
+    hamqthMessage = "";
+    try {
+      hamqthMessage = await api.hamqthTest($state.snapshot(qrz) as QrzConfig);
+      hamqthError = false;
+    } catch (e) {
+      hamqthMessage = errorText(e);
+      hamqthError = true;
+    } finally {
+      hamqthBusy = false;
+    }
+  }
 </script>
 
   <div class="form">
@@ -763,6 +781,31 @@
       Name, location and grid need a QRZ.com XML Logbook Data subscription; free accounts get name and country.
       Your password is stored in QSOXchange's settings file on this computer.
     </p>
+    <h3>HamQTH</h3>
+    <label class="check" title="Look each callsign up on HamQTH too: free with an account, with the grid and address">
+      <input type="checkbox" checked={!!qrz.hamqth} onchange={(e) => (qrz.hamqth = e.currentTarget.checked)} />
+      Look up each callsign on HamQTH (free)
+    </label>
+    <div class="row">
+      <label title="Your HamQTH login: usually your callsign">
+        User name <input value={qrz.hamqth_username ?? ""} oninput={(e) => (qrz.hamqth_username = e.currentTarget.value)} autocomplete="off" spellcheck="false" />
+      </label>
+      <label title="Your HamQTH password, kept in QSOXchange's settings on this computer">
+        Password <input type="password" value={qrz.hamqth_password ?? ""} oninput={(e) => (qrz.hamqth_password = e.currentTarget.value)} autocomplete="off" />
+      </label>
+    </div>
+    <div class="row">
+      <button onclick={testHamqth} disabled={hamqthBusy || !qrz.hamqth_username || !qrz.hamqth_password} title="Sign in to HamQTH with these">
+        {hamqthBusy ? "Checking…" : "Test login"}
+      </button>
+    </div>
+    {#if hamqthMessage}<p class="status" class:bad={hamqthError} class:ok={!hamqthError}>{hamqthMessage}</p>{/if}
+    <p class="hint">
+      A free account at hamqth.com gives each station's name, QTH and grid. With QRZ.com on too, QRZ.com is asked first, and
+      HamQTH fills in what it didn't find: a call it hasn't, or the grid and address a QRZ.com account without the XML
+      subscription doesn't give.
+    </p>
+    <h3>QRZ Logbook</h3>
     <div class="row">
       <label title="From the QRZ Logbook page, under Settings: lets QSOXchange send contacts to your logbook and read its confirmations">
         QRZ Logbook API key

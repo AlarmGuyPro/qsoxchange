@@ -76,7 +76,17 @@
   const countryWas = r.dxcc ?? 0;
   let country = $state(countryWas);
   let entities = $state<DxccEntity[]>([]);
+  /** Your note about this station: kept for it (every contact, any log), not with this contact alone. */
+  let stationNote = $state("");
+  let stationNoteWas = "";
   onMount(() => {
+    api
+      .callNote(r.call)
+      .then((n) => {
+        stationNoteWas = n ?? "";
+        if (!stationNote) stationNote = stationNoteWas;
+      })
+      .catch(() => {});
     api
       .dxccEntities()
       .then((e) => (entities = [...e].sort((a, b) => a.name.localeCompare(b.name))))
@@ -192,6 +202,10 @@
       places.iota.trim().toUpperCase() !== placesWas.iota ||
       places.park.trim().toUpperCase() !== placesWas.park ||
       places.summit.trim().toUpperCase() !== placesWas.summit;
+    // The station's note, if it was changed: kept apart from the contact, so it's saved on its own.
+    if (stationNote.trim() !== stationNoteWas.trim() && qso.call.trim()) {
+      api.setCallNote(qso.call.trim(), stationNote).catch((e) => (error = errorText(e)));
+    }
     onsave(
       $state.snapshot(qso) as Qso,
       was,
@@ -224,9 +238,9 @@
       <button
         onclick={lookup}
         disabled={!qrzEnabled || looking || !qso.call.trim()}
-        title={qrzEnabled ? "Fill the blank name, QTH, grid and state from QRZ.com; what's already here is kept" : "Turn on QRZ.com in Settings first"}
+        title={qrzEnabled ? "Fill the blank name, QTH, grid and state from QRZ.com or HamQTH; what's already here is kept" : "Turn on QRZ.com or HamQTH in Settings first"}
       >
-        {looking ? "Looking up…" : "Look up on QRZ"}
+        {looking ? "Looking up…" : "Look up"}
       </button>
       {#if lookupNote}<span class="note" class:bad={lookupBad}>{lookupNote}</span>{/if}
     </div>
@@ -296,6 +310,10 @@
         {/if}
       </div>
       <label>Comment <input bind:value={qso.comment} /></label>
+      <label title="Kept for this station, for every contact with it in any log, and shown as you type its call: who they are, what they like">
+        Note about {qso.call.trim().toUpperCase() || "this station"}
+        <input bind:value={stationNote} placeholder="e.g. club president, likes CW" />
+      </label>
       <h3>QSL</h3>
       <div class="qsl">
         <span></span><span class="head">Sent</span><span class="head">Received</span>

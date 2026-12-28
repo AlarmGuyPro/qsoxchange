@@ -589,6 +589,8 @@ export interface CheckResult {
   previous: QsoRow[];
   /** In general logs: where this call was worked in the database's other logs. */
   elsewhere: { band: string; class: "PH" | "CW" | "DG"; need: Need }[];
+  /** Your note about this station, kept in the database (any log). */
+  call_note?: string | null;
 }
 
 /** A contest's list of exchange codes, e.g. the WIA's Shire.db3. */
@@ -1056,6 +1058,10 @@ export interface QrzConfig {
   logbook_key: string;
   /** Send each contact to the QRZ Logbook as it's logged. */
   realtime: boolean;
+  /** HamQTH lookups (free with an account): on their own, or after QRZ.com's for what it didn't find. */
+  hamqth?: boolean;
+  hamqth_username?: string;
+  hamqth_password?: string;
 }
 
 export interface QrzInfo {
@@ -1758,6 +1764,10 @@ export const api = {
   scpImport: (path: string) => invoke<ScpStatus>("scp_import", { path }),
   scpLookup: (partial: string) => routed<ScpMatches>("scp_lookup", { partial }),
   qrzTest: (config: QrzConfig) => invoke<string>("qrz_test", { config }),
+  hamqthTest: (config: QrzConfig) => invoke<string>("hamqth_test", { config }),
+  /** Your note about a station (VK2ABC/P's is VK2ABC's), and keeping one (empty takes it out). */
+  callNote: (call: string) => invoke<string | null>("call_note", { call }),
+  setCallNote: (call: string, note: string) => invoke<void>("set_call_note", { call, note }),
   /** Where a call's country is, from the country file. */
   /** Where every country is: [DXCC number, latitude, longitude]. */
   dxccCoords: () => invoke<[number, number, number][]>("dxcc_coords"),

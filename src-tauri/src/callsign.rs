@@ -4,6 +4,18 @@ pub fn normalize(call: &str) -> String {
     call.trim().to_ascii_uppercase()
 }
 
+/// The station's own call, without where it's operating from: VK2ABC for VK2ABC/P, ZL/VK2ABC or VK2ABC/QRP. The
+/// longest part with a digit and a letter (a prefix or suffix of a few characters is shorter); the call as typed if
+/// none.
+pub fn station(call: &str) -> String {
+    let call = normalize(call);
+    call.split('/')
+        .filter(|p| p.chars().any(|c| c.is_ascii_digit()) && p.chars().any(|c| c.is_ascii_alphabetic()))
+        .max_by_key(|p| p.len())
+        .map(str::to_string)
+        .unwrap_or(call)
+}
+
 /// Rough sanity check for a callsign: letters and digits with optional slashes,
 /// containing at least one of each.
 pub fn is_plausible(call: &str) -> bool {
@@ -83,6 +95,15 @@ pub fn matches_any(call: &str, prefixes: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_station_is_its_own_call_wherever_it_operates() {
+        assert_eq!(station("vk2abc/p"), "VK2ABC");
+        assert_eq!(station("ZL/VK2ABC"), "VK2ABC");
+        assert_eq!(station("VK2ABC/QRP"), "VK2ABC");
+        assert_eq!(station("W1AW/4"), "W1AW");
+        assert_eq!(station("VK2ABC"), "VK2ABC");
+    }
 
     #[test]
     fn a_call_that_isnt_ascii_gives_a_prefix_not_a_panic() {

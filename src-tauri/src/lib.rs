@@ -40,6 +40,7 @@ mod perf_tests;
 mod modes;
 mod open_file;
 mod qrz;
+mod hamqth;
 mod rig;
 mod parks;
 mod rotator;
@@ -349,6 +350,9 @@ pub fn run() {
             commands::code_list_import,
             commands::qrz_test,
             commands::qrz_lookup,
+            commands::hamqth_test,
+            commands::call_note,
+            commands::set_call_note,
             commands::call_place,
             commands::dxcc_coords,
             commands::dxcc_entities,

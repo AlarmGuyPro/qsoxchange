@@ -965,6 +965,7 @@
             {:else if shown.previous.length}<span class="warn">Worked {shown.previous.length}× before</span>{/if}
             {#if country}<span>{country}</span>{/if}
             {#if shown.known_name}<b>{shown.known_name}</b>{/if}
+            {#if shown.call_note}<span class="callnote" title="Your note about this station">📝 {shown.call_note}</span>{/if}
             {#if shown.result.distance_km != null}<span class="muted">{Math.round(shown.result.distance_km)} km</span>{/if}
             {#if shown.result.warning}<span class="warn">{shown.result.warning}</span>{/if}
           {:else}
@@ -1975,5 +1976,9 @@
     .tabs {
       display: none;
     }
+  }
+  .callnote {
+    color: var(--accent);
+    font-style: italic;
   }
 </style>

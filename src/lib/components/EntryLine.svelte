@@ -1198,6 +1198,11 @@
       {:else if plausible}
         <span class="muted">Country not known: download the country file in Settings.</span>
       {/if}
+      {#if check.call_note}
+        <span class="callnote" title="Your note about this station, for every contact with it: change it in any of its contacts (double-click it in the log)"
+          >📝 {check.call_note}</span
+        >
+      {/if}
       {#if check.previous.length}
         <span class="muted">· worked {check.previous.length}× before</span>
       {/if}
@@ -1768,5 +1773,9 @@
     margin-left: auto;
     color: var(--accent);
     font-size: 0.85rem;
+  }
+  .callnote {
+    color: var(--accent);
+    font-style: italic;
   }
 </style>

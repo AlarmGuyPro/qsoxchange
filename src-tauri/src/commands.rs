@@ -161,6 +161,7 @@ pub struct AppState {
     /// Where a first database goes, in the Documents folder.
     pub documents_dir: PathBuf,
     pub qrz: Qrz,
+    pub hamqth: crate::hamqth::HamQth,
     pub cluster: Cluster,
     pub heard: crate::heard::Heard,
     /// Sharing the open log with other computers on the network.
@@ -210,6 +211,7 @@ impl AppState {
             database: Mutex::new(None),
             documents_dir: documents_dir.to_path_buf(),
             qrz: Qrz::default(),
+            hamqth: crate::hamqth::HamQth::default(),
             pending_open: Mutex::new(None),
             unlogged: Mutex::new(None),
             quitting: std::sync::atomic::AtomicBool::new(false),
@@ -718,6 +720,8 @@ pub struct CheckResult {
     previous: Vec<QsoRow>,
     /// In general logs: the bands and mode classes this call was worked on in the database's other logs.
     elsewhere: Vec<Slot>,
+    /// Your note about this station, kept in the database (any log).
+    call_note: Option<String>,
 }
 
 /// A country's name and middle, as (latitude north, longitude east).
@@ -2084,6 +2088,7 @@ pub fn check_qso_inner(state: &AppState, input: QsoInput) -> CmdResult<CheckResu
             place,
             previous,
             elsewhere: Vec::new(),
+            call_note: None,
         })
     })?;
     // Not in this log: the name from any other log in the database, so regulars are named offline (out of reach
@@ -2098,6 +2103,11 @@ pub fn check_qso_inner(state: &AppState, input: QsoInput) -> CmdResult<CheckResu
     if checked.known_name.is_none() && call.len() >= 3 && checked.dx.is_some() {
         if let Some(db) = state.database.guard().as_ref() {
             checked.known_name = db.known_name(&call).ok().flatten();
+        }
+    }
+    if callsign::is_plausible(&call) {
+        if let Some(db) = state.database.guard().as_ref() {
+            checked.call_note = db.call_note(&call).ok().flatten();
         }
     }
     Ok(checked)
@@ -4801,13 +4811,55 @@ pub fn call_place(state: State<AppState>, call: String) -> Option<Place> {
     cty.coords(c.dxcc).map(|(lat, lon)| Place { country: c.country, lat, lon })
 }
 
+/// A station's details: from QRZ.com, then HamQTH for what it didn't find (a call it hasn't, or the grid and address a
+/// QRZ.com account without the XML subscription doesn't give); or HamQTH's alone. An error only when neither found it
+/// and one went wrong.
 #[tauri::command]
 pub async fn qrz_lookup(state: State<'_, AppState>, call: String) -> CmdResult<Option<QrzInfo>> {
     let cfg = state.settings.guard().qrz.clone();
-    if !cfg.enabled || !callsign::is_plausible(&call) {
+    if !(cfg.enabled || cfg.hamqth) || !callsign::is_plausible(&call) {
         return Ok(None);
     }
-    state.qrz.lookup(&cfg, &qrz_agent(), &call).await
+    let (mut found, mut failed) = (None, None);
+    if cfg.enabled {
+        match state.qrz.lookup(&cfg, &qrz_agent(), &call).await {
+            Ok(info) => found = info,
+            Err(e) => failed = Some(e),
+        }
+    }
+    if cfg.hamqth && crate::hamqth::wanted_after(&found) {
+        match state.hamqth.lookup(&cfg.hamqth_username, &cfg.hamqth_password, &call).await {
+            Ok(info) => found = crate::hamqth::merge(found, info),
+            Err(e) => failed = failed.or(Some(e)),
+        }
+    }
+    match (found, failed) {
+        (None, Some(e)) => Err(e),
+        (found, _) => Ok(found),
+    }
+}
+
+/// Your note about a station (VK2ABC/P's is VK2ABC's), from the database.
+#[tauri::command(async)]
+pub fn call_note(state: State<AppState>, call: String) -> CmdResult<Option<String>> {
+    let db = state.database.guard();
+    Ok(db.as_ref().ok_or("Open your database first")?.call_note(&call)?)
+}
+
+/// Keep a note about a station; an empty one removes it.
+#[tauri::command(async)]
+pub fn set_call_note(state: State<AppState>, call: String, note: String) -> CmdResult<()> {
+    if !callsign::is_plausible(&call) {
+        return Err(format!("{call} isn't a callsign"));
+    }
+    let db = state.database.guard();
+    Ok(db.as_ref().ok_or("Open your database first")?.set_call_note(&call, &note)?)
+}
+
+/// Log in to HamQTH with `config`'s account, to check it.
+#[tauri::command]
+pub async fn hamqth_test(state: State<'_, AppState>, config: QrzConfig) -> CmdResult<String> {
+    Ok(state.hamqth.test(&config.hamqth_username, &config.hamqth_password).await?)
 }
 
 /// The DX cluster login: its own callsign, else the station's.
