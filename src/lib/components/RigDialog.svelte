@@ -12,6 +12,7 @@
     type RigStatus,
     type SerialPort,
     type BleRadio,
+    type UsbDevice,
   } from "$lib/api";
   import { isMobile } from "$lib/platform";
 
@@ -44,7 +45,7 @@
   });
   const connect = () => onconnect($state.snapshot(config) as RigConfig);
 
-  const defaultPorts: Record<RigKind, number> = { none: 0, hamlib: 0, rigctld: 4532, flrig: 12345, tci: 50001, flex: 4992, ic705: 0 };
+  const defaultPorts: Record<RigKind, number> = { none: 0, hamlib: 0, rigctld: 4532, flrig: 12345, tci: 50001, flex: 4992, ic705: 0, icom_usb: 0 };
 
   // The IC-705 over Bluetooth: radios found nearby (and paired before), to choose from.
   let bleRadios = $state<BleRadio[] | null>(null);
@@ -105,6 +106,54 @@
     connect();
   }
   const bauds = [4800, 9600, 19200, 38400, 57600, 115200];
+
+  /** An Icom on the USB port (the Android app): its model, which gives its CI-V address (each model's own, as the
+   * radio comes set), and the USB device found. */
+  const ICOM_MODELS: [string, number][] = [
+    ["IC-7100", 0x88],
+    ["IC-7300", 0x94],
+    ["IC-7610", 0x98],
+    ["IC-9700", 0xa2],
+    ["IC-705", 0xa4],
+    ["IC-905", 0xac],
+    ["IC-7851", 0x8e],
+    ["IC-7600", 0x7a],
+    ["IC-7410", 0x80],
+    ["IC-9100", 0x7c],
+    ["IC-7200", 0x76],
+  ];
+  const hex = (n: number) => `${n.toString(16).toUpperCase().padStart(2, "0")}h`;
+  function pickModel(name: string) {
+    config.icom_model = name === "Other" ? "Icom" : name;
+    const known = ICOM_MODELS.find(([m]) => m === name);
+    if (known) config.civ_address = known[1];
+  }
+  /** A CI-V address typed in hex (88, 88h, 0x88). */
+  function setAddress(text: string) {
+    const n = parseInt(text.trim().replace(/^0x/i, "").replace(/h$/i, ""), 16);
+    if (n > 0 && n < 0xe0) config.civ_address = n;
+  }
+  let usbDevices = $state<UsbDevice[] | null>(null);
+  let usbLooking = $state(false);
+  let usbError = $state("");
+  async function findUsb() {
+    usbLooking = true;
+    usbError = "";
+    try {
+      usbDevices = await api.usbList();
+      if (usbDevices.length === 1) pickUsb(usbDevices[0]);
+    } catch (e) {
+      usbError = errorText(e);
+    } finally {
+      usbLooking = false;
+    }
+  }
+  /** Choosing the radio connects to it, as for the IC-705. */
+  function pickUsb(d: UsbDevice) {
+    config.usb_device = d.id;
+    config.usb_name = d.name;
+    connect();
+  }
 
   let models = $state<RigModel[]>([]);
   let modelsError = $state("");
@@ -192,6 +241,21 @@
   const isMac = navigator.userAgent.includes("Mac");
 </script>
 
+{#snippet civTraffic()}
+  <details class="traffic" bind:open={trafficOpen}>
+    <summary>CI-V traffic (for when something won't work)</summary>
+    <p class="hint">
+      What QSOXchange sent the radio (→) and what came back (←) when tuning, keying or sending CW, newest last: FB is
+      the radio's yes, FA its no. A screenshot of this shows where it stopped.
+    </p>
+    {#if traffic.length}
+      <pre class="mono">{traffic.join("\n")}</pre>
+    {:else}
+      <p class="hint">Nothing yet: tune from QSOXchange (a band, a mode or a frequency), then look again.</p>
+    {/if}
+  </details>
+{/snippet}
+
 <Modal title="Radio control" {onclose} {inline}>
   <div class="form">
     <label>
@@ -200,6 +264,7 @@
         <option value="none">No radio (manual band and mode)</option>
         {#if isMobile}
           <option value="ic705">Icom IC-705 (Bluetooth)</option>
+          <option value="icom_usb">Icom on USB (IC-7100, IC-7300, IC-9700…)</option>
         {:else}
           <option value="hamlib">Radio on a USB or serial port (Hamlib)</option>
         {/if}
@@ -333,18 +398,60 @@
         Turning the radio's Bluetooth off and on clears a stuck link. If the CI-V traffic below shows only → lines, the radio
         doesn't know this phone: put it in Pairing Reception, and it lets QSOXchange in on the next try.
       </p>
-      <details class="traffic" bind:open={trafficOpen}>
-        <summary>CI-V traffic (for when something won't work)</summary>
-        <p class="hint">
-          What QSOXchange sent the radio (→) and what came back (←) when tuning, keying or sending CW, newest last: FB is
-          the radio's yes, FA its no. A screenshot of this shows where it stopped.
-        </p>
-        {#if traffic.length}
-          <pre class="mono">{traffic.join("\n")}</pre>
-        {:else}
-          <p class="hint">Nothing yet: tune from QSOXchange (a band, a mode or a frequency), then look again.</p>
-        {/if}
-      </details>
+      {@render civTraffic()}
+    {:else if config.kind === "icom_usb"}
+      <label>
+        Radio model
+        <select value={config.icom_model ?? "IC-7100"} onchange={(e) => pickModel(e.currentTarget.value)}>
+          {#each ICOM_MODELS as [name, address] (name)}<option value={name}>{name} (CI-V {hex(address)})</option>{/each}
+          <option value="Other">Another Icom</option>
+        </select>
+      </label>
+      <div class="row">
+        <label title="The radio's CI-V address, in hex: MENU › SET › Connectors › CI-V › CI-V Address">
+          CI-V address
+          <input class="mono" value={hex(config.civ_address ?? 0x88)} onchange={(e) => setAddress(e.currentTarget.value)} maxlength="3" />
+        </label>
+        <label>
+          USB baud rate
+          <select bind:value={config.baud}>
+            <option value={0}>19200 (the radio's usual)</option>
+            {#each bauds as b (b)}<option value={b}>{b}</option>{/each}
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label>
+          Radio
+          <input readonly value={config.usb_device ? `${config.usb_name || "USB radio"} (${config.usb_device})` : "None chosen yet"} />
+        </label>
+        <button class="refresh" onclick={findUsb} disabled={usbLooking} title="Look for the radio on the USB port">
+          {usbLooking ? "Looking…" : "Find my radio"}
+        </button>
+      </div>
+      {#if usbError}
+        <p class="bad">{usbError}</p>
+      {:else if usbDevices && usbDevices.length === 0}
+        <p class="bad">Nothing on the USB port. Check the cable carries data (not a charging-only one), and the radio is on.</p>
+      {:else if usbDevices && usbDevices.length > 1}
+        <div class="radios">
+          {#each usbDevices as d (d.id)}
+            <button class:on={d.id === config.usb_device} onclick={() => pickUsb(d)}>{d.name} · {d.id}</button>
+          {/each}
+        </div>
+      {/if}
+      <label>
+        Poll interval (ms)
+        <input type="number" bind:value={config.poll_ms} min="100" max="5000" step="100" />
+      </label>
+      <p class="hint">
+        Plug the radio into the phone's USB port (a USB-C to USB-B cable for an IC-7100, or an OTG adapter), Find my radio,
+        and choose it: that connects, and Android asks the first time whether QSOXchange may use it. On the IC-7100,
+        MENU › SET › Connectors › CI-V: CI-V USB Baud Rate to match the rate here (or Auto), CI-V Address
+        {hex(config.civ_address ?? 0x88)}, and CI-V Transceive ON, so turning the dial shows here at once. QSOXchange follows
+        the radio's frequency and mode, tunes it, keys it, and sends CW with its keyer.
+      </p>
+      {@render civTraffic()}
     {:else if config.kind !== "none"}
       <div class="row">
         <label>Host <input bind:value={config.host} /></label>

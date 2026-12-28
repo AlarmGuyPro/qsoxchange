@@ -6,6 +6,7 @@ mod icom;
 pub mod hamlib;
 mod rigctld;
 pub mod tci;
+pub mod usb;
 
 use crate::cw::CwOp;
 use crate::lock::LockExt;
@@ -70,6 +71,15 @@ pub enum RigKind {
     Flex,
     /// An Icom IC-705 over Bluetooth Low Energy (the Android app): its CI-V.
     Ic705,
+    /// An Icom on the USB port (the Android app: an IC-7100, IC-7300…): its CI-V, at its address.
+    IcomUsb,
+}
+
+impl RigKind {
+    /// A link Android holds (Bluetooth, USB), closed there: Android's open closes the last one itself, in order.
+    fn android_link(self) -> bool {
+        matches!(self, RigKind::Ic705 | RigKind::IcomUsb)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -94,6 +104,12 @@ pub struct RigConfig {
     /// IC-705 over Bluetooth: the radio's Bluetooth address, and its name as found.
     pub ble_address: String,
     pub ble_name: String,
+    /// An Icom on USB: the USB device ("10c4:ea60") and its name as found, the radio's model (for what's said of
+    /// it) and its CI-V address (the IC-7100's is 88h). Its baud rate is `baud` (0: 19200).
+    pub usb_device: String,
+    pub usb_name: String,
+    pub icom_model: String,
+    pub civ_address: u8,
 }
 
 impl Default for RigConfig {
@@ -112,6 +128,10 @@ impl Default for RigConfig {
             share_port: 4532,
             ble_address: String::new(),
             ble_name: String::new(),
+            usb_device: String::new(),
+            usb_name: String::new(),
+            icom_model: "IC-7100".into(),
+            civ_address: 0x88,
         }
     }
 }
@@ -221,6 +241,9 @@ impl Client {
                 let id = app.path().app_config_dir().map(|d| icom::device_id(&d)).map_err(|e| e.to_string())?;
                 icom::Client::connect(app, &cfg.ble_address, &id).await.map(|c| Client::Icom(Box::new(c)))
             }
+            RigKind::IcomUsb => icom::Client::connect_usb(app, &cfg.usb_device, cfg.baud, cfg.civ_address, &cfg.icom_model)
+                .await
+                .map(|c| Client::Icom(Box::new(c))),
             RigKind::None => Err("No rig configured".into()),
         }
     }
@@ -490,7 +513,7 @@ impl Rig {
         // Connecting the IC-705 again (Connect, or Save in Settings): its link isn't closed apart, as a close sent off
         // on its own could come after the new connection had begun, and drop it. Android's connect closes the last
         // link itself, first, in order.
-        self.halt(&app, cfg.kind != RigKind::Ic705);
+        self.halt(&app, !cfg.kind.android_link());
         *self.kind.guard() = cfg.kind;
         if cfg.kind == RigKind::None {
             return;
@@ -601,9 +624,9 @@ impl Rig {
         if let Some(h) = self.task.guard().take() {
             h.abort();
         }
-        if close_ble && *self.kind.guard() == RigKind::Ic705 {
+        if close_ble && self.kind.guard().android_link() {
             let app = app.clone();
-            tauri::async_runtime::spawn(async move { ble::disconnect(&app).await });
+            tauri::async_runtime::spawn(async move { icom::Client::close(&app).await });
         }
         *self.outbox.guard() = None;
         self.shutdown();
@@ -625,6 +648,16 @@ mod tests {
     use super::{Client, ModeNames, RigKind, contest_mode, radio_mode, refused, rigctld};
     use std::sync::{Arc, Mutex};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    #[test]
+    fn an_icom_on_usb_is_kept_in_the_settings() {
+        let cfg: super::RigConfig = serde_json::from_str(r#"{"kind":"icom_usb","usb_device":"10c4:ea60","civ_address":136,"baud":19200}"#).unwrap();
+        assert_eq!((cfg.kind, cfg.usb_device.as_str(), cfg.civ_address, cfg.icom_model.as_str()), (RigKind::IcomUsb, "10c4:ea60", 0x88, "IC-7100"));
+        assert!(RigKind::IcomUsb.android_link() && RigKind::Ic705.android_link() && !RigKind::Tci.android_link());
+        // Settings from before: an IC-7100 at its own address, ready to choose.
+        let old: super::RigConfig = serde_json::from_str(r#"{"kind":"ic705"}"#).unwrap();
+        assert_eq!(old.civ_address, 0x88);
+    }
 
     #[test]
     fn a_refused_connection_says_what_to_check() {

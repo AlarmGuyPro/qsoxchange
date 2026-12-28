@@ -3022,6 +3022,12 @@ pub async fn ble_scan(app: AppHandle) -> CmdResult<Vec<crate::rig::ble::Device>>
     crate::rig::ble::scan(&app).await
 }
 
+/// The USB serial devices plugged into the phone, for choosing an Icom on USB (the Android app).
+#[tauri::command]
+pub async fn usb_list(app: AppHandle) -> CmdResult<Vec<crate::rig::usb::Device>> {
+    Ok(crate::rig::usb::list(&app).await?)
+}
+
 /// The phone's own font size, as a scale (1 standard): the app's text follows it. 1 on a computer.
 #[tauri::command(async)]
 pub fn font_scale(app: AppHandle) -> f64 {

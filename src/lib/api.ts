@@ -761,7 +761,7 @@ export interface ImportResult {
   view: LogView;
 }
 
-export type RigKind = "none" | "hamlib" | "rigctld" | "flrig" | "tci" | "flex" | "ic705";
+export type RigKind = "none" | "hamlib" | "rigctld" | "flrig" | "tci" | "flex" | "ic705" | "icom_usb";
 
 export interface FlexRadio {
   ip: string;
@@ -788,6 +788,18 @@ export interface RigConfig {
   /** IC-705 over Bluetooth (the Android app): the radio's Bluetooth address, and its name as found. */
   ble_address: string;
   ble_name: string;
+  /** An Icom on USB (the Android app): the USB device ("10c4:ea60") and its name as found, the radio's model, and its
+   * CI-V address (the IC-7100's is 0x88). Its baud rate is `baud` (0: 19200). */
+  usb_device?: string;
+  usb_name?: string;
+  icom_model?: string;
+  civ_address?: number;
+}
+
+/** A USB serial device plugged into the phone. */
+export interface UsbDevice {
+  id: string;
+  name: string;
 }
 
 /** A radio found over Bluetooth. */
@@ -1579,6 +1591,8 @@ export const api = {
   shareLog: () => invoke<string[]>("share_log"),
   /** Icom radios nearby over Bluetooth, and those paired before (the Android app): for choosing the IC-705. */
   bleScan: () => invoke<BleRadio[]>("ble_scan"),
+  /** The USB serial devices plugged into the phone (the Android app). */
+  usbList: () => invoke<UsbDevice[]>("usb_list"),
   /** The IC-705's CI-V traffic kept (tuning, PTT, CW and pairing, in hex, newest last). */
   rigTraffic: () => invoke<string[]>("rig_traffic"),
   /** Forget the IC-705: its link dropped, and this device pairs afresh next time (a new ID for the radio). */

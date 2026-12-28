@@ -1,8 +1,9 @@
-//! The IC-705 over Bluetooth: its CI-V (rig/civ.rs) through Android's Bluetooth Low Energy (rig/ble.rs). Paired
-//! the first time with the radio's Pairing Reception on (MENU › SET › Bluetooth Set › <<Pairing Reception>>), and
-//! known to it from then on by this device's ID, kept in the settings folder.
+//! An Icom radio's CI-V (rig/civ.rs) on Android: the IC-705 over Bluetooth Low Energy (rig/ble.rs), paired the first
+//! time with the radio's Pairing Reception on (MENU › SET › Bluetooth Set › <<Pairing Reception>>) and known to it
+//! from then on by this device's ID, kept in the settings folder; or any Icom on the USB port (rig/usb.rs: the
+//! IC-7100, IC-7300, IC-9700…), at its CI-V address, with no pairing.
 
-use super::ble;
+use super::{ble, usb};
 use super::civ::{self, Frame};
 use std::collections::VecDeque;
 use std::path::Path;
@@ -39,8 +40,18 @@ const ANSWER: Duration = Duration::from_millis(1200);
 /// Between reads of what's come in.
 const TICK: Duration = Duration::from_millis(30);
 
+/// How the radio is reached.
+#[derive(Clone, Copy, PartialEq)]
+enum Link {
+    Ble,
+    Usb,
+}
+
 pub struct Client {
     app: AppHandle,
+    link: Link,
+    /// The radio's name, for what's said of it ("The IC-7100 didn't answer").
+    name: String,
     to: u8,
     buf: Vec<u8>,
     heard: Heard,
@@ -109,7 +120,15 @@ impl Client {
             return Err("Choose your IC-705 first: Settings › Radio › Find radio".into());
         }
         ble::connect(app, address.trim()).await?;
-        let mut c = Client { app: app.clone(), to: civ::IC705, buf: Vec::new(), heard: Heard::default(), quiet: false };
+        let mut c = Client {
+            app: app.clone(),
+            link: Link::Ble,
+            name: "IC-705".into(),
+            to: civ::IC705,
+            buf: Vec::new(),
+            heard: Heard::default(),
+            quiet: false,
+        };
         let [hello, name, token] = civ::pairing(id, NAME);
         // The ID, the name and the token, in turn (Android sends each only once the last is written), then access to
         // the CI-V. The radio answers the name only while pairing, so its answers aren't waited for: that cost
@@ -127,11 +146,49 @@ impl Client {
         Ok(c)
     }
 
+    /// An Icom on the USB port (`device`, as "10c4:ea60") at `baud`, at CI-V address `to`: opened, and asked its
+    /// frequency, so a wrong address or baud rate is said now rather than as silence later.
+    pub async fn connect_usb(app: &AppHandle, device: &str, baud: u32, to: u8, name: &str) -> Result<Self, String> {
+        if device.trim().is_empty() {
+            return Err("Plug the radio in by USB and choose it first: Settings › Radio › Find my radio".into());
+        }
+        let baud = if baud == 0 { 19200 } else { baud };
+        usb::open(app, device.trim(), baud).await?;
+        let mut c = Client {
+            app: app.clone(),
+            link: Link::Usb,
+            name: if name.trim().is_empty() { "radio".into() } else { name.trim().to_string() },
+            to,
+            buf: Vec::new(),
+            heard: Heard::default(),
+            quiet: false,
+        };
+        if c.poll().await.is_err() {
+            usb::close(app).await;
+            return Err(format!(
+                "The {} didn't answer at CI-V address {to:02X}h, {baud} baud. On the radio, MENU › SET › Connectors › \
+                 CI-V: set CI-V USB Baud Rate to {baud} (or Auto) and CI-V Address to {to:02X}h (or choose the radio's \
+                 own here)",
+                c.name
+            ));
+        }
+        Ok(c)
+    }
+
+    /// Close the link, whichever it is.
+    pub async fn close(app: &AppHandle) {
+        ble::disconnect(app).await;
+        usb::close(app).await;
+    }
+
     async fn send(&self, bytes: &[u8]) -> Result<(), String> {
         if !self.quiet {
             trace("→", bytes);
         }
-        ble::write(&self.app, bytes).await
+        match self.link {
+            Link::Ble => ble::write(&self.app, bytes).await,
+            Link::Usb => usb::write(&self.app, bytes).await,
+        }
     }
 
     async fn ask(&self, cmd: u8, data: &[u8]) -> Result<(), String> {
@@ -145,7 +202,10 @@ impl Client {
         let mut frames = Vec::new();
         let mut pairing = Vec::new();
         loop {
-            let (bytes, connected) = ble::read(&self.app).await?;
+            let (bytes, connected) = match self.link {
+                Link::Ble => ble::read(&self.app).await?,
+                Link::Usb => usb::read(&self.app).await?,
+            };
             if !self.quiet {
                 trace("←", &bytes);
             }
@@ -160,7 +220,10 @@ impl Client {
                 return Ok(true);
             }
             if !connected {
-                return Err("The IC-705 disconnected over Bluetooth".into());
+                return Err(match self.link {
+                    Link::Ble => format!("The {} disconnected over Bluetooth", self.name),
+                    Link::Usb => format!("The {} disconnected from USB (unplugged, or switched off)", self.name),
+                });
             }
             if Instant::now() >= end {
                 return Ok(false);
@@ -193,7 +256,7 @@ impl Client {
                 && Self::answered(f, 0x1C, Some(0x00))
         })
         .await?;
-        let hz = self.heard.freq.ok_or("The IC-705 didn't say its frequency")?;
+        let hz = self.heard.freq.ok_or_else(|| format!("The {} didn't say its frequency", self.name))?;
         Ok((hz, self.heard.mode_name().to_string()))
     }
 
@@ -215,7 +278,7 @@ impl Client {
     /// Wait for the radio to say done (FB) or not (FA) to what was just sent: an error for not.
     async fn done(&mut self, what: &str) -> Result<(), String> {
         match self.answer().await? {
-            Some(false) => Err(format!("The IC-705 wouldn't {what}")),
+            Some(false) => Err(format!("The {} wouldn't {what}", self.name)),
             _ => Ok(()),
         }
     }
@@ -235,7 +298,8 @@ impl Client {
             let _ = self.done("change its data mode").await;
         }
         // The frequency: Icom's command for it (05), and if the radio says no (on a memory channel, which takes no
-        // frequency), to its VFO and again, then the selected VFO's own command (25 00), which the IC-705 has too.
+        // frequency), to its VFO and again, then the selected VFO's own command (25 00), which newer Icoms have (the
+        // IC-7100 hasn't: it takes 05 on its VFO).
         let bcd = civ::freq_bcd(hz);
         self.ask(civ::SET_FREQ, &bcd).await?;
         if self.answer().await? == Some(true) {
@@ -252,8 +316,8 @@ impl Client {
         self.ask(civ::SET_VFO_FREQ, &selected).await?;
         match self.answer().await? {
             Some(true) => Ok(()),
-            Some(false) => Err("The IC-705 wouldn't take the frequency (05 and 25 refused): Settings › Radio shows what it said".into()),
-            None => Err("The IC-705 didn't answer the frequency: Settings › Radio shows what was sent".into()),
+            Some(false) => Err(format!("The {} wouldn't take the frequency (05 and 25 refused): Settings › Radio shows what it said", self.name)),
+            None => Err(format!("The {} didn't answer the frequency: Settings › Radio shows what was sent", self.name)),
         }
     }
 
@@ -310,6 +374,24 @@ mod tests {
         h.learn(civ::IC705, &from_radio(&[0xFE, 0xFE, 0x00, 0x94, 0x00, 0x00, 0x00, 0x10, 0x07, 0x00, 0xFD]));
         h.learn(civ::IC705, &from_radio(&[0xFE, 0xFE, 0xA4, 0xE0, 0x03, 0xFD]));
         assert_eq!((h.freq, h.mode, h.data, h.ptt), before);
+    }
+
+    #[test]
+    fn an_ic7100_on_usb_is_heard_at_its_own_address() {
+        let ic7100 = 0x88;
+        let mut h = Heard::default();
+        // Its answers (to E0, from 88): 7.144 MHz LSB; then the dial turned, told to everyone (Transceive).
+        h.learn(ic7100, &from_radio(&[0xFE, 0xFE, 0xE0, 0x88, 0x03, 0x00, 0x40, 0x14, 0x07, 0x00, 0xFD]));
+        h.learn(ic7100, &from_radio(&[0xFE, 0xFE, 0xE0, 0x88, 0x04, 0x00, 0x01, 0xFD]));
+        assert_eq!((h.freq, h.mode_name()), (Some(7_144_000), "LSB"));
+        h.learn(ic7100, &from_radio(&[0xFE, 0xFE, 0x00, 0x88, 0x00, 0x00, 0x50, 0x14, 0x07, 0x00, 0xFD]));
+        assert_eq!(h.freq, Some(7_145_000));
+        // With CI-V USB Echo Back on, our own question comes back (to 88, from E0): passed over, as is an IC-705's news.
+        h.learn(ic7100, &from_radio(&[0xFE, 0xFE, 0x88, 0xE0, 0x03, 0xFD]));
+        h.learn(ic7100, &from_radio(&[0xFE, 0xFE, 0x00, 0xA4, 0x00, 0x00, 0x00, 0x10, 0x07, 0x00, 0xFD]));
+        assert_eq!(h.freq, Some(7_145_000));
+        // A question to it is addressed to it.
+        assert_eq!(civ::frame(ic7100, civ::READ_FREQ, &[]), vec![0xFE, 0xFE, 0x88, 0xE0, 0x03, 0xFD]);
     }
 
     #[test]
