@@ -31,8 +31,8 @@
   let box = $state<HTMLElement>();
   function drag(e: PointerEvent) {
     if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
-    // A phone's window fills the screen: nowhere to move it to.
-    if (matchMedia("(max-width: 700px)").matches) return;
+    // A phone's window fills the screen: nowhere to move it to. (A computer's narrow window still moves its dialogs.)
+    if (isMobile && matchMedia("(max-width: 700px)").matches) return;
     e.preventDefault();
     const head = e.currentTarget as HTMLElement;
     head.setPointerCapture(e.pointerId);
@@ -163,15 +163,16 @@
   }
 
   /* A phone: the window is the whole screen, below the status bar and above the gesture bar, with buttons and boxes
-   * big enough for a thumb. */
+   * big enough for a thumb. A phone's only (.mobile): a computer's window made narrow keeps its dialogs as windows,
+   * to be moved, with a computer's buttons. A tablet, wider, keeps them as windows too. */
   @media (max-width: 700px) {
-    .backdrop {
+    .backdrop.mobile {
       display: flex;
       place-items: stretch;
     }
-    .modal,
-    .modal.wide,
-    .modal.huge {
+    .mobile .modal,
+    .mobile .modal.wide,
+    .mobile .modal.huge {
       flex: 1;
       width: 100%;
       min-height: 0;
@@ -186,36 +187,36 @@
     .mobile .modal {
       padding-top: max(env(safe-area-inset-top), 28px);
     }
-    header {
+    .mobile header {
       cursor: default;
       padding: 6px 6px 6px 16px;
     }
-    header .icon {
+    .mobile header .icon {
       min-width: 48px;
       min-height: 48px;
       font-size: 1.5rem;
     }
-    .body {
+    .mobile .body {
       flex: 1;
       min-height: 0;
       padding: 14px;
       /* A file's full path (an Android one is long, with nowhere to break) wraps rather than widening the window. */
       overflow-wrap: anywhere;
     }
-    footer {
+    .mobile footer {
       flex-wrap: wrap;
       padding: 10px 14px max(env(safe-area-inset-bottom), 12px);
     }
     .mobile footer {
       padding-bottom: max(env(safe-area-inset-bottom), 18px);
     }
-    footer :global(button) {
+    .mobile footer :global(button) {
       min-height: 48px;
       padding: 0 18px;
       font-size: 1rem;
     }
-    .body :global(input:not([type="checkbox"]):not([type="radio"])),
-    .body :global(select) {
+    .mobile .body :global(input:not([type="checkbox"]):not([type="radio"])),
+    .mobile .body :global(select) {
       min-height: 44px;
       font-size: 16px;
     }

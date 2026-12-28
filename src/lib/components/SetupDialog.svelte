@@ -299,9 +299,9 @@
     outline-offset: 1px;
   }
   /* A phone: the tabs in one row that scrolls sideways, and the pane as tall as the screen allows (the window
-   * scrolls it). */
+   * scrolls it). A phone's only (.mobile, on the window Modal makes), as the window itself is. */
   @media (max-width: 700px) {
-    .tabs {
+    :global(.mobile) .tabs {
       flex-wrap: nowrap;
       overflow-x: auto;
       scrollbar-width: none;
@@ -309,25 +309,25 @@
       top: -14px;
       z-index: 1;
     }
-    .tabs button {
+    :global(.mobile) .tabs button {
       flex: none;
       padding: 12px 14px;
       white-space: nowrap;
     }
-    .tabs::-webkit-scrollbar,
-    .subtabs::-webkit-scrollbar {
+    :global(.mobile) .tabs::-webkit-scrollbar,
+    :global(.mobile) .subtabs::-webkit-scrollbar {
       display: none;
     }
-    .subtabs {
+    :global(.mobile) .subtabs {
       overflow-x: auto;
       scrollbar-width: none;
     }
-    .subtabs button {
+    :global(.mobile) .subtabs button {
       flex: none;
       padding: 10px 12px;
       white-space: nowrap;
     }
-    .pane {
+    :global(.mobile) .pane {
       height: auto;
       overflow: visible;
     }

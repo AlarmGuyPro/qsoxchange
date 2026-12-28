@@ -28,7 +28,7 @@
     status: RigStatus;
     onconnect: (config: RigConfig) => void;
     /** On a tab of Settings: the radio as edited, for the window's Save to connect (its Cancel drops it). */
-    ondraft?: (config: RigConfig) => void;
+    ondraft?: (config: RigConfig | null) => void;
     onclose: () => void;
     /** Shown as a tab of Settings, not a window of its own. */
     inline?: boolean;
@@ -37,11 +37,14 @@
   let config = $state<RigConfig>(untrack(() => $state.snapshot(initial)) as RigConfig);
   // On a tab of Settings: each change goes to the window, whose Save connects it. (Connect, at the foot of a long
   // pane, was missed: the window's Save, which didn't keep the radio, was the one tapped.)
-  const firstJson = untrack(() => JSON.stringify($state.snapshot(initial)));
+  // Against the radio as it is now (after a Connect on this tab, that one), and cleared when they're alike again: going
+  // by the radio as Settings opened, a field put back after a Connect wasn't kept, and one put back after an edit
+  // still had the edit applied by Save.
   $effect(() => {
     if (!inline) return;
     const now = $state.snapshot(config) as RigConfig;
-    if (JSON.stringify(now) !== firstJson) untrack(() => ondraft?.(now));
+    const same = JSON.stringify(now) === JSON.stringify($state.snapshot(initial));
+    untrack(() => ondraft?.(same ? null : now));
   });
   const connect = () => onconnect($state.snapshot(config) as RigConfig);
 

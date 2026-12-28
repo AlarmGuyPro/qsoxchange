@@ -6,7 +6,7 @@ import { isMobile } from "$lib/platform";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { errorText } from "$lib/api";
-import { offered, skippedVersion, skipVersion } from "$lib/updateskip";
+import { offered, skippedVersion, skipVersion, stillShown } from "$lib/updateskip";
 
 /** The Microsoft Store's build (VITE_QSOX_STORE=1 when it's built): the Store updates it, so it never looks to GitHub
  * and never installs an update itself (it couldn't: the Store's install folder is read-only). */
@@ -85,7 +85,10 @@ export async function checkForUpdate(quiet: boolean): Promise<Update | null> {
   try {
     const checked = await check();
     // A skipped version is passed over by the quiet checks; asked from About, it's shown.
-    const found = checked && (!quiet || offered(checked.version, skippedVersion())) ? checked : null;
+    const skipped = skippedVersion();
+    const found = checked && (!quiet || offered(checked.version, skipped)) ? checked : null;
+    // A skipped version About has just shown stays shown: the quiet check passing over it doesn't take it away.
+    if (checked && stillShown(quiet, checked.version, skipped, updates.available?.version)) return updates.available;
     updates.available = found;
     if (!quiet) {
       updates.message = found ? `QSOXchange ${found.version} is available.` : "This is the latest version.";

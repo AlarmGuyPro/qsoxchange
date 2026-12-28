@@ -39,3 +39,9 @@ export function skipVersion(version: string, s: SkipStore | null = store()) {
 export function offered(version: string, skipped: string): boolean {
   return !!version && version !== skipped;
 }
+
+/** Whether a quiet check leaves alone a version it passes over (the one skipped) that's shown already, because About's
+ * Check for updates found it: its Update button stays, rather than going again at the next quiet check. */
+export function stillShown(quiet: boolean, version: string, skipped: string, shown: string | undefined): boolean {
+  return quiet && !!version && !offered(version, skipped) && shown === version;
+}

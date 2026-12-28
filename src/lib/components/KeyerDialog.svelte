@@ -42,7 +42,7 @@
     /** A tab of Settings: saved by the window's Save, with the rest (`ondraft` hands over each change). */
     inline?: boolean;
     /** On a tab of Settings: the keyer as edited, for the window's Save to keep (its Cancel drops it). */
-    ondraft?: (config: KeyerConfig) => void;
+    ondraft?: (config: KeyerConfig | null) => void;
     onsave: (config: KeyerConfig) => void;
     onclose: () => void;
   } = $props();
@@ -51,11 +51,13 @@
   let info = $state<KeyerInfo | null>(null);
   // On a tab of Settings: each change goes to the window, whose Save keeps it with the rest. (A Save keyer button of
   // its own was missed: the window's Save, which didn't keep the keyer, was the one used.)
-  const firstJson = untrack(() => JSON.stringify($state.snapshot(initial)));
+  // Against the keyer as it is now (recording or testing a message saves it), and cleared when they're alike again:
+  // an edit put back was still kept by Save.
   $effect(() => {
     if (!inline) return;
     const now = $state.snapshot(config) as KeyerConfig;
-    if (JSON.stringify(now) !== firstJson) untrack(() => ondraft?.(now));
+    const same = JSON.stringify(now) === JSON.stringify($state.snapshot(initial));
+    untrack(() => ondraft?.(same ? null : now));
   });
   let status = $state<KeyerStatus>({ playing: null, recording: null, finished: null, error: null });
   let tab = $state<KeySet>("run");
