@@ -7,6 +7,57 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [26.12.43] - 2026-12-28
+
+### Added
+
+- **An Icom on the phone's USB port** (Android): Settings › Radio › **Icom on USB (IC-7100, IC-7300, IC-9700…)**. Plug
+  the radio in with a USB cable or an OTG adapter, choose its model (which gives its CI-V address: the IC-7100's is
+  88h), and **Find my radio**: choosing it connects, and Android asks the first time. It follows and tunes the radio,
+  keys it and sends CW, as the IC-705 does over Bluetooth. On the radio, set CI-V USB Baud Rate to match (19200, or
+  Auto) and CI-V Transceive ON.
+- **HamQTH lookups**, free with an account at hamqth.com: Settings › Integrations › QRZ.com · HamQTH. On their own, or
+  after QRZ.com's to fill in what it didn't find, such as the grid and address a QRZ.com account without the XML
+  subscription doesn't give.
+- **Notes about a station.** "Note about VK3ABC" in any of its contacts' edit window: shown on the entry line whenever
+  its call is typed (VK3ABC/P too), on a computer and a phone, and kept with every log in the database.
+- **Common radios** in Settings › Radio › Hamlib: the IC-7300, IC-7100, IC-705, IC-9700, IC-7610, FTDX-10, FTX-1,
+  FT-991A, FT-710 and FTDX-101D, a tap each, with what to set on the radio. A Yaesu's CAT goes on its USB's
+  **Enhanced** port, chosen where the ports say which; a Hamlib too old to know a radio (the FTX-1 needs 4.7) says so.
+- **Park and summit logs on a computer**, as on a phone: the countdown to a valid activation at the top of the
+  activation tile, **Who's heard you** (who spotted you, and how many RBN skimmers heard you), **Directions in Google
+  Maps** on the Park tile, and **Power** on the entry line, kept with each contact (TX_PWR).
+- **The DX cluster's spots on a phone or tablet**: an everyday log's Spots tab shows the DX cluster (with Parks a tap
+  away), with what each spot is worth; tapping one puts it on the entry and tunes the radio.
+- **About and the diagnostics report on a phone**, from the ☰ menu: **Share diagnostics report** sends it by email,
+  Drive or to a GitHub issue (Report a problem).
+- **Keyer: a Message level slider** (Settings › Keyer › Voice, -12 to +12 dB), for how loud the messages go out.
+
+### Changed
+
+- **Voice messages are recorded at full level**: each is brought up as it's saved, so a quiet microphone no longer
+  makes them low on the air. Record an old one again to bring it up.
+- **Notifications on a phone** are asked for when you choose (Settings › DX cluster › Allow notifications), not by an
+  alert in the middle of an activation.
+- **Switching to TCI, FLRig or rigctld after FlexRadio** puts the host at 127.0.0.1 (the program on this computer), not
+  the radio's own address, and the TCI choice names AetherSDR.
+
+### Fixed
+
+- **A refused radio connection says what to check**: nothing listening there, the SDR program's TCI server and port,
+  and that the host is the computer it runs on, not the radio.
+- **The IC-705 over Bluetooth**: an earlier connect's timeout no longer ends a later one (choosing the radio again
+  soon after), and a write Android turns down is tried again rather than lost.
+- **The phone's commands list** (the ⏱ button) can be closed again: it had grown past the screen, its Close with it.
+- **QRZ.com lookups on a phone**, which couldn't connect.
+- **Who's heard you** asks every two minutes, not after every contact, and as soon as QSOXchange is back in sight.
+- **Settings › Radio and Keyer**: Save keeps what's on the tab now (a field put back is put back).
+- **A computer's narrow window** keeps its dialogs as windows, to be moved, rather than a phone's full-screen ones.
+- **A skipped update** About has shown stays shown, rather than going at the next check.
+- **The DX cluster** has room for a VHF spot's frequency (144174.0).
+- **On a phone**, other apps are given only the files shared with them; QSOXchange no longer offers to open .qsox and
+  .qsodb files it can't, nor looks for updates where there's no updater.
+
 ## [26.12.42] - 2026-12-27
 
 ### Added
