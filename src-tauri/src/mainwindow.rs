@@ -12,11 +12,15 @@ pub type Rect = (i32, i32, u32, u32);
 /// How much of the window's top edge (where its title bar is, to drag it by) must be on a screen to count as there.
 const GRAB_W: i64 = 120;
 const GRAB_H: i64 = 24;
+/// Windows' invisible resize border around a window (about 8 px, more at higher scaling): a window's outer edge is
+/// that much outside what's seen, so a maximized one on the left screen is at (-1928, -8). The title bar is looked for
+/// below it, or a window in plain sight was taken for off every screen and moved to the main one (#74).
+const BORDER: i64 = 16;
 
 /// Whether enough of the window's title bar is on one of the screens to see it and drag it.
 pub fn on_screen(window: Rect, screens: &[Rect]) -> bool {
     let (x, y, w, _) = window;
-    let (bar_l, bar_t, bar_r, bar_b) = (x as i64, y as i64, x as i64 + w as i64, y as i64 + GRAB_H);
+    let (bar_l, bar_t, bar_r, bar_b) = (x as i64 + BORDER, y as i64 + BORDER, x as i64 + w as i64 - BORDER, y as i64 + BORDER + GRAB_H);
     screens.iter().any(|&(sx, sy, sw, sh)| {
         let (l, t) = (bar_l.max(sx as i64), bar_t.max(sy as i64));
         let (r, b) = (bar_r.min(sx as i64 + sw as i64), bar_b.min(sy as i64 + sh as i64));
@@ -34,6 +38,10 @@ pub fn placed_on(window: Rect, screen: Rect) -> Rect {
 
 /// Move `window` onto a screen if it's off every one; leave it where it is otherwise.
 pub fn keep_on_screen<R: Runtime>(window: &WebviewWindow<R>) {
+    // Maximized or full screen, the system put it on its screen: moving it would only take it off the one chosen.
+    if window.is_maximized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false) {
+        return;
+    }
     let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) else { return };
     let screens: Vec<Rect> = window
         .available_monitors()
@@ -89,6 +97,22 @@ mod tests {
         assert!(on_screen((2600, 40, 1280, 820), &[LAPTOP]));
         // Across two screens.
         assert!(on_screen((2500, 100, 1280, 820), &[LAPTOP, BESIDE]));
+    }
+
+    #[test]
+    fn a_window_on_the_left_screen_stays_there_with_windows_borders() {
+        // Three screens, the main one in the middle (#74): the left one at negative x.
+        let left: Rect = (-1920, 0, 1920, 1080);
+        let centre: Rect = (0, 0, 2560, 1440);
+        let right: Rect = (2560, 0, 1920, 1080);
+        let screens = [left, centre, right];
+        // Maximized on the left screen, as Windows places it: 8 px outside it all round.
+        assert!(on_screen((-1928, -8, 1936, 1096), &screens), "maximized on the left screen");
+        // Moved there by hand, its top against the screen's top, with the invisible border above it.
+        assert!(on_screen((-1800, -7, 1280, 820), &screens), "near the top of the left screen");
+        assert!(on_screen((-1600, 200, 1280, 820), &screens));
+        // The left screen unplugged: off every screen, and brought back.
+        assert!(!on_screen((-1600, 200, 1280, 820), &[centre, right]));
     }
 
     #[test]
