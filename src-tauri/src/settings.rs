@@ -82,6 +82,8 @@ pub struct Settings {
     pub eqsl: crate::eqsl::EqslConfig,
     /// ParksnPeaks, for spotting yourself on a WWFF (VKFF) activation.
     pub pnp: crate::parks::PnpConfig,
+    /// pota.app, for uploading an activation (switched off until POTA approves: see pota_upload.rs).
+    pub pota: crate::pota_upload::PotaConfig,
     /// Look for a new version when QSOXchange starts.
     pub check_updates: CheckUpdates,
     /// The first-launch setup guide has been gone through (or skipped). False only for a

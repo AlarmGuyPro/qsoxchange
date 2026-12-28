@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { POTA_UPLOAD_ALLOWED } from "$lib/pota";
   export type SettingsSection =
     | "radio"
     | "rotator"
@@ -17,19 +18,22 @@
     | "lotw"
     | "eqsl"
     | "pnp"
+    | "pota"
     | "connections"
     | "devices";
   /** The tabs for the station's equipment: drawn by the Settings window's caller (they connect as well as save). */
   export type DeviceTab = "radio" | "rotator" | "antenna" | "keyer";
   export const isDevice = (s: string): s is DeviceTab => s === "radio" || s === "rotator" || s === "antenna" || s === "keyer";
   /** The online services, together under one tab. */
-  export type Integration = "qrz" | "clublog" | "lotw" | "eqsl" | "pnp";
+  export type Integration = "qrz" | "clublog" | "lotw" | "eqsl" | "pnp" | "pota";
   export const INTEGRATIONS: [Integration, string][] = [
     ["qrz", "QRZ.com · HamQTH"],
     ["clublog", "Club Log"],
     ["lotw", "LoTW"],
     ["eqsl", "eQSL"],
     ["pnp", "ParksnPeaks"],
+    // pota.app's login: only once POTA has approved uploading (see $lib/pota).
+    ...(POTA_UPLOAD_ALLOWED ? ([["pota", "POTA"]] as [Integration, string][]) : []),
   ];
   export const isIntegration = (s: string): s is Integration => INTEGRATIONS.some(([id]) => id === s);
   /** The Settings window's tabs, after Log setup: the integrations share one. */
@@ -63,7 +67,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
   import { isMobile } from "$lib/platform";
-  import { api, dateTimeText, errorText, zoneLabel, type BackupConfig, type BackupStatus, type CloudStatus, type AdifFolderStatus, type ChatConfig, type ClubLogConfig, type ClusterConfig, type CodeListStatus, type ConnectionEntry, type LogView, type LotwConfig, type MergeSummary, type CtyStatus, type EqslConfig, type QrzConfig, type ScpStatus, type WsjtxConfig, type WsjtxStatus, WSJTX_STATUS_EVENT } from "$lib/api";
+  import { api, dateTimeText, errorText, zoneLabel, type BackupConfig, type BackupStatus, type CloudStatus, type AdifFolderStatus, type ChatConfig, type ClubLogConfig, type ClusterConfig, type CodeListStatus, type ConnectionEntry, type LogView, type LotwConfig, type MergeSummary, type CtyStatus, type EqslConfig, type PotaConfig, type PotaJob, type QrzConfig, type ScpStatus, type WsjtxConfig, type WsjtxStatus, WSJTX_STATUS_EVENT } from "$lib/api";
   import { listen } from "@tauri-apps/api/event";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
@@ -78,6 +82,7 @@
     lotw = $bindable(),
     eqsl = $bindable(),
     pnp = $bindable({ user_id: "", api_key: "" }),
+    pota: potaLogin = $bindable({ username: "", password: "" }),
     stationCall,
     logOpen,
     onlogchange,
@@ -96,6 +101,8 @@
     eqsl: EqslConfig;
     /** ParksnPeaks (not in the setup guide). */
     pnp?: { user_id: string; api_key: string };
+    /** pota.app's login (shown only once POTA has approved uploading). */
+    pota?: PotaConfig;
     /** Logs in to the cluster when no cluster callsign is set. */
     stationCall: string;
     /** Confirmations can only be fetched into an open log. */
@@ -122,6 +129,35 @@
   let lists = $state<CodeListStatus[]>([]);
   let listBusy = $state("");
   let listMessage = $state<Record<string, { text: string; bad: boolean }>>({});
+  let loginBusy = $state<"" | "test" | "jobs">("");
+  let potaSaid = $state("");
+  let potaBad = $state(false);
+  let potaList = $state<PotaJob[]>([]);
+  async function potaTest() {
+    loginBusy = "test";
+    try {
+      potaSaid = await api.potaTest({ username: potaLogin.username.trim(), password: potaLogin.password });
+      potaBad = false;
+    } catch (e) {
+      potaSaid = errorText(e);
+      potaBad = true;
+    } finally {
+      loginBusy = "";
+    }
+  }
+  async function potaJobs() {
+    loginBusy = "jobs";
+    try {
+      potaList = await api.potaJobs();
+      potaSaid = potaList.length ? "" : "No uploads on pota.app yet";
+      potaBad = false;
+    } catch (e) {
+      potaSaid = errorText(e);
+      potaBad = true;
+    } finally {
+      loginBusy = "";
+    }
+  }
   let testBusy = $state(false);
   let testMessage = $state("");
   let testError = $state(false);
@@ -1109,6 +1145,38 @@
       The key is kept in QSOXchange's settings on this computer, not in your logs.
     </p>
     {/if}
+    {#if section === "pota" && POTA_UPLOAD_ALLOWED}
+    <h3>POTA</h3>
+    <div class="row">
+      <label title="The email (or callsign) you sign in to pota.app with">
+        Username
+        <input bind:value={potaLogin.username} autocomplete="off" spellcheck="false" />
+      </label>
+      <label title="Your pota.app password">
+        Password
+        <input type="password" bind:value={potaLogin.password} autocomplete="off" spellcheck="false" />
+      </label>
+    </div>
+    <div class="row">
+      <button onclick={potaTest} disabled={loginBusy !== "" || !potaLogin.username.trim() || !potaLogin.password}>{loginBusy === "test" ? "Signing in…" : "Test sign-in"}</button>
+      <button onclick={potaJobs} disabled={loginBusy !== ""} title="The uploads POTA has, as saved settings sign in">{loginBusy === "jobs" ? "Looking…" : "Recent uploads"}</button>
+    </div>
+    {#if potaSaid}<p class="status" class:bad={potaBad} class:ok={!potaBad}>{potaSaid}</p>{/if}
+    {#if potaList.length}
+      <ul class="pota-jobs">
+        {#each potaList.slice(0, 10) as j, i (i)}
+          <li><span class="mono">{j.reference}</span> {j.park} · {j.submitted.slice(0, 10)} · <b>{j.status}</b>{j.total ? ` · ${j.inserted} of ${j.total} contacts` : ""}{j.callsign ? ` · ${j.callsign}` : ""}</li>
+        {/each}
+      </ul>
+    {/if}
+    <p class="hint">
+      For <b>Upload to POTA</b> in a park log: each POTA park and UTC day's file is sent to
+      <a href="https://pota.app" onclick={(e) => link(e, "https://pota.app")}>pota.app</a>, signed in as you, as its own
+      upload page does. POTA checks them in a while; Recent uploads shows what became of them. Accounts that sign in
+      with a code as well (two-step) aren't supported. WWFF and other references are uploaded at their own sites. The
+      password is kept in QSOXchange's settings on this computer, not in your logs.
+    </p>
+    {/if}
     {#if section === "confirm"}
     <h3>Fetching by itself</h3>
     <label class="check">
@@ -1570,6 +1638,11 @@
   }
   .row label.grow {
     flex: 1;
+  }
+  .pota-jobs {
+    margin: 6px 0;
+    padding-left: 18px;
+    font-size: 0.85rem;
   }
   .hint {
     font-size: 0.8rem;

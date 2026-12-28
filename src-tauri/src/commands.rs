@@ -2997,6 +2997,39 @@ pub fn export_pota(state: State<AppState>, folder: String) -> CmdResult<Vec<Pota
         .collect()
 }
 
+/// Upload the open log's POTA files (one for each park and UTC day) to pota.app: one sentence for each. Switched off
+/// until POTA approves (see pota_upload.rs).
+#[tauri::command]
+pub async fn pota_upload(state: State<'_, AppState>) -> CmdResult<Vec<String>> {
+    let files = with_log(&state, |log| {
+        if !log.def.is_pota() {
+            return Err("This isn't a POTA log: make one with the POTA activation log type".into());
+        }
+        let cty = state.cty.guard();
+        let eval = engine::evaluate(&log.def, &log.setup, &log.qsos, &cty);
+        Ok(crate::export::pota::files(&log.def, &log.setup, &log.qsos, &eval.results, &cty, VERSION)
+            .into_iter()
+            .filter(|f| f.program == "POTA")
+            .map(|f| (f.name, f.text))
+            .collect::<Vec<_>>())
+    })?;
+    let pota = state.settings.guard().pota.clone();
+    crate::pota_upload::upload(&pota, files).await
+}
+
+/// Sign in to pota.app with `pota` (the settings being edited), to check them.
+#[tauri::command]
+pub async fn pota_test(pota: crate::pota_upload::PotaConfig) -> CmdResult<String> {
+    crate::pota_upload::test(&pota).await
+}
+
+/// What became of the uploads to pota.app, newest first.
+#[tauri::command]
+pub async fn pota_jobs(state: State<'_, AppState>) -> CmdResult<Vec<crate::pota_upload::PotaJob>> {
+    let pota = state.settings.guard().pota.clone();
+    crate::pota_upload::jobs(&pota).await
+}
+
 fn in_range(t: DateTime<Utc>, from: Option<DateTime<Utc>>, to: Option<DateTime<Utc>>) -> bool {
     from.is_none_or(|f| t >= f) && to.is_none_or(|x| t <= x)
 }

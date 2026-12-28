@@ -43,6 +43,7 @@ mod qrz;
 mod hamqth;
 mod rig;
 mod parks;
+mod pota_upload;
 mod rotator;
 mod antenna;
 mod scp;
@@ -264,6 +265,9 @@ pub fn run() {
             commands::park_prepare,
             commands::park_map,
             commands::park_spot,
+            commands::pota_upload,
+            commands::pota_test,
+            commands::pota_jobs,
             commands::park_spots,
             commands::my_spots,
             commands::weather_at,

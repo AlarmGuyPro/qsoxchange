@@ -9,6 +9,7 @@
   import { spotMode } from "$lib/bandplan";
   import PlaceMap from "./PlaceMap.svelte";
   import { SOTA_DATA_ALLOWED } from "$lib/sota";
+  import { POTA_UPLOAD_ALLOWED } from "$lib/pota";
   import { locate } from "$lib/location";
   import {
     api,
@@ -43,7 +44,7 @@
   import { parkRefs } from "$lib/exchange";
   import { isMobile } from "$lib/platform";
   import { describeFieldCommands, FIELD_HELP, multipleCalls, parseFieldCommand, type FieldCommand } from "$lib/fieldcmd";
-  import { isAusParks, isSiota } from "$lib/exchange";
+  import { isAusParks, isSiota, parkProgram } from "$lib/exchange";
 
   /** The log on a phone or tablet, out in the field: a big entry card (call, their park or summit, reports, band and
    * mode), the contacts newest first, and the activation's progress and the park spots beside them on a tablet, or a
@@ -364,6 +365,20 @@
       shared = errorText(e);
     } finally {
       sharing = false;
+      sayHere(shared);
+    }
+  }
+  /** Upload the POTA parks' files to pota.app (once POTA has approved it). */
+  let uploading = $state(false);
+  const potaParks = $derived(pota ? mine.filter((r) => parkProgram(r) === "POTA") : []);
+  async function uploadPota() {
+    uploading = true;
+    try {
+      shared = (await api.potaUpload()).join(" ");
+    } catch (e) {
+      shared = errorText(e);
+    } finally {
+      uploading = false;
       sayHere(shared);
     }
   }
@@ -1120,7 +1135,12 @@
               <p class="muted">{shareWhat} Send them by email, save them to Drive, or open the upload page from there.</p>
               {#if shared}<p class="said-small">{shared}</p>{/if}
             </div>
-            <button onclick={share} disabled={sharing}>{sharing ? "Getting them ready…" : "Share log files"}</button>
+            <div class="share-buttons">
+              {#if POTA_UPLOAD_ALLOWED && potaParks.length}
+                <button onclick={uploadPota} disabled={uploading || sharing} title="Send {potaParks.join(' and ')}'s files to pota.app, signed in as set in Integrations">{uploading ? "Uploading…" : "Upload to POTA"}</button>
+              {/if}
+              <button onclick={share} disabled={sharing || uploading}>{sharing ? "Getting them ready…" : "Share log files"}</button>
+            </div>
           </div>
         {/if}
       </div>
@@ -1478,6 +1498,11 @@
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 10px;
+  }
+  .share-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
   }
   .share p {
     margin: 4px 0 0;

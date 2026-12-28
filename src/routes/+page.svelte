@@ -79,6 +79,7 @@
     HANDOFF_LISTS_EVENT,
     fillView,
   } from "$lib/api";
+  import { POTA_UPLOAD_ALLOWED } from "$lib/pota";
   import RoleBanner from "$lib/components/RoleBanner.svelte";
   import EntryLine from "$lib/components/EntryLine.svelte";
   import BandSpectrum from "$lib/components/BandSpectrum.svelte";
@@ -1913,6 +1914,17 @@
     }
   }
 
+  /** The POTA parks' files, straight to pota.app (once POTA has approved it). */
+  async function uploadPota() {
+    say("Uploading to POTA…");
+    try {
+      const said = await api.potaUpload();
+      say(said.join(" "), said.some((l) => l.startsWith("✗")));
+    } catch (e) {
+      say(errorText(e), true);
+    }
+  }
+
   async function exportScoreSheet() {
     if (!view) return;
     if (isMobile) {
@@ -1948,6 +1960,7 @@
         settings.wsjtx = lookups.wsjtx;
         settings.backup = lookups.backup;
         settings.pnp = lookups.pnp;
+        settings.pota = lookups.pota;
         settings.lotw = lookups.lotw;
         settings.eqsl = lookups.eqsl;
         // The Keyer tab's changes, kept with the rest; dropped only once they're saved, so a failed save can be tried again.
@@ -3415,6 +3428,9 @@
           disabled={joined}
           title="The files the park programs take: for pota.app, one for each POTA park and UTC day (CALL@PARK-YYYYMMDD.adi); for the WWFF (VKFF) log manager, one for each reference (CALL@REF YYYYMMDD.adi)">Park upload files…</button
         >
+        {#if POTA_UPLOAD_ALLOWED}
+          <button role="menuitem" onclick={() => menuDo(uploadPota)} disabled={joined} title="Send the POTA parks' files to pota.app, signed in as set in Settings › Integrations › POTA">Upload to POTA</button>
+        {/if}
       {/if}
       {#if !general}
         <hr />

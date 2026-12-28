@@ -32,6 +32,7 @@
     lotw: LotwConfig;
     eqsl: EqslConfig;
     pnp: Settings["pnp"];
+    pota: Settings["pota"];
   };
 
   let {
@@ -104,6 +105,7 @@
   let lotw = $state(untrack(() => $state.snapshot(settings.lotw)) as LotwConfig);
   let eqsl = $state(untrack(() => $state.snapshot(settings.eqsl)) as EqslConfig);
   let pnp = $state(untrack(() => $state.snapshot(settings.pnp ?? { user_id: "", api_key: "" })) as Settings["pnp"]);
+  let pota = $state(untrack(() => $state.snapshot(settings.pota ?? { username: "", password: "" })) as Settings["pota"]);
 
   function save() {
     let setup: LogSetup | null = null;
@@ -131,6 +133,7 @@
           },
           eqsl: { ...($state.snapshot(eqsl) as EqslConfig), username: eqsl.username.trim().toUpperCase(), qth_nickname: eqsl.qth_nickname.trim() },
           pnp: { user_id: pnp.user_id.trim().toUpperCase(), api_key: pnp.api_key.trim() },
+          pota: { username: pota.username.trim(), password: pota.password },
         }
       : null;
     onsave(setup, lookups, logName.trim() || (setup ? suggestedName(setup) : ""));
@@ -141,6 +144,7 @@
     lotw: "Sign and upload contacts with TQSL, and fetch LoTW confirmations",
     eqsl: "Upload contacts to eQSL and fetch the eQSLs in your inbox",
     pnp: "Spot yourself on ParksnPeaks when activating a VKFF (WWFF) park",
+    pota: "Upload an activation's log to pota.app",
   };
 </script>
 
@@ -213,6 +217,7 @@
           bind:lotw
           bind:eqsl
           bind:pnp
+          bind:pota
           stationCall={settings.station.callsign}
           logOpen={hasLog}
           {onlogchange}

@@ -1207,6 +1207,8 @@ export interface Settings {
   eqsl: EqslConfig;
   /** ParksnPeaks: your user ID (callsign) and API key, for spotting yourself on a VKFF activation. */
   pnp: { user_id: string; api_key: string };
+  /** pota.app's login, for uploading an activation (switched off until POTA approves). */
+  pota: PotaConfig;
   /** Look for a new version when QSOXchange starts. */
   check_updates: boolean;
   /** The first-launch setup guide has been gone through or skipped. */
@@ -1286,6 +1288,11 @@ export const WSJTX_QSO_EVENT = "wsjtx-qso";
 export const WSJTX_STATUS_EVENT = "wsjtx-status";
 
 /** ARRL Logbook of The World. */
+/** pota.app's login: the email (or callsign) and password you sign in there with. */
+export type PotaConfig = { username: string; password: string };
+/** An upload to pota.app, and what became of it. */
+export type PotaJob = { reference: string; park: string; submitted: string; status: "Waiting" | "Processing" | "Done" | "Duplicate" | "Failed"; total: number; inserted: number; callsign: string };
+
 /** eQSL.cc. */
 export interface EqslConfig {
   /** The eQSL.cc username: usually the callsign. */
@@ -1664,6 +1671,12 @@ export const api = {
    * failure. `spotter` is who's spotting, when it isn't the activator themselves. */
   parkSpot: (spots: { activator: string; spotter?: string; reference: string; freq_khz: number; mode: string; comment: string }[]) =>
     invoke<string[]>("park_spot", { spots }),
+  /** Upload the open log's POTA files to pota.app: a sentence for each, ✗ for a failure. */
+  potaUpload: () => invoke<string[]>("pota_upload"),
+  /** Sign in to pota.app with these settings, to check them. */
+  potaTest: (pota: PotaConfig) => invoke<string>("pota_test", { pota }),
+  /** The uploads to pota.app and what became of them, newest first. */
+  potaJobs: () => invoke<PotaJob[]>("pota_jobs"),
   /** Bring the main window back in front (from a window popped out): out of the Dock, shown, on a screen. */
   showMainWindow: () => invoke<void>("show_main_window"),
   /** SOTA's summit list kept here (about 25 MB, fetched once): how many summits, and when. */
