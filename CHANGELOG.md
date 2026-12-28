@@ -7,6 +7,20 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [26.12.45] - 2026-12-29
+
+### Added
+
+- **Report a problem or suggest an idea, from inside QSOXchange** (About, on the desktop and on a phone): write what
+  happened, what you expected and the steps (or your idea) in QSOXchange, and Open on GitHub opens the new issue in your
+  browser with all of it filled in, along with the version, the system, your radio and the open log. The diagnostics
+  report is copied, to paste in where the issue says. Nothing is sent until you submit it on GitHub.
+
+### Changed
+
+- **New issues on GitHub have forms**, one for a problem and one for an idea, asking for the version, the platform and the
+  diagnostics report, and each new issue is sorted (labelled by kind, platform and part of QSOXchange) as it comes in.
+
 ## [26.12.44] - 2026-12-29
 
 ### Added
