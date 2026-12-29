@@ -1677,6 +1677,8 @@ export const api = {
   parkMap: (reference: string) => invoke<ParkMap | null>("park_map", { reference }),
   /** The map around any position (a silo, a summit, you): its tiles fetched first with internet, then kept. */
   mapAt: (latitude: number, longitude: number) => invoke<ParkMap | null>("map_at", { latitude, longitude }),
+  /** The wider map around where you are (about 50 km across), for the parks near you in a new park log. */
+  areaMap: (latitude: number, longitude: number) => invoke<ParkMap | null>("area_map", { latitude, longitude }),
   /** The same park in the other program (a POTA park's VKFF reference, or the other way), for a two-fer. */
   parkTwins: (reference: string) => invoke<ParkInfo[]>("park_twins", { reference }),
   /** The activators on the air now (POTA's and ParksnPeaks' spots), newest first. */

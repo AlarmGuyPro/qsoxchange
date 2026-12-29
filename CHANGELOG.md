@@ -25,6 +25,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   port, and on phones and tablets (which now let the app hear the answer while it's in front). If the main logger's
   address changes (a new one from the router), a field logger finds it again by its name and ID the next time it
   sends, and keeps the new address; the main logger's key still has to match.
+- **A map of the parks near you in New log** (on a computer): under **Parks near you**, a small map with where you
+  are and each nearby park as a pin. Click one to use it; the parks in the park box are ringed. It's wider than a
+  park's map (about 50 km across) so the nearby parks fit, and its tiles are kept once fetched, as the park maps are.
 
 ### Fixed
 

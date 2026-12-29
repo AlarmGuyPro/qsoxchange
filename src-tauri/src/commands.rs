@@ -2916,6 +2916,12 @@ pub async fn map_at(state: State<'_, AppState>, latitude: f64, longitude: f64) -
     Ok(state.parks.map_at(latitude, longitude, &qrz_agent()).await)
 }
 
+/// The map of the area around a position, wider than a park's, for the parks near you in a new park log.
+#[tauri::command]
+pub async fn area_map(state: State<'_, AppState>, latitude: f64, longitude: f64) -> CmdResult<Option<crate::parks::ParkMap>> {
+    Ok(state.parks.map_at_zoom(latitude, longitude, crate::parks::AREA_ZOOM, &qrz_agent()).await)
+}
+
 /// A park near a position, and how far its listed position is.
 #[derive(Serialize)]
 pub struct NearPark {
