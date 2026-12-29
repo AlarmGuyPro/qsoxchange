@@ -26,7 +26,7 @@ async function park(browser, ref = "US-0034") {
   await typeAndTab(browser, "Your park", ref);
   await createLog(browser);
 }
-const PROMPT = /Spot yourself\?/i;
+const PROMPT = /Do you want to spot yourself\?/i;
 
 test("online: offered, posts once pressed, then the panel still works", async () => {
   const p = await pota();
@@ -65,7 +65,7 @@ test("a refusal is shown", async () => {
 });
 test("offline: not asked", async () => {
   const { browser } = await start({ QSOXCHANGE_TEST_POTA: "http://127.0.0.1:9" });
-  try { await park(browser); await wait(4000); assert.doesNotMatch(await pageText(browser), PROMPT); } finally { await stop(browser); }
+  try { await park(browser); await waitForText(browser, /POTA can't be reached just now/); assert.doesNotMatch(await pageText(browser), PROMPT); } finally { await stop(browser); }
 });
 test("already typing a call when the answer comes: a line, no window", async () => {
   const p = await pota(5000);
@@ -75,6 +75,27 @@ test("already typing a call when the answer comes: a line, no window", async () 
     await browser.$("//label[starts-with(normalize-space(.), 'Call')]//input").setValue("W4AAA");
     await waitForText(browser, /You're online: Spot me/);
     assert.doesNotMatch(await pageText(browser), PROMPT);
+  } finally { await stop(browser); p.close(); }
+});
+test("a second park log, with a call left typed in the one before: still asked, with the cursor in the window", async () => {
+  const p = await pota(700);
+  const { browser } = await start({ QSOXCHANGE_TEST_POTA: p.url });
+  try {
+    await park(browser);
+    await waitForText(browser, PROMPT);
+    await click(browser, "Not now");
+    await browser.$("//label[starts-with(normalize-space(.), 'Call')]//input").setValue("W4AAA");
+    await browser.execute(() => [...document.querySelectorAll("button")].find((b) => /^Log\b/.test(b.innerText.trim())).click());
+    await wait(400);
+    await browser.execute(() => [...document.querySelectorAll("[role=menuitem]")].find((b) => /^New log/.test(b.innerText.trim())).click());
+    await waitForText(browser, /Type of log/i);
+    await pickType(browser, "At a park (activating)");
+    await wait(1500);
+    await typeAndTab(browser, "Your park", "US-3949");
+    await createLog(browser);
+    await waitForText(browser, PROMPT);
+    await wait(300);
+    assert.match(await browser.execute(() => document.activeElement?.closest("label")?.innerText ?? ""), /kHz/);
   } finally { await stop(browser); p.close(); }
 });
 test("everyday log and summit log: not asked, not checked", async () => {

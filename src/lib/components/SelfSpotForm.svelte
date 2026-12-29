@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { api, errorText, generalMode, type LogView } from "$lib/api";
   import { isAusParks, isSiota, isWwbota, isWwff, isZlota, parkRefs } from "$lib/exchange";
 
@@ -47,6 +47,11 @@
       pick: Object.fromEntries(spottable.map((p) => [p, !only || only.includes(p)])),
     };
   });
+  let freqBox = $state<HTMLInputElement>();
+  // Not autofocus: a page honours that only once, and this window can open for each new log.
+  onMount(() => {
+    if (focus) freqBox?.focus();
+  });
   let freq = $state(start.freq);
   let mode = $state(start.mode);
   let comment = $state("");
@@ -74,8 +79,7 @@
 
 <div class="spotform">
   <div class="row">
-    <!-- svelte-ignore a11y_autofocus -->
-    <label>kHz <input class="mono" bind:value={freq} inputmode="decimal" autofocus={focus} /></label>
+    <label>kHz <input class="mono" bind:value={freq} inputmode="decimal" bind:this={freqBox} /></label>
     <label
       >Mode
       <select bind:value={mode}>

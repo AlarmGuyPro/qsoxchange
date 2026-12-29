@@ -89,7 +89,7 @@
   import ClusterPanel from "$lib/components/ClusterPanel.svelte";
   import ScorePanel, { PANEL_TITLES, TILE_ORDER_KEY, type PanelId } from "$lib/components/ScorePanel.svelte";
   import { bandOfKhz } from "$lib/bands";
-  import { parkRefs } from "$lib/exchange";
+  import { parkProgram, parkRefs } from "$lib/exchange";
   import { parkData } from "$lib/parks.svelte";
   import { hiddenKey, setViewMode, viewForLog, viewMode, VIEW_MODES } from "$lib/viewmode.svelte";
   import { AUTO_FETCH_EVERY_MS, AUTO_FETCH_GAP_MS, autoFetch, lastFetched, noteFetched } from "$lib/autofetch.svelte";
@@ -1270,16 +1270,25 @@
 
   /** The offer to spot yourself, when a park log is started with the internet there: the references to spot. */
   let selfSpot = $state<string[] | null>(null);
-  /** A new park log: if a spotting service can be reached, offer to spot yourself. Logging doesn't wait for the
+  /** What's being typed now: the call, or the box with the cursor in it (the field view keeps its call to itself). */
+  const typingNow = () =>
+    typedCall.trim() || (document.activeElement instanceof HTMLInputElement ? document.activeElement.value.trim() : "");
+  /** A new park log: if a spotting service can be reached, ask about spotting yourself. Logging doesn't wait for the
    * answer, and once it's under way the offer is only a line, not a window over the entry line. */
   async function offerSelfSpot() {
     if (view?.contest.number_rules !== "pota") return;
     const path = view.path;
-    const refs = await api.parkSpottable(parkRefs(view.setup.sent_number)).catch(() => []);
-    if (!refs.length || view?.path !== path) return;
-    // The field view keeps its call to itself: look at the box being typed in.
-    const typing = typedCall.trim() || (document.activeElement instanceof HTMLInputElement && document.activeElement.value.trim());
-    if (typing || view.qsos.length || document.querySelector("[role=dialog]"))
+    const parks = parkRefs(view.setup.sent_number);
+    // A call left on the entry line from the log before isn't logging under way.
+    const before = typingNow();
+    const refs = await api.parkSpottable(parks).catch(() => []);
+    if (view?.path !== path) return;
+    if (!refs.length) {
+      if (parks.some((p) => parkProgram(p) === "POTA")) say("POTA can't be reached just now: Spot me, under Park activation, when it can");
+      return;
+    }
+    const typing = typingNow();
+    if ((typing && typing !== before) || view.qsos.length)
       say("You're online: Spot me, under Park activation, tells the hunters you're on the air");
     else selfSpot = refs;
   }
@@ -3473,8 +3482,8 @@
     selfSpot = null;
     refocus();
   }}
-  <Modal title="Spot yourself?" onclose={close}>
-    <p class="selfspot">You're online. Let the hunters know you're on the air, once you're set up and have a clear frequency.</p>
+  <Modal title="Do you want to spot yourself?" top onclose={close}>
+    <p class="selfspot">You're online, so you can let the hunters know now. Nothing is posted until you press Spot.</p>
     <SelfSpotForm
       {view}
       radioKhz={rig.connected && rig.freq_hz != null ? rig.freq_hz / 1000 : null}
@@ -3484,7 +3493,7 @@
       focus
       onclose={close}
     />
-    <p class="selfspot muted">Not ready yet? Use <b>Spot me</b> under Park activation at any time.</p>
+    <p class="selfspot muted">You can still spot yourself later, with <b>Spot me</b> under Park activation.</p>
   </Modal>
 {/if}
 

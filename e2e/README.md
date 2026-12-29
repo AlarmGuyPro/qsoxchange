@@ -48,7 +48,7 @@ The screens at the end of each test are saved in `e2e/screenshots/`.
 | `03-summits.test.mjs` | 5, 6 | Summit tidied; My summit and Their summit; four stations (W4EEE and W4EEE/P as one); S2S; a mistyped summit flagged; dupes; the Everyday log strip; Hunt and Chase from the edit window; a bad summit refused |
 | `04-adif-gps.test.mjs` | 7, 8, 2 | MY_SOTA_REF and SOTA_REF out and back in; MY_SIG POTA and SIG_INFO for park-to-park; the grid from a plugged-in GPS |
 | `05-hunting.test.mjs` | 9 | Nothing looked up while Park spots is hidden; a typed call spotted on your band gets its park; a two-fer gets both parks; a spot on another band is offered, and a click takes it; an unspotted call gets none; POTA_REF in the ADIF. Spots come from `fixtures/pota_spots.json` through `QSOXCHANGE_TEST_SPOTS` |
-| `06-selfspot.test.mjs` | | A new park log offers to spot you when POTA answers; what's posted, only once Spot is pressed; a refused spot; offline, no offer; a call already being typed isn't covered; everyday and summit logs aren't asked. A stand-in for POTA's server, named by `QSOXCHANGE_TEST_POTA`, takes the spots, so none is real |
+| `06-selfspot.test.mjs` | | A new park log offers to spot you when POTA answers; what's posted, only once Spot is pressed; a refused spot; offline, a line and no window; a call being typed isn't covered, but one left from the log before doesn't stop the offer; everyday and summit logs aren't asked. A stand-in for POTA's server, named by `QSOXCHANGE_TEST_POTA`, takes the spots, so none is real |
 
 Export and import use the app's own commands rather than its file windows, which a test can't click.
 
