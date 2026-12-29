@@ -4,7 +4,7 @@ name: Hand-off test build
 
 on:
   push:
-    branches: [findname-testbuild]
+    branches: [map-testbuild]
   workflow_dispatch:
     inputs:
       only:
@@ -45,7 +45,7 @@ jobs:
       - name: Test build version
         shell: bash
         env:
-          TEST_TAG: findname3
+          TEST_TAG: map1
         run: |
           node -e '
             const fs = require("fs");
