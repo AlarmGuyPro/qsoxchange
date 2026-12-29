@@ -17,6 +17,7 @@
     makeSetup,
     onstart,
     onother,
+    onsettings,
     oncancel,
   }: {
     contests: ContestDef[];
@@ -28,6 +29,8 @@
     onstart: (setup: LogSetup, name: string) => Promise<void>;
     /** Any other log: open one, a contest, everyday logging. */
     onother: () => void;
+    /** Settings, with no log needed: a new phone is paired with the main logger there. */
+    onsettings?: () => void;
     /** Back to the log that's open, if there is one. */
     oncancel?: () => void;
   } = $props();
@@ -47,6 +50,11 @@
 
   let kind = $state<Kind>(recent[0]?.kind ?? "pota");
   let call = $state(untrack(() => callsign.toUpperCase()));
+  // A call entered in Settings from here, while the box is still empty.
+  $effect(() => {
+    const c = callsign.toUpperCase();
+    if (c && !untrack(() => call.trim())) call = c;
+  });
   let refText = $state("");
   let grid = $state("");
   /** A grid typed by hand: kept, whatever park is chosen. */
@@ -272,22 +280,33 @@
     return () => (current = false);
   });
 
+  let refBox = $state<HTMLInputElement>();
+  let callBox = $state<HTMLInputElement>();
+  let gridBox = $state<HTMLInputElement>();
+  /** What's missing, said beside Start, with its box brought into view. */
+  function missing(what: string, box?: HTMLInputElement) {
+    error = what;
+    box?.scrollIntoView({ block: "center" });
+    box?.focus({ preventScroll: true });
+  }
+
   async function start() {
     error = "";
     if (!contest) return (error = "This version has no park or summit log type.");
-    if (!call.trim()) return (error = "Enter your callsign.");
-    if (kind === "sota" && !summit) return (error = "Enter the summit you're activating, like VK2/HU-001.");
+    if (kind === "pota" && !sent) return missing("Choose the park you're at, or type it.", refBox);
+    if (kind === "sota" && !summit) return missing("Enter the summit you're activating, like VK2/HU-001.", refBox);
+    if (!call.trim()) return missing("Enter your callsign.", callBox);
     const problem = sentNumberProblem(contest, sent);
-    if (problem) return (error = problem);
-    // No GPS fix: the park's listed position, near enough to start with (it can be corrected in Settings).
-    let locator = grid.trim();
-    if (!isLocator(locator) && kind === "pota") {
-      const fromPark = await fromParks(refs);
-      if (fromPark) locator = fromPark.locator;
-    }
-    if (!isLocator(locator) || locator.length < 4) return (error = "Enter your grid locator (or press Find me), like QF56od.");
-    busy = true;
+    if (problem) return missing(problem, refBox);
+    busy = true; // Looking the park up can take a while on a weak signal.
     try {
+      // No GPS fix: the park's listed position, near enough to start with (it can be corrected in Settings).
+      let locator = grid.trim();
+      if (!isLocator(locator) && kind === "pota") {
+        const fromPark = await fromParks(refs);
+        if (fromPark) locator = fromPark.locator;
+      }
+      if (!isLocator(locator) || locator.length < 4) return missing("Enter your grid locator (or press Find me), like QF56od.", gridBox);
       const setup = makeSetup(contest);
       setup.start = new Date().toISOString();
       setup.station = { ...setup.station, callsign: call.trim().toUpperCase(), locator };
@@ -316,6 +335,7 @@
   <header>
     {#if oncancel}<button class="icon" onclick={oncancel} aria-label="Back to the log">‹</button>{/if}
     <h1>Start an activation</h1>
+    {#if onsettings}<button class="icon settings" onclick={onsettings} aria-label="Settings" title="Settings">⚙</button>{/if}
   </header>
 
   <div class="body">
@@ -385,6 +405,7 @@
       <span>{kind === "pota" ? "Your park or silo (or several)" : "Your summit"}</span>
       <input
         class="mono big"
+        bind:this={refBox}
         bind:value={refText}
         oninput={(e) => (refText = upper(e))}
         autocapitalize="characters"
@@ -433,12 +454,13 @@
     <div class="row">
       <label class="grow">
         <span>Your call</span>
-        <input class="mono" value={call} oninput={(e) => (call = upper(e))} autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="VK2ABC" />
+        <input class="mono" bind:this={callBox} value={call} oninput={(e) => (call = upper(e))} autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="VK2ABC" />
       </label>
       <label class="grow">
         <span>Grid</span>
         <input
           class="mono"
+          bind:this={gridBox}
           bind:value={grid}
           oninput={() => ((gridTyped = true), (gridFrom = ""))}
           autocomplete="off"
@@ -448,12 +470,11 @@
       </label>
     </div>
     {#if gridFrom}<p class="warn small-note">{gridFrom}</p>{:else if located}<p class="muted small-note">{located.label}</p>{/if}
-
-    {#if error}<p class="bad">{error}</p>{/if}
   </div>
 
   <footer>
-    <button class="go" onclick={start} disabled={busy || !sent}>{busy ? "Starting…" : `Start${sent ? ` at ${sent}` : ""}`}</button>
+    {#if error}<p class="bad" role="alert">{error}</p>{/if}
+    <button class="go" onclick={start} disabled={busy}>{busy ? "Starting…" : `Start${sent ? ` at ${sent}` : ""}`}</button>
     <button class="ghost" onclick={onother}>Another kind of log, or open one…</button>
   </footer>
   {#if mapFor}
@@ -748,7 +769,12 @@
   .warn {
     color: var(--warn);
   }
+  .settings {
+    margin-left: auto;
+    font-size: 1.4rem;
+  }
   .bad {
+    text-align: center;
     color: var(--bad);
     font-weight: 600;
     margin: 0;

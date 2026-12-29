@@ -18,6 +18,14 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   **Spot me** under Park activation, which does the same. If POTA can't be reached, a line says so instead, and
   logging never waits for the check.
 
+### Fixed
+
+- **The phone's Start an activation screen says what's missing.** Start did nothing, without a word, until a park was
+  chosen, and a missing call or grid was said further down the page than it might show. Now it's said beside Start,
+  with the box brought into view, and so is a log that couldn't be made.
+- **Settings from the phone's Start an activation screen** (⚙), so a new phone can be paired with the main logger
+  before its first log.
+
 ## [26.12.47] - 2026-12-30
 
 ### Added

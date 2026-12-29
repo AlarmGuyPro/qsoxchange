@@ -1242,12 +1242,25 @@
   let started = $state(false);
   let showQuick = $derived(fieldView && started && !quickHidden && (!view || quickStart));
 
-  async function quickCreate(setup: LogSetup, name: string) {
-    // Out in the field there's no choosing a database: the one used last, or a new one in the usual place.
+  /** Out in the field there's no choosing a database: the one used last, or a new one in the usual place. */
+  async function quickDatabase() {
     if (!database?.path) await openDatabase(database?.last_path ?? null, true);
-    if (!database?.path) return;
+  }
+
+  /** Settings from the quick start, before any log: pairing with the main logger needs the database open. */
+  async function quickSettings() {
+    await quickDatabase();
+    openSetup();
+  }
+
+  async function quickCreate(setup: LogSetup, name: string) {
+    await quickDatabase();
+    // The quick start covers the status line, so what went wrong is said on it.
+    if (!database?.path) throw new Error(notice || "Your database couldn't be opened.");
+    const before = view?.path;
     await createLog(setup, name);
-    if (view?.name === name) quickStart = false;
+    if (!view || view.path === before) throw new Error(notice || "The log couldn't be made.");
+    quickStart = false;
   }
 
   async function createLog(setup: LogSetup, name: string) {
@@ -2868,6 +2881,7 @@
         quickStart = false;
         if (database?.path) openLog();
       }}
+      onsettings={settings ? quickSettings : undefined}
       oncancel={view ? () => (quickStart = false) : undefined}
     />
   {/if}
