@@ -7,7 +7,7 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
-## [Unreleased]
+## [26.12.46] - 2026-12-29
 
 ### Added
 
@@ -22,10 +22,28 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   mults, the rate and the minutes since the last contact.
 - **Operator HUD** for a multi-operator station: each operator's contacts, last hour, rate, time on the air and share of
   it, and who's on now, in a small window kept on top.
+- **QRZ.com lookups on a phone**: the field view looks a call up as it's typed, as the desktop does (QRZ.com or
+  HamQTH, when set up), and shows the name, city and state and grid under it. Left blank, the name goes in the contact.
+- **A number row on a phone**: 1 to 0 and /, just above the entry line while a call or park is typed, one tap each with
+  any keyboard. Gboard shows no digits in a text box unless its own, taller number row is on. The tab bar steps aside
+  while typing, so the keyboard leaves more of the log in sight. Display › Number row above the keyboard turns it off.
+- **Updates on a phone**: QSOXchange looks for a new version when it starts (as Look for a new version, now in a
+  phone's About too, says) and says when one's out. About has **Check for updates**, and **Download (APK)** for a newer
+  one, which installs over this one and keeps your logs.
 
 ### Changed
 
 - **The activation summary's Save picture…** on a phone (it was Save to Downloads): it opens the Save as window.
+- **A call that doesn't look like one** (VK5IRJIBBERISH) isn't logged straight away on a phone: it says so, and a
+  second press logs it as it is, for a special one.
+- **On a phone, NEEDED and spotted alerts show under the header**, not over the call box, and stay under an open
+  window.
+
+### Fixed
+
+- **Back on a phone no longer closes QSOXchange**: it closes what's open, the latest first (a dialog, a sheet, the
+  menu), and from the Map, Spots or Info tab it comes back to the log. With nothing open, QSOXchange goes behind as
+  Home does, rather than closing mid-activation.
 
 ## [26.12.45] - 2026-12-29
 
