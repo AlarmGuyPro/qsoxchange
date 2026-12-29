@@ -44,6 +44,9 @@ const POTA_SPOT_HISTORY_URL: &str = "https://api.pota.app/spot/comments/";
 const WWFF_REF_URL: &str = "https://www.gma.rocks/api/ref/?";
 const TILE_URL: &str = "https://tile.openstreetmap.org";
 pub const MAP_ZOOM: u32 = 12;
+/// The map of the area around you in a new park log: one step out (about 50 km across), so the parks near you
+/// (within 25 km) fit on it.
+pub const AREA_ZOOM: u32 = 11;
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -370,32 +373,37 @@ impl Parks {
         }
     }
 
-    fn tile_path(&self, x: u32, y: u32) -> PathBuf {
-        self.dir.join("tiles").join(MAP_ZOOM.to_string()).join(x.to_string()).join(format!("{y}.png"))
+    fn tile_path(&self, zoom: u32, x: u32, y: u32) -> PathBuf {
+        self.dir.join("tiles").join(zoom.to_string()).join(x.to_string()).join(format!("{y}.png"))
     }
 
     /// The map kept for a park, if it has a position and its tiles are here.
     pub fn map(&self, reference: &str) -> Option<ParkMap> {
         let info = self.lookup(&[reference.to_string()]).pop()??;
-        self.map_of(info.latitude?, info.longitude?, false)
+        self.map_of(info.latitude?, info.longitude?, MAP_ZOOM, false)
     }
 
     /// The map around any position (a silo, a summit, where you are): the tiles not kept yet fetched first, if
     /// there's internet. Without them, what's kept, with blanks.
     pub async fn map_at(&self, lat: f64, lon: f64, agent: &str) -> Option<ParkMap> {
+        self.map_at_zoom(lat, lon, MAP_ZOOM, agent).await
+    }
+
+    /// The same, at another zoom (`AREA_ZOOM`, say).
+    pub async fn map_at_zoom(&self, lat: f64, lon: f64, zoom: u32, agent: &str) -> Option<ParkMap> {
         let client = crate::http::builder().user_agent(agent).timeout(TIMEOUT).build().unwrap_or_default();
-        self.fetch_tiles(&client, lat, lon).await;
-        self.map_of(lat, lon, true)
+        self.fetch_tiles(&client, lat, lon, zoom).await;
+        self.map_of(lat, lon, zoom, true)
     }
 
     /// The 3 × 3 tiles around a position, from those kept: all of them, or (`gaps`) what's there.
-    fn map_of(&self, lat: f64, lon: f64, gaps: bool) -> Option<ParkMap> {
-        let (px, py) = world_pixel(lat, lon, MAP_ZOOM);
+    fn map_of(&self, lat: f64, lon: f64, zoom: u32, gaps: bool) -> Option<ParkMap> {
+        let (px, py) = world_pixel(lat, lon, zoom);
         let (tx, ty) = ((px / 256.0).floor() as u32, (py / 256.0).floor() as u32);
         let mut tiles = Vec::new();
         for (col, x) in (tx.saturating_sub(1)..=tx + 1).enumerate() {
             for (row, y) in (ty.saturating_sub(1)..=ty + 1).enumerate() {
-                let Ok(png) = std::fs::read(self.tile_path(x, y)) else {
+                let Ok(png) = std::fs::read(self.tile_path(zoom, x, y)) else {
                     if gaps {
                         continue;
                     }
@@ -409,7 +417,7 @@ impl Parks {
         if tiles.is_empty() {
             return None;
         }
-        Some(ParkMap { tiles, x: (px - left) / 768.0, y: (py - top) / 768.0, left, top, zoom: MAP_ZOOM })
+        Some(ParkMap { tiles, x: (px - left) / 768.0, y: (py - top) / 768.0, left, top, zoom })
     }
 
     /// Look the references up online, and keep what's found and the tiles for its map. Each one's result: what was
@@ -435,7 +443,7 @@ impl Parks {
                 Ok(info) => {
                     self.remember(&info);
                     if let (Some(lat), Some(lon)) = (info.latitude, info.longitude) {
-                        self.fetch_tiles(&client, lat, lon).await;
+                        self.fetch_tiles(&client, lat, lon, MAP_ZOOM).await;
                     }
                     out.push(Ok(info));
                 }
@@ -446,16 +454,16 @@ impl Parks {
     }
 
     /// The 3 × 3 tiles around a position that aren't kept yet. One that won't download is left out of the map.
-    async fn fetch_tiles(&self, client: &reqwest::Client, lat: f64, lon: f64) {
-        let (px, py) = world_pixel(lat, lon, MAP_ZOOM);
+    async fn fetch_tiles(&self, client: &reqwest::Client, lat: f64, lon: f64, zoom: u32) {
+        let (px, py) = world_pixel(lat, lon, zoom);
         let (tx, ty) = ((px / 256.0).floor() as u32, (py / 256.0).floor() as u32);
         for x in tx.saturating_sub(1)..=tx + 1 {
             for y in ty.saturating_sub(1)..=ty + 1 {
-                let path = self.tile_path(x, y);
+                let path = self.tile_path(zoom, x, y);
                 if path.exists() {
                     continue;
                 }
-                let url = format!("{TILE_URL}/{MAP_ZOOM}/{x}/{y}.png");
+                let url = format!("{TILE_URL}/{zoom}/{x}/{y}.png");
                 let Ok(resp) = client.get(&url).send().await.and_then(|r| r.error_for_status()) else { continue };
                 let Ok(bytes) = resp.bytes().await else { continue };
                 if let Some(parent) = path.parent() {
