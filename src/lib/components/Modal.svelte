@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { isMobile } from "$lib/platform";
+  import { onBack } from "$lib/backstack";
 
   let {
     title,
@@ -58,6 +59,12 @@
     head.addEventListener("pointerup", up);
     head.addEventListener("pointercancel", up);
   }
+
+  // A phone's Back closes the window, as Escape does on a computer (not the app).
+  $effect(() => {
+    if (inline) return;
+    return onBack(() => onclose());
+  });
 
   function onkeydown(e: KeyboardEvent) {
     if (inline) return;

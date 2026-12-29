@@ -1,7 +1,7 @@
 // The field view's call-box commands: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describeFieldCommands, multipleCalls, parseFieldCommand, type FieldContext } from "../src/lib/fieldcmd.ts";
+import { describeFieldCommands, looksLikeCall, multipleCalls, parseFieldCommand, type FieldContext } from "../src/lib/fieldcmd.ts";
 
 const ctx: FieldContext = {
   bands: ["160m", "80m", "40m", "20m", "15m", "10m", "6m", "2m", "70cm"],
@@ -148,4 +148,13 @@ test("bands above 1 GHz by their frequency, when the log takes them", () => {
   // Or by their frequency, as Cabrillo names them.
   assert.deepEqual(parse("1.2g", { bands: ["2m", "70cm", "1.2G", "10G"] }), [{ kind: "band", band: "1.2G" }]);
   assert.deepEqual(parse("10GHz", { bands: ["2m", "70cm", "1.2G", "10G"] }), [{ kind: "band", band: "10G" }]);
+});
+
+test("a call's shape: real ones pass, gibberish run on after a call doesn't", () => {
+  for (const c of ["VK5IR", "vk2abc/p", "ZL1ABC", "2E0ABC", "3D2AG/P", "VK9/VK2ABC", "K/VK2ABC/QRP", "VK100WIA", "4U1ITU", "J28XX", "E7AB", "W1AW/MM"]) {
+    assert.ok(looksLikeCall(c), c);
+  }
+  for (const c of ["VK5IRJIBBERISH", "VK5IR JUNK", "20M", "HELLO", "12345", "VK", "ABC1"]) {
+    assert.ok(!looksLikeCall(c), c);
+  }
 });

@@ -4,7 +4,7 @@
   import Brand from "./Brand.svelte";
   import Modal from "./Modal.svelte";
   import ReportIssue from "./ReportIssue.svelte";
-  import { checkForUpdate, restartNow, reviewUpdate, STORE_BUILD, updates } from "$lib/updates.svelte";
+  import { checkForUpdate, checkPhoneUpdate, restartNow, reviewUpdate, STORE_BUILD, updates } from "$lib/updates.svelte";
   import { save } from "@tauri-apps/plugin-dialog";
   import { api, errorText } from "$lib/api";
 
@@ -125,8 +125,13 @@
       {:else if STORE_BUILD}
         <span class="small">New versions come from the Microsoft Store, which installs them by itself.</span>
       {:else if isMobile}
-        <!-- No updater on Android: a new version is a new APK, installed over this one. -->
-        <button onclick={() => openUrl(`${github}/releases/latest`)}>Newest version (APK)…</button>
+        <!-- No updater on Android: a new version is a new APK, downloaded and installed over this one. -->
+        {#if updates.phone}
+          <button class="primary" onclick={() => openUrl(updates.phone!.apk)} title="Download it in your browser, then open it to install it over this one: your logs stay">Download {updates.phone.version} (APK)</button>
+        {:else}
+          <button onclick={() => checkPhoneUpdate(false)} disabled={updates.checking}>{updates.checking ? "Looking…" : "Check for updates"}</button>
+        {/if}
+        <button onclick={() => openUrl(`${github}/releases/latest`)} title="The newest release on GitHub, with what's new in it">What's new…</button>
       {:else}
         <button onclick={() => checkForUpdate(false)} disabled={updates.checking}>
           {updates.checking ? "Looking…" : "Check for updates"}
@@ -135,7 +140,7 @@
       {#if updates.message}<span class:bad={updates.error}>{updates.message}</span>{/if}
     </div>
     {#if updates.available?.body}<p class="notes small">{plainNotes(updates.available.body)}</p>{/if}
-    {#if oncheckupdates && !STORE_BUILD && !isMobile}
+    {#if oncheckupdates && !STORE_BUILD}
       <label class="check small">
         <input type="checkbox" checked={checkUpdates} onchange={(e) => oncheckupdates(e.currentTarget.checked)} />
         Look for a new version when QSOXchange starts

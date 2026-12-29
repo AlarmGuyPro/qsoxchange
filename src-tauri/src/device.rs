@@ -38,6 +38,20 @@ pub fn keep_awake<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<(), String
     }
 }
 
+/// QSOXchange behind the other apps, as Home does (Back with nothing open to close): nothing on a computer.
+pub fn to_back<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        app.state::<Device<R>>().0.run_mobile_plugin::<()>("toBack", serde_json::json!({})).map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(())
+    }
+}
+
 /// The phone's own font size as a scale (1 is the standard size): 1 on a computer.
 pub fn font_scale<R: Runtime>(app: &AppHandle<R>) -> f64 {
     #[cfg(target_os = "android")]

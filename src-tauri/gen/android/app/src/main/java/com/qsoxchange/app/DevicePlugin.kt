@@ -33,6 +33,14 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(JSObject().put("scale", activity.resources.configuration.fontScale.toDouble()))
   }
 
+  /** QSOXchange behind the other apps, as Home does: Back with nothing open to close (lib/backstack.ts), rather than
+   * closing it mid-activation. */
+  @Command
+  fun toBack(invoke: Invoke) {
+    activity.moveTaskToBack(true)
+    invoke.resolve()
+  }
+
   /** Android's version (its API level): 37 is Android 17, the first to ask before an app reaches the home network. */
   @Command
   fun sdk(invoke: Invoke) {

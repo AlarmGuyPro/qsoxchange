@@ -23,6 +23,7 @@
     type Qso,
     type QsoInput,
     type QsoRow,
+    type QrzInfo,
     type Spot,
   } from "$lib/api";
   import { bandOfKhz, parseFreqKhz } from "$lib/bands";
@@ -43,7 +44,8 @@
   const ACCENTS: [string, number | null][] = [["Amber", null], ["Green", 140], ["Teal", 180], ["Blue", 215], ["Violet", 275], ["Red", 0]];
   import { parkRefs } from "$lib/exchange";
   import { isMobile } from "$lib/platform";
-  import { describeFieldCommands, FIELD_HELP, multipleCalls, parseFieldCommand, type FieldCommand } from "$lib/fieldcmd";
+  import { onBack } from "$lib/backstack";
+  import { describeFieldCommands, FIELD_HELP, looksLikeCall, multipleCalls, parseFieldCommand, type FieldCommand } from "$lib/fieldcmd";
   import { isAusParks, isSiota, parkProgram } from "$lib/exchange";
 
   /** The log on a phone or tablet, out in the field: a big entry card (call, their park or summit, reports, band and
@@ -61,6 +63,7 @@
     onpark,
     onmenu,
     onsettings,
+    qrzEnabled = false,
     onnew,
     onsave,
     clusterSpots = [],
@@ -81,6 +84,8 @@
     /** The Log menu (new, open, export, share), opened under the button. */
     onmenu: (e: MouseEvent) => void;
     onsettings: () => void;
+    /** QRZ.com (or HamQTH) is set up: a call is looked up as it's typed, for the name and where. */
+    qrzEnabled?: boolean;
     /** Start another activation (the quick start). */
     onnew?: () => void;
     /** A contact changed (a NOTE added to it): as the edit window saves it. */
@@ -249,9 +254,11 @@
       rcvd_nr: "",
       rcvd_exch: theirRef.trim(),
       sent_exch: "",
-      rcvd_locator: check?.known_locator ?? "",
-      name: name.trim() || check?.known_name || "",
+      rcvd_locator: check?.known_locator || ownQrz?.grid || "",
+      name: name.trim() || check?.known_name || ownQrz?.name || "",
       qth: "",
+      // For WAS: QRZ.com's state for this call, as the desktop keeps it.
+      state: ownQrz?.state ?? "",
       comment: comment.trim(),
       power,
       operator,
@@ -331,6 +338,60 @@
   }
 
   /** The screen kept on through an activation (as long as QSOXchange is in front): a choice kept on this device. */
+  /** QSOXchange's own number row, above the entry line while a call or park is typed: one tap for a digit or the
+   * slash with any keyboard (Gboard shows none in a text box unless its own taller number row is switched on). */
+  const NUMROW_KEY = "qsoxchange.field.numrow";
+  let numRow = $state(
+    (() => {
+      try {
+        return localStorage.getItem(NUMROW_KEY) !== "0";
+      } catch {
+        return true;
+      }
+    })(),
+  );
+  $effect(() => {
+    const on = numRow;
+    try {
+      localStorage.setItem(NUMROW_KEY, on ? "1" : "0");
+    } catch {
+      // Not kept: it's on again next time.
+    }
+  });
+  /** The box the number row types into: the call's or the park's, while it has the keyboard. */
+  let numFor = $state<HTMLInputElement | null>(null);
+  function numFocus(e: FocusEvent) {
+    numFor = e.currentTarget as HTMLInputElement;
+  }
+  function numBlur(e: FocusEvent) {
+    const el = e.currentTarget;
+    // A moment later: a tap on the row itself keeps the box focused (see numKey), and another box may have it now.
+    setTimeout(() => {
+      if (numFor === el && document.activeElement !== el) numFor = null;
+    }, 150);
+  }
+  /** Type `key` into the box where its cursor is, as the keyboard would (its input handler tidies it). */
+  function numKey(e: PointerEvent, key: string) {
+    e.preventDefault();
+    const el = numFor;
+    if (!el) return;
+    const from = el.selectionStart ?? el.value.length;
+    const to = el.selectionEnd ?? from;
+    el.setRangeText(key, from, to, "end");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  const NUM_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "/"];
+  /** The keyboard's up: the page is made shorter by its height (MainActivity), so the window is well under the
+   * screen's. A box can keep the focus with the keyboard put away (Back does that). */
+  let keyboardUp = $state(false);
+  onMount(() => {
+    const look = () => (keyboardUp = innerHeight < screen.height * 0.75);
+    look();
+    addEventListener("resize", look);
+    return () => removeEventListener("resize", look);
+  });
+  let typing = $derived(!!numFor && keyboardUp);
+
   const AWAKE_KEY = "qsoxchange.field.awake";
   let awake = $state(
     (() => {
@@ -556,6 +617,35 @@
     return () => clearTimeout(timer);
   });
   const shown = $derived(checkedFor === call.trim() ? check : null);
+
+  // QRZ.com (or HamQTH), as the desktop's entry line does: looked up soon after typing stops, for the name and where.
+  let qrz = $state<QrzInfo | null>(null);
+  let qrzFor = $state("");
+  let qrzError = $state("");
+  $effect(() => {
+    const c = call.trim().toUpperCase();
+    qrz = null;
+    qrzError = "";
+    if (!qrzEnabled || !looksLikeCall(c) || untrack(() => cmds)) return;
+    const timer = setTimeout(async () => {
+      try {
+        const info = await api.qrzLookup(c);
+        if (c !== untrack(() => call.trim().toUpperCase())) return;
+        qrz = info;
+        qrzFor = c;
+        if (!info) qrzError = "not on QRZ.com";
+      } catch (e) {
+        if (c === untrack(() => call.trim().toUpperCase())) qrzError = errorText(e);
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  });
+  /** QRZ's answer for the call in the box now (not one typed before it). */
+  const ownQrz = $derived(qrz && qrzFor === call.trim().toUpperCase() ? qrz : null);
+  const qrzPlace = $derived(ownQrz ? [ownQrz.city, ownQrz.state].filter(Boolean).join(", ") : "");
+
+  /** A call that doesn't look like one (VK5IRJIBBERISH): asked about once, then logged as it is if Log's pressed again. */
+  let oddAsked = $state("");
   const country = $derived(shown?.dx?.country.country ?? shown?.place?.country ?? "");
 
   /** The last contacts logged here (one, or several typed at once), for a moment: Undo takes them out again. */
@@ -621,6 +711,11 @@
     }
     if (shown?.result.invalid) {
       error = shown.result.invalid;
+      return;
+    }
+    if (!looksLikeCall(c) && oddAsked !== c.toUpperCase()) {
+      oddAsked = c.toUpperCase();
+      error = `${c.toUpperCase()} doesn't look like a call. Check it, or press ⬆ again to log it as it is.`;
       return;
     }
     busy = true;
@@ -731,6 +826,21 @@
   /** On a phone, one pane at a time; on a tablet, the log and the side pane (activation or spots) together. */
   let tab = $state<"log" | "activation" | "spots" | "map">("log");
   const side = $derived(tab === "spots" ? "spots" : tab === "map" ? "map" : "activation");
+  // Back from another tab (the map zoomed in, the spots) comes back to the log, rather than leaving the app.
+  $effect(() => {
+    if (tab === "log") return;
+    return onBack(() => (tab = "log"));
+  });
+  // And closes a sheet that's open: the field commands, a contact held, the band and mode picker.
+  $effect(() => {
+    if (help) return onBack(() => (help = false));
+  });
+  $effect(() => {
+    if (held) return onBack(() => (held = null));
+  });
+  $effect(() => {
+    if (picker) return onBack(() => (picker = false));
+  });
 
   /** The activation's place for the map: its first park or silo with a position, or its summit. */
   let place = $state<{ latitude: number; longitude: number; label: string } | null>(null);
@@ -955,7 +1065,10 @@
             {#if shown.result.dupe}<span class="bad">Dupe: worked on {band} {mode} already</span>
             {:else if shown.previous.length}<span class="warn">Worked {shown.previous.length}× before</span>{/if}
             {#if country}<span>{country}</span>{/if}
-            {#if shown.known_name}<b>{shown.known_name}</b>{/if}
+            {#if shown.known_name}<b>{shown.known_name}</b>{:else if ownQrz?.name}<b title="From QRZ.com">{ownQrz.name}</b>{/if}
+            {#if qrzPlace}<span title="From QRZ.com">{qrzPlace}</span>{/if}
+            {#if ownQrz?.grid}<span class="muted mono" title="Grid square, from QRZ.com">{ownQrz.grid}</span>{/if}
+            {#if qrzError && qrzEnabled}<span class="muted" title="The QRZ.com lookup">{qrzError}</span>{/if}
             {#if shown.call_note}<span class="callnote" title="Your note about this station">📝 {shown.call_note}</span>{/if}
             {#if shown.result.distance_km != null}<span class="muted">{Math.round(shown.result.distance_km)} km</span>{/if}
             {#if shown.result.warning}<span class="warn">{shown.result.warning}</span>{/if}
@@ -964,6 +1077,13 @@
           {/if}
         </div>
 
+        {#if numRow && typing}
+          <div class="numrow" role="group" aria-label="Numbers">
+            {#each NUM_KEYS as k (k)}
+              <button type="button" tabindex="-1" onpointerdown={(e) => numKey(e, k)}>{k}</button>
+            {/each}
+          </div>
+        {/if}
         <div class="entry">
           <label class="callbox">
             <span>Their call</span>
@@ -972,6 +1092,8 @@
               class="mono call"
               value={call}
               oninput={tidyCall}
+              onfocus={numFocus}
+              onblur={numBlur}
               autocapitalize="characters"
               autocomplete="off"
               autocorrect="off"
@@ -995,6 +1117,8 @@
                 class="mono"
                 value={theirRef}
                 oninput={tidyRef}
+                onfocus={numFocus}
+                onblur={numBlur}
                 autocapitalize="characters"
                 autocomplete="off"
                 spellcheck="false"
@@ -1124,6 +1248,10 @@
             />
           </div>
           <label class="awake">
+            <input type="checkbox" bind:checked={numRow} />
+            <span><b>Number row above the keyboard</b>{" "}<span class="muted">while typing a call or a park: 1 to 0 and /, one tap each, with any keyboard. Gboard's own number row (Gboard › Preferences › Number row) can then stay off, which keeps the keyboard shorter.</span></span>
+          </label>
+          <label class="awake">
             <input type="checkbox" bind:checked={awake} />
             <span><b>Keep the screen on</b>{" "}<span class="muted">while QSOXchange is in front: no unlocking between contacts. Off saves the battery.</span></span>
           </label>
@@ -1147,7 +1275,8 @@
     </section>
   </div>
 
-  <nav class="tabs" aria-label="Show">
+  <!-- Out of the way while a call or park is typed: the keyboard's up, and the room is the log's. -->
+  <nav class="tabs" class:typing aria-label="Show">
     <button class:on={tab === "log"} onclick={() => (tab = "log")}>Log</button>
     <button class:on={tab === "activation"} onclick={() => (tab = "activation")}>{activation ? "Activation" : "Info"}</button>
     <button class:on={tab === "spots"} onclick={() => (tab = "spots")}>Spots</button>
@@ -1811,6 +1940,30 @@
     display: flex;
     gap: 8px;
     align-items: flex-end;
+  }
+  nav.tabs.typing {
+    display: none;
+  }
+  .numrow {
+    display: grid;
+    grid-template-columns: repeat(11, 1fr);
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+  .numrow button {
+    min-height: 38px;
+    padding: 0;
+    font: inherit;
+    font-size: 1.05rem;
+    font-weight: 700;
+    border-radius: 6px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--fg);
+    touch-action: manipulation;
+  }
+  .numrow button:active {
+    background: var(--hover);
   }
   .entry .rst {
     flex: 0 0 3.6em;

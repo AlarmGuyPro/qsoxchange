@@ -222,14 +222,19 @@ export function describeFieldCommands(cmds: FieldCommand[], now = new Date()): s
     .join(", ");
 }
 
+// A prefix (VK, W, 2E, 3D, E7), its district's digits, and the suffix's letters; /P and the like after, a country's
+// prefix before (VK/ZL1ABC). So 20M is a band, not a call, and VK5IRJIBBERISH isn't one.
+const CALL = /^(?:[A-Z0-9]{1,4}\/)?(?:[A-Z]{1,2}|\d[A-Z]{1,2}|[A-Z]\d)\d{1,4}[A-Z]{1,4}(?:\/[A-Z0-9]{1,4})?$/;
+
+/** Whether `text` has a callsign's shape. A special one that doesn't (a long special-event suffix) can still be logged:
+ * the field view asks once. */
+export const looksLikeCall = (text: string) => CALL.test(text.trim().toUpperCase());
+
 /** Several calls typed at once, with commas (VK3ABC,ZL1XYZ): each one, or null if it isn't that. Each must look like a
  * call. */
 export function multipleCalls(text: string): string[] | null {
   const parts = text.split(",").map((p) => p.trim().toUpperCase());
   if (parts.length < 2) return null;
-  // A prefix (VK, W, 2E, 3D, E7), its district's digits, and the suffix's letters; /P and the like after, a
-  // country's prefix before (VK/ZL1ABC). So 20M is a band, not a call.
-  const call = /^(?:[A-Z0-9]{1,4}\/)?(?:[A-Z]{1,2}|\d[A-Z]{1,2}|[A-Z]\d)\d{1,4}[A-Z]{1,4}(?:\/[A-Z0-9]{1,4})?$/;
   const calls = parts.filter(Boolean);
-  return calls.length >= 2 && calls.every((c) => call.test(c)) ? calls : null;
+  return calls.length >= 2 && calls.every((c) => CALL.test(c)) ? calls : null;
 }

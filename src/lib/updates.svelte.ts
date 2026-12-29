@@ -5,8 +5,9 @@
 import { isMobile } from "$lib/platform";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { errorText } from "$lib/api";
-import { offered, skippedVersion, skipVersion, stillShown } from "$lib/updateskip";
+import { getVersion } from "@tauri-apps/api/app";
+import { api, errorText } from "$lib/api";
+import { isNewer, offered, skippedVersion, skipVersion, stillShown } from "$lib/updateskip";
 
 /** The Microsoft Store's build (VITE_QSOX_STORE=1 when it's built): the Store updates it, so it never looks to GitHub
  * and never installs an update itself (it couldn't: the Store's install folder is read-only). */
@@ -29,6 +30,8 @@ export const updates = $state<{
   reviewing: boolean;
   /** Installed, waiting for a restart to start it (not on Windows, which restarts by itself). */
   installed: boolean;
+  /** On a phone (no updater): a newer version found, and its APK to download. */
+  phone: { version: string; apk: string } | null;
 }>({
   available: null,
   checking: false,
@@ -38,7 +41,38 @@ export const updates = $state<{
   error: false,
   reviewing: false,
   installed: false,
+  phone: null,
 });
+
+/** The releases on GitHub, where a phone's new APK is. */
+export const RELEASES = "https://github.com/ezypezy22/qsoxchange/releases";
+
+/** On a phone, which has no updater: look for a newer version (the newest release's, as the desktop's updater reads
+ * it), and keep its APK to download. `quiet` (at startup) says nothing unless one is found, and passes over a version
+ * that was skipped. The version found, or null. */
+export async function checkPhoneUpdate(quiet: boolean): Promise<string | null> {
+  if (updates.checking) return updates.phone?.version ?? null;
+  updates.checking = true;
+  if (!quiet) updates.message = "";
+  try {
+    const [latest, mine] = await Promise.all([api.latestVersion(), getVersion()]);
+    const newer = isNewer(latest, mine) && (!quiet || offered(latest, skippedVersion()));
+    updates.phone = newer ? { version: latest, apk: `${RELEASES}/download/v${latest}/QSOXchange_${latest}_android-arm64.apk` } : null;
+    if (!quiet) {
+      updates.message = newer ? `QSOXchange ${latest} is out: Download the APK, then open it to install it over this one (your logs stay).` : "This is the latest version.";
+      updates.error = false;
+    }
+    return newer ? latest : null;
+  } catch (e) {
+    if (!quiet) {
+      updates.message = `Couldn't look for updates: ${errorText(e)}`;
+      updates.error = true;
+    }
+    return null;
+  } finally {
+    updates.checking = false;
+  }
+}
 
 /** Show the new version's release notes, with Update now and Not now. */
 export function reviewUpdate() {

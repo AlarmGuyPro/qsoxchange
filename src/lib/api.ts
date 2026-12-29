@@ -1614,6 +1614,10 @@ export const api = {
   /** On a phone: a file written to share, saved into Downloads/QSOXchange; where it went. */
   saveToDownloads: (path: string, name: string, mime: string) => invoke<string>("save_to_downloads", { path, name, mime }),
   /** A file written to share, saved where the user chooses in the phone's Save as window: where, or null if closed. */
+  /** QSOXchange behind the other apps, as Home does (a phone's Back with nothing open). */
+  appToBack: () => invoke<void>("app_to_back"),
+  /** The newest release's version (a phone's update check: it has no updater). */
+  latestVersion: () => invoke<string>("latest_version"),
   saveAs: (path: string, name: string, mime: string) => invoke<string | null>("save_as", { path, name, mime }),
   /** On a phone: a file chosen in the open window (content://), copied where it can be read; its path. */
   copyIn: (uri: string) => invoke<string>("copy_in", { uri }),

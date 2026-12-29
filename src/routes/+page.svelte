@@ -80,6 +80,7 @@
     fillView,
   } from "$lib/api";
   import { POTA_UPLOAD_ALLOWED } from "$lib/pota";
+  import { onBack } from "$lib/backstack";
   import RoleBanner from "$lib/components/RoleBanner.svelte";
   import EntryLine from "$lib/components/EntryLine.svelte";
   import BandSpectrum from "$lib/components/BandSpectrum.svelte";
@@ -125,7 +126,7 @@
   import { spotAllowed } from "$lib/spotfilter";
   import { rowMax, rowMin, watch, within } from "$lib/tilemin";
   import { bandLock, multiSingle } from "$lib/bandrule";
-  import { checkForUpdate, restartNow, reviewUpdate, updates } from "$lib/updates.svelte";
+  import { checkForUpdate, checkPhoneUpdate, restartNow, reviewUpdate, updates } from "$lib/updates.svelte";
   import { fieldView, isMobile } from "$lib/platform";
   import { readable, saveOnPhone } from "$lib/phonefiles";
   import FieldView from "$lib/components/FieldView.svelte";
@@ -193,6 +194,10 @@
   let spectrum: BandSpectrum | undefined = $state();
   /** The title bar's drop-downs: which is open, and where it hangs (under its button). */
   let menuOpen = $state<"log" | "view" | "more" | null>(null);
+  // A phone's Back closes the menu (not the app).
+  $effect(() => {
+    if (menuOpen) return onBack(() => (menuOpen = null));
+  });
   let menuAt = $state({ x: 0, y: 0 });
 
   // ---- The title bar in a narrow window: what doesn't fit goes into More ▾, rather than under the readouts. ----
@@ -317,6 +322,13 @@
    * Install, Not now and Skip this version. Not in the middle of a contest: there it's only mentioned, beside the
    * Update button. */
   async function lookForUpdate() {
+    // A phone: no updater, so it's said, and About has the APK.
+    if (isMobile) {
+      const before = updates.phone?.version;
+      const found = await checkPhoneUpdate(true);
+      if (found && found !== before) say(`QSOXchange ${found} is out: ☰ › About has the APK`);
+      return;
+    }
     const before = updates.available?.version;
     const found = await checkForUpdate(true);
     if (!found || found.version === before) return;
@@ -2711,6 +2723,7 @@
       onpark={joined ? undefined : moveTo}
       onmenu={(e) => toggleMenu("log", e)}
       onsettings={openSetup}
+      qrzEnabled={!!(settings?.qrz.enabled || settings?.qrz.hamqth)}
       onnew={() => ((quickStart = true), (quickHidden = false))}
       onsave={saveQso}
       clusterSpots={visibleSpots}
@@ -3343,7 +3356,7 @@
 {/if}
 {#if spottedAlert}
   {@const s = spottedAlert}
-  <div class="spotted-alert" role="alert">
+  <div class="spotted-alert" class:up={fieldView} role="alert">
     <button
       class="sbody"
       onclick={() => {
@@ -3361,7 +3374,7 @@
 {/if}
 {#if neededAlert && !spottedAlert}
   {@const n = neededAlert}
-  <div class="spotted-alert" role="alert">
+  <div class="spotted-alert" class:up={fieldView} role="alert">
     <button
       class="sbody"
       onclick={() => {
@@ -3862,6 +3875,15 @@
     background: linear-gradient(180deg, #d63a1f, #a81c0a);
     color: #fff;
     box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
+  }
+  /* On a phone, under the header: at the foot it covered the call box, just above the keyboard. */
+  .spotted-alert.up {
+    top: calc(env(safe-area-inset-top, 0px) + 96px);
+    bottom: auto;
+    right: 50%;
+    transform: translateX(50%);
+    /* Under a window that's open (About, Settings: theirs is 10), not over what it shows. */
+    z-index: 5;
   }
   .spotted-alert .sbody {
     all: unset;

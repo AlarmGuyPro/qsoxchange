@@ -1,7 +1,7 @@
 // A skipped update isn't offered again by the quiet checks, and the next one is: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { offered, skippedVersion, skipVersion, stillShown, type SkipStore } from "../src/lib/updateskip.ts";
+import { offered, skippedVersion, skipVersion, stillShown, type SkipStore, isNewer } from "../src/lib/updateskip.ts";
 
 function memory(): SkipStore {
   const m = new Map<string, string>();
@@ -42,4 +42,13 @@ test("a skipped version About has shown stays shown through the quiet checks", (
   assert.equal(stillShown(true, "26.12.44", "26.12.43", "26.12.43"), false);
   // About's own check sets what it found.
   assert.equal(stillShown(false, "26.12.43", "26.12.43", "26.12.43"), false);
+});
+
+test("a newer version is newer part by part, as numbers", () => {
+  assert.ok(isNewer("26.12.46", "26.12.45"));
+  assert.ok(isNewer("27.1.1", "26.12.45"));
+  assert.ok(isNewer("26.12.100", "26.12.45"));
+  assert.ok(!isNewer("26.12.45", "26.12.45"));
+  assert.ok(!isNewer("26.12.9", "26.12.45"));
+  assert.ok(isNewer("v26.12.46", "26.12.45"));
 });

@@ -3313,6 +3313,29 @@ pub fn save_to_downloads(app: AppHandle, path: String, name: String, mime: Strin
     Ok(crate::share::save_to_downloads(&app, &path, &name, &mime)?)
 }
 
+/// The newest release's version, from the same latest.json the desktop's updater reads: for a phone, which has no
+/// updater (a new version is a new APK).
+#[tauri::command]
+pub async fn latest_version() -> CmdResult<String> {
+    const URL: &str = "https://github.com/ezypezy22/qsoxchange/releases/latest/download/latest.json";
+    let r = shared_http().get(URL).send().await.map_err(|e| crate::http::describe("GitHub", e))?;
+    if !r.status().is_success() {
+        return Err(format!("GitHub answered {} for the newest release", r.status().as_u16()));
+    }
+    let v: serde_json::Value = r.json().await.map_err(|e| crate::http::describe("GitHub", e))?;
+    v["version"]
+        .as_str()
+        .map(|s| s.trim_start_matches('v').to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "The newest release doesn't say its version".into())
+}
+
+/// QSOXchange behind the other apps, as Home does: a phone's Back with nothing open to close.
+#[tauri::command]
+pub fn app_to_back(app: AppHandle) -> CmdResult<()> {
+    crate::device::to_back(&app)
+}
+
 /// A file written to share (by share_path), saved where the user chooses in the phone's Save as window: where it went,
 /// or None if they closed it without saving.
 #[tauri::command(async)]
