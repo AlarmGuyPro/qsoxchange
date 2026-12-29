@@ -338,7 +338,7 @@
   }
 
   /** The screen kept on through an activation (as long as QSOXchange is in front): a choice kept on this device. */
-  /** QSOXchange's own number row, above the entry line while a call or park is typed: one tap for a digit or the
+  /** QSOXchange's own number row, under the entry line (between it and the keyboard) while a call or park is typed: one tap for a digit or the
    * slash with any keyboard (Gboard shows none in a text box unless its own taller number row is switched on). */
   const NUMROW_KEY = "qsoxchange.field.numrow";
   let numRow = $state(
@@ -1077,13 +1077,6 @@
           {/if}
         </div>
 
-        {#if numRow && typing}
-          <div class="numrow" role="group" aria-label="Numbers">
-            {#each NUM_KEYS as k (k)}
-              <button type="button" tabindex="-1" onpointerdown={(e) => numKey(e, k)}>{k}</button>
-            {/each}
-          </div>
-        {/if}
         <div class="entry">
           <label class="callbox">
             <span>Their call</span>
@@ -1131,6 +1124,13 @@
             >{cmds ? (cmds.some((c) => c.kind === "spot") ? "Spot" : "Go") : severalCalls ? `×${severalCalls.length}` : "⬆"}</button
           >
         </div>
+        {#if numRow && typing}
+          <div class="numrow" role="group" aria-label="Numbers">
+            {#each NUM_KEYS as k (k)}
+              <button type="button" tabindex="-1" onpointerdown={(e) => numKey(e, k)}>{k}</button>
+            {/each}
+          </div>
+        {/if}
       </form>
     </section>
 
@@ -1249,7 +1249,7 @@
           </div>
           <label class="awake">
             <input type="checkbox" bind:checked={numRow} />
-            <span><b>Number row above the keyboard</b>{" "}<span class="muted">while typing a call or a park: 1 to 0 and /, one tap each, with any keyboard. Gboard's own number row (Gboard › Preferences › Number row) can then stay off, which keeps the keyboard shorter.</span></span>
+            <span><b>Number row under the call box</b>{" "}<span class="muted">while typing a call or a park: 1 to 0 and /, one tap each, with any keyboard. Gboard's own number row (Gboard › Preferences › Number row) can then stay off, which keeps the keyboard shorter.</span></span>
           </label>
           <label class="awake">
             <input type="checkbox" bind:checked={awake} />
@@ -1948,7 +1948,7 @@
     display: grid;
     grid-template-columns: repeat(11, 1fr);
     gap: 4px;
-    margin-bottom: 6px;
+    margin-top: 6px;
   }
   .numrow button {
     min-height: 38px;
