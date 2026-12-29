@@ -2131,3 +2131,29 @@ fn a_zlota_hut_has_its_own_upload_file_named_without_its_slash() {
         assert!(hut.text.contains(field), "{field} in {}", hut.text);
     }
 }
+
+#[test]
+fn the_mult_trace_agrees_with_the_score() {
+    let d = def("cqww-ssb");
+    let s = setup("cqww-ssb", "VK3AAA", "30");
+    let q = [
+        qso(1, 1, "JA1ABC", "20m", "PH", "30", "25"),
+        qso(2, 2, "JA2XYZ", "20m", "PH", "30", "25"), // Japan and zone 25 again: nothing new
+        qso(3, 3, "DL1ABC", "20m", "PH", "30", "14"),
+        qso(4, 4, "DL1ABC", "40m", "PH", "30", "14"), // per band: new on 40m
+        qso(5, 5, "DL1ABC", "20m", "PH", "30", "14"), // a dupe: none
+    ];
+    let e = run(&d, &s, &q);
+    let trace = crate::contest::engine::mult_trace(&d, &s, &q, &Cty::parse(CTY), &e.results);
+    assert_eq!(trace.len(), 5);
+    for (id, steps) in &trace {
+        let r = &e.results[(*id - 1) as usize];
+        // New in the trace exactly where the engine says new.
+        let new = steps.iter().any(|st| st.value.is_some() && st.first.is_none());
+        assert_eq!(new, r.new_mult, "contact {id}");
+    }
+    let second = &trace.iter().find(|(id, _)| *id == 2).unwrap().1;
+    assert!(second.iter().all(|st| st.first == Some(1)), "{second:?}");
+    assert!(second.iter().any(|st| st.kind == "CQ zone" && st.per == "per band"));
+    assert!(trace.iter().find(|(id, _)| *id == 5).unwrap().1.is_empty());
+}

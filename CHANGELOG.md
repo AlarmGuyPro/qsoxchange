@@ -7,6 +7,26 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [Unreleased]
+
+### Added
+
+- **What if?** in Missing mults: what working one more multiplier now would add to the score, beside an ordinary
+  contact ("One more ≈ +4,230 points, as much as 9 ordinary contacts"), as VK Contest Analyzer has it.
+- **Multipliers, contact by contact** (Log menu, contest logs): each contact with what it gave towards each multiplier,
+  NEW or which contact had it first, and why a dupe or an invalid contact counts for none. Filters for new mults,
+  contacts that gave none and the ones not counted, and a search by call or multiplier.
+- **Save as a web page** in the contest report: the report, charts and all, as one .html file that opens in any
+  browser, to keep, attach or put on a club's site.
+- **Mini HUD** (Log menu, contest logs, on a computer): a small window kept on top of every other with the score, QSOs,
+  mults, the rate and the minutes since the last contact.
+- **Operator HUD** for a multi-operator station: each operator's contacts, last hour, rate, time on the air and share of
+  it, and who's on now, in a small window kept on top.
+
+### Changed
+
+- **The activation summary's Save picture…** on a phone (it was Save to Downloads): it opens the Save as window.
+
 ## [26.12.45] - 2026-12-29
 
 ### Added

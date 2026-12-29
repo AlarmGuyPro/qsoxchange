@@ -5,6 +5,8 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import ScorePanel, { PANEL_TITLES, type PanelId } from "./ScorePanel.svelte";
   import MissionControl from "./MissionControl.svelte";
+  import MiniHud from "./MiniHud.svelte";
+  import OperatorHud from "./OperatorHud.svelte";
   import { isMyCall } from "$lib/contestinfo";
   import { spotAllowed } from "$lib/spotfilter";
   import {
@@ -31,7 +33,7 @@
   } from "$lib/api";
 
   /** One panel popped out of the main window. */
-  let { id }: { id: PanelId | "mission" } = $props();
+  let { id }: { id: PanelId | "mission" | "hud" | "ophud" } = $props();
   const KEEP_SPOTS = 8000;
 
   let view = $state<LogView | null>(null);
@@ -49,7 +51,7 @@
   }
 
   onMount(() => {
-    document.title = `QSOXchange · ${id === "mission" ? "Mission control" : (PANEL_TITLES[id] ?? "Panel")}`;
+    document.title = `QSOXchange · ${id === "mission" ? "Mission control" : id === "hud" ? "HUD" : id === "ophud" ? "Operators" : (PANEL_TITLES[id] ?? "Panel")}`;
     const unlisten = [
       // A contact logged, edited or deleted arrives as just what changed; anything else (another log,
       // a new setup) as nothing, and the log is fetched again.
@@ -75,7 +77,13 @@
   });
 </script>
 
-{#if id === "mission"}
+{#if id === "hud" || id === "ophud"}
+  {#if view}
+    {#if id === "hud"}<MiniHud {view} />{:else}<OperatorHud {view} />{/if}
+  {:else}
+    <p class="empty">No log is open.</p>
+  {/if}
+{:else if id === "mission"}
   {#if view}
     <MissionControl
       {view}

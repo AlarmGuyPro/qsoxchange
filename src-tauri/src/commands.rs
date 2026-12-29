@@ -1296,6 +1296,17 @@ pub fn contest_missing(state: State<AppState>) -> CmdResult<Vec<contest::progres
     with_log(&state, |log| Ok(contest::progress::missing(&log.def, &log.setup, &log.qsos, &state.cty.guard())))
 }
 
+/// For Debug mults: each contact's multipliers (by contact ID), what each gave, and whether it was new or which contact
+/// had it first, as the score counts them.
+#[tauri::command(async)]
+pub fn contest_mult_trace(state: State<AppState>) -> CmdResult<Vec<(i64, Vec<contest::engine::MultStep>)>> {
+    with_log(&state, |log| {
+        let cty = state.cty.guard();
+        let eval = engine::evaluate(&log.def, &log.setup, &log.qsos, &cty);
+        Ok(engine::mult_trace(&log.def, &log.setup, &log.qsos, &cty, &eval.results))
+    })
+}
+
 /// The DXCC countries and CQ zones worked in the open log's valid contacts, whatever the contest counts: from
 /// each contact's own country and zone, or its call's in the country file. For the gauges.
 #[derive(Serialize)]
@@ -3310,7 +3321,7 @@ pub fn save_as(app: AppHandle, path: String, name: String, mime: String) -> CmdR
     if PathBuf::from(&path).parent() != Some(dir.as_path()) {
         return Err("Only a file just written to share can be saved".into());
     }
-    Ok(crate::share::save_as(&app, &path, &name, &mime)?)
+    crate::share::save_as(&app, &path, &name, &mime)
 }
 
 /// A file chosen in a phone's open window, copied where it can be read: its path (as it is, on a computer).
@@ -4907,6 +4918,16 @@ pub fn save_png(path: String, data: Vec<u8>) -> CmdResult<()> {
         return Err("That isn't a PNG picture".into());
     }
     write_chosen(&path, &data)
+}
+
+/// Write a web page the window made (the contest report) to a file the user chose, ending in .html or .htm.
+#[tauri::command]
+pub fn save_html(path: String, text: String) -> CmdResult<()> {
+    let lower = path.to_ascii_lowercase();
+    if !(lower.ends_with(".html") || lower.ends_with(".htm")) {
+        return Err("Save the page as an .html file".into());
+    }
+    write_chosen(&path, text.as_bytes())
 }
 
 /// Write to a file the user chose in a save dialog: an absolute path, and not through a link or onto

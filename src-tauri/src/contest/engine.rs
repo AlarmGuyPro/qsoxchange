@@ -1159,6 +1159,106 @@ pub fn evaluate(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], cty: &Cty) -> 
     Evaluation { results, score, mult_keys }
 }
 
+/// One of the contest's multipliers, for one contact: what it gives (if anything), and whether that was new then or which
+/// contact had it first. For Debug mults.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct MultStep {
+    /// The kind of multiplier ("Country", "CQ zone", "Shire").
+    pub kind: String,
+    /// Where it counts again ("per band"), or empty when once in the contest.
+    pub per: String,
+    /// What the contact gives towards it, or None when it gives nothing (not in the exchange, not counted for it).
+    pub value: Option<String>,
+    /// The ID of the earlier contact that first counted it, or None when this one is the first (a new multiplier).
+    pub first: Option<i64>,
+}
+
+fn kind_name(def: &ContestDef, kind: MultKind) -> String {
+    match kind {
+        MultKind::Prefix => "Prefix".into(),
+        MultKind::Number => {
+            let item = def.number_list.as_ref().map_or("Number".to_string(), |l| l.item.clone());
+            let mut name = item;
+            if let Some(first) = name.get_mut(0..1) {
+                first.make_ascii_uppercase();
+            }
+            name
+        }
+        MultKind::Country => "Country".into(),
+        MultKind::CqZone => "CQ zone".into(),
+        MultKind::ItuZone => "ITU zone".into(),
+        MultKind::State => "State or province".into(),
+        MultKind::Section => "Section".into(),
+        MultKind::Prefecture => "Prefecture".into(),
+        MultKind::Society => "Society".into(),
+        MultKind::Callsign => "Callsign".into(),
+        MultKind::Iota => "IOTA".into(),
+        MultKind::County => "County".into(),
+        MultKind::GridField => "Grid field".into(),
+        MultKind::HomeArea => "Home area".into(),
+        #[allow(unreachable_patterns)]
+        other => format!("{other:?}"),
+    }
+}
+
+fn per_name(per: &[Dim]) -> String {
+    let parts: Vec<&str> = per
+        .iter()
+        .map(|d| match d {
+            Dim::Band => "band",
+            Dim::Mode => "mode",
+            Dim::Block => "period",
+            Dim::Day => "day",
+        })
+        .collect();
+    if parts.is_empty() { String::new() } else { format!("per {}", parts.join(" and ")) }
+}
+
+/// For each contact (by ID), each of the contest's multipliers: what it gives, and whether that's new or which contact
+/// first had it. Worked out as `evaluate` does, from its results: dupes, invalid contacts and QTCs count for none, so
+/// they have none here.
+pub fn mult_trace(def: &ContestDef, setup: &LogSetup, qsos: &[Qso], cty: &Cty, results: &[QsoResult]) -> Vec<(i64, Vec<MultStep>)> {
+    if def.general {
+        return Vec::new();
+    }
+    let places = Places::new(cty, setup);
+    let mut order: Vec<usize> = (0..qsos.len()).collect();
+    order.sort_by_key(|&i| (qsos[i].time, qsos[i].id));
+    let mut seen: HashMap<(usize, String), i64> = HashMap::new();
+    let mut out = Vec::with_capacity(qsos.len());
+    for i in order {
+        let q = &qsos[i];
+        let r = results.get(i).cloned().unwrap_or_default();
+        if r.dupe || r.invalid.is_some() || qtc_series(q).is_some() {
+            out.push((q.id, Vec::new()));
+            continue;
+        }
+        let block = def.block_of(setup.start, q.time);
+        let prefix = callsign::wpx_prefix(&q.call);
+        let group = group_of(def, &q.band);
+        let steps = def
+            .all_multipliers()
+            .enumerate()
+            .map(|(index, m)| {
+                let value = mult_value(def, m, setup, q, &prefix, &places);
+                let first = value.as_ref().and_then(|v| {
+                    let key = (group, mult_key(def, m, index, setup, q, v, block));
+                    match seen.get(&key) {
+                        Some(id) => Some(*id),
+                        None => {
+                            seen.insert(key, q.id);
+                            None
+                        }
+                    }
+                });
+                MultStep { kind: kind_name(def, m.kind), per: per_name(&m.per), value, first }
+            })
+            .collect();
+        out.push((q.id, steps));
+    }
+    out
+}
+
 /// A general log: every contact counts, with no dupes, points or contest rules.
 fn evaluate_general(def: &ContestDef, setup: &LogSetup, qsos: &[Qso]) -> Evaluation {
     // A POTA log counts each station once per band and mode on each UTC day; any other general log counts all.

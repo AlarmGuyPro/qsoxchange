@@ -2,6 +2,7 @@
   import { api, type LogView, type MissingMults, type Spot, type SpotStatus } from "$lib/api";
   import { spotMode } from "$lib/bandplan";
   import { missingMults } from "$lib/contestprogress";
+  import { multWorth } from "$lib/whatif";
 
   /** Missing mults, as VK Contest Analyzer has them: the contest's multipliers not worked yet, on the band you're on
    * where they count per band, with those spotted right now at the top, to click and work. */
@@ -69,6 +70,14 @@
     return out;
   });
   let spottedValues = $derived(new Set(spotted.map((s) => s.value)));
+
+  /** What if? One more multiplier now, on the band shown (or the entry line's), against an ordinary contact. */
+  let worth = $derived(
+    multWorth(
+      { formula: view.contest.scoring.formula, scoreGroups: view.contest.score_groups ?? [], groups: view.score.groups },
+      group?.band ?? band,
+    ),
+  );
 </script>
 
 <section>
@@ -93,11 +102,16 @@
         {kinds.length > 1 ? "" : `${group.name}${group.band ? ` on ${group.band}` : ""}: `}<b>{group.worked}</b> of {group.total} worked ·
         <b class:done={!group.missing.length}>{group.missing.length}</b> to go
       </p>
+      {#if worth && group.missing.length}
+        <p class="whatif small" title="What if you worked one now: one more multiplier, with the contact's usual points, against an ordinary contact that brings no new one">
+          What if? One more ≈ <b>+{worth.mult.toLocaleString()}</b> points{worth.contacts > 1 ? `, as much as ${worth.contacts} ordinary contacts` : ""}.
+        </p>
+      {/if}
       {#if spotted.length}
         <ul class="spotted">
           {#each spotted as s (s.value)}
             <li>
-              <button onclick={() => onspot(s.spot)} title="Work {s.spot.call} on {s.spot.freq_khz.toFixed(1)} kHz: {s.value}">
+              <button onclick={() => onspot(s.spot)} title="Work {s.spot.call} on {s.spot.freq_khz.toFixed(1)} kHz: {s.value}{worth ? `, about +${worth.mult.toLocaleString()} points` : ''}">
                 <b>{s.value}</b>
                 <span class="mono">{s.spot.call}</span>
                 <span class="muted mono">{s.spot.freq_khz.toFixed(1)}</span>
@@ -136,6 +150,9 @@
   }
   p {
     margin: 0;
+  }
+  .whatif b {
+    color: var(--accent);
   }
   h3 {
     margin: 0 0 2px;

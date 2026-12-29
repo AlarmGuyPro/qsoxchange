@@ -8,7 +8,7 @@
 
   let { children } = $props();
   // A popped-out panel's window opens the app with ?panel=<id>.
-  const panel = new URLSearchParams(location.search).get("panel") as PanelId | "mission" | null;
+  const panel = new URLSearchParams(location.search).get("panel") as PanelId | "mission" | "hud" | "ophud" | null;
 
   /**
    * The web view's own menu (Back, Refresh, Print) means nothing in an app, and Refresh would reload it

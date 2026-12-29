@@ -349,6 +349,8 @@
   let qtcDialog = $state(false);
   /** The end-of-contest report. */
   let reportDialog = $state(false);
+  /** Debug mults: each contact's multipliers. */
+  let multTrace = $state(false);
   /** Score replay. */
   let replayDialog = $state(false);
   /** The windows for sharing this computer's log, and for joining another's. */
@@ -747,6 +749,23 @@
     if (open) return open.setFocus();
     const win = new WebviewWindow("panel-mission", { url: "index.html?panel=mission", title: "QSOXchange · Mission control", width: 1500, height: 900 });
     win.once("tauri://error", (e) => say(`Couldn't open mission control: ${e.payload}`, true));
+  }
+
+  /** A HUD (as VK Contest Analyzer has them): a small window kept on top of every other. The mini HUD's score, rate and
+   * time since the last contact, or the operator HUD's operators. */
+  async function openHud(which: "hud" | "ophud") {
+    const label = `panel-${which}`;
+    const open = await WebviewWindow.getByLabel(label);
+    if (open) return open.setFocus();
+    const win = new WebviewWindow(label, {
+      url: `index.html?panel=${which}`,
+      title: which === "hud" ? "QSOXchange HUD" : "QSOXchange · Operators",
+      width: which === "hud" ? 300 : 460,
+      height: which === "hud" ? 170 : 220,
+      alwaysOnTop: true,
+      minimizable: false,
+    });
+    win.once("tauri://error", (e) => say(`Couldn't open the HUD: ${e.payload}`, true));
   }
 
   /** The DX cluster window's width: room for its mode, time, spotter and comment columns. */
@@ -3069,6 +3088,11 @@
 {#if reportDialog && view}
   <ContestReportDialog {view} onclose={() => (reportDialog = false)} />
 {/if}
+{#if multTrace && view}
+  {#await import("$lib/components/MultTraceDialog.svelte") then { default: MultTraceDialog }}
+    <MultTraceDialog {view} onclose={() => (multTrace = false)} />
+  {/await}
+{/if}
 
 {#if replayDialog && view}
   <ScoreReplayDialog {view} onclose={() => (replayDialog = false)} />
@@ -3442,7 +3466,10 @@
         <button role="menuitem" onclick={() => menuDo(exportScoreSheet)} disabled={!view || joined} title={joined ? "The host makes the score sheet" : "Per-band sheet with distance and points for each contact"}>Score sheet</button>
         {#if view && view.contest.number_rules !== "pota" && view.contest.number_rules !== "sota"}
           <button role="menuitem" onclick={() => menuDo(() => (reportDialog = true))} title="How the contest went: the score, each band, the rate hour by hour, time off, slow hours, where, dupes and the year before, to copy as text">Contest report…</button>
+          <button role="menuitem" onclick={() => menuDo(() => (multTrace = true))} title="Each contact's multipliers: what it gave towards each, new or which contact had it first, and why a contact counts for none">Multipliers, contact by contact…</button>
           <button role="menuitem" onclick={() => menuDo(() => (replayDialog = true))} title="Play the contest back, or go to any minute of it: the score, contacts, multipliers and rate then, against the year before">Score replay…</button>
+          <button role="menuitem" onclick={() => menuDo(() => openHud("hud"))} title="A small window kept on top of every other: the score, the rate and the time since the last contact">Mini HUD</button>
+          <button role="menuitem" onclick={() => menuDo(() => openHud("ophud"))} title="For a multi-operator station: each operator's contacts, rate and share of the time on the air, in a small window kept on top">Operator HUD</button>
         {/if}
       {/if}
       {#if view && (view.contest.scoring.qtc_points ?? 0) > 0}

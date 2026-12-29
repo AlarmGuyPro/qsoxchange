@@ -1,8 +1,12 @@
 <script lang="ts">
   import Modal from "./Modal.svelte";
-  import { api, type ContestRun, type LogView } from "$lib/api";
+  import { api, errorText, type ContestRun, type LogView } from "$lib/api";
   import { hm } from "$lib/contestinfo";
   import { contestReport, openings, reportText } from "$lib/contestreport";
+  import { standalonePage } from "$lib/htmlexport";
+  import { isMobile } from "$lib/platform";
+  import { saveOnPhone } from "$lib/phonefiles";
+  import { save } from "@tauri-apps/plugin-dialog";
 
   /** How the contest went, after it (or so far, during it): the score, each band, the rate hour by hour, time on
    * and off, the slow hours, the operators, where the contacts were, dupes, and the year before. As text, to paste
@@ -47,6 +51,36 @@
   let gridTop = $derived(Math.max(1, ...grid.flatMap((g) => g.counts)));
   const CONTINENTS: Record<string, string> = { EU: "Europe", NA: "North America", SA: "South America", AS: "Asia", AF: "Africa", OC: "Oceania" };
 
+  /** The report as a page of its own, as it shows here. */
+  let content = $state<HTMLElement>();
+  let saving = $state(false);
+  let saved = $state("");
+  async function savePage() {
+    if (!content) return;
+    saving = true;
+    saved = "";
+    try {
+      const call = view.setup.station.callsign;
+      const year = new Date(r.start).getUTCFullYear();
+      const html = standalonePage(`${r.contest} ${year}: ${call}`, `Contest report from QSOXchange, ${new Date().toISOString().slice(0, 10)}`, content);
+      const name = `${call.replace(/\//g, "_")}-${view.contest.id}-${year}-report.html`;
+      if (isMobile) {
+        const where = await saveOnPhone(name, "text/html", (p) => api.saveHtml(p, html));
+        saved = where ? `Saved to ${where}` : "";
+      } else {
+        const path = await save({ title: "Save the report as a web page", defaultPath: name, filters: [{ name: "Web page", extensions: ["html"] }] });
+        if (!path) return;
+        const file = /\.html?$/i.test(path) ? path : `${path}.html`;
+        await api.saveHtml(file, html);
+        saved = `Saved to ${file}`;
+      }
+    } catch (e) {
+      saved = errorText(e);
+    } finally {
+      saving = false;
+    }
+  }
+
   let copied = $state(false);
   async function copy() {
     await navigator.clipboard.writeText(reportText(r));
@@ -56,6 +90,7 @@
 </script>
 
 <Modal title="Contest report: {r.contest}" {onclose} wide>
+  <div class="content" bind:this={content}>
   <div class="stats">
     <div class="stat big" title="The claimed score, by the contest's rules"><b>{r.total.toLocaleString()}</b><span>Score</span></div>
     <div class="stat" title="Valid contacts"><b>{r.qsos.toLocaleString()}</b><span>QSOs</span></div>
@@ -219,14 +254,25 @@
       </section>
     {/if}
   </div>
+  </div>
 
   {#snippet footer()}
+    {#if saved}<span class="saved">{saved}</span>{/if}
+    <button onclick={savePage} disabled={saving} title="The report as a web page of its own, charts and all: to keep, attach to an email, or put on a club's site">{saving ? "Saving…" : "Save as a web page…"}</button>
     <button onclick={copy} title="The report as plain text, to paste into a soapbox, a reflector or a club newsletter">{copied ? "Copied" : "Copy as text"}</button>
     <button onclick={onclose}>Close</button>
   {/snippet}
 </Modal>
 
 <style>
+  .content {
+    display: contents;
+  }
+  .saved {
+    margin-right: auto;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
   .stats {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));

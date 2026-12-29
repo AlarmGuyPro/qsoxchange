@@ -148,6 +148,6 @@
     margin: 0;
   }
   .bad {
-    color: var(--bad, #d33);
+    color: var(--bad);
   }
 </style>
