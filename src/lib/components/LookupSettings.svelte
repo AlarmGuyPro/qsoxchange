@@ -299,6 +299,20 @@
     }
   }
 
+  /** On a phone: the newest backup to another app (Drive, email), by the share sheet. */
+  async function shareBackup() {
+    backupBusy = true;
+    backupMessage = null;
+    try {
+      const name = await api.backupShare();
+      backupMessage = { text: `Sent ${name}: choose Drive (or email, or another phone) to keep it off this phone.`, bad: false };
+    } catch (e) {
+      backupMessage = { text: errorText(e), bad: true };
+    } finally {
+      backupBusy = false;
+    }
+  }
+
   /** Where TQSL is, as the settings being edited would find it. */
   let tqslFound = $state<string | null | undefined>(undefined);
   $effect(() => {
@@ -1439,6 +1453,7 @@
       <input type="checkbox" bind:checked={backup.enabled} />
       Back up my database when it's opened, every hour while it's open, and when QSOXchange closes (only when it has changed)
     </label>
+    {#if !isMobile}
     <div class="row">
       <label class="grow">
         Folder
@@ -1447,6 +1462,7 @@
       <button onclick={chooseBackupFolder}>Choose…</button>
       <label class="port">Keep <input type="number" bind:value={backup.keep} min="1" max="1000" /></label>
     </div>
+    {/if}
     {#if backupStatus}
       <p class="status">
         {backupStatus.count
@@ -1458,10 +1474,22 @@
     {/if}
     <div class="row">
       <button onclick={backUpNow} disabled={backupBusy || !backupStatus}>{backupBusy ? "Backing up…" : "Back up now"}</button>
-      <button onclick={() => backupStatus?.latest && revealItemInDir(backupStatus.latest)} disabled={!backupStatus?.latest}>Show backups</button>
+      {#if isMobile}
+        <button onclick={shareBackup} disabled={backupBusy || !backupStatus} title="The newest backup to Drive, email or another phone">Send a backup…</button>
+      {:else}
+        <button onclick={() => backupStatus?.latest && revealItemInDir(backupStatus.latest)} disabled={!backupStatus?.latest}>Show backups</button>
+      {/if}
     </div>
     {#if backupMessage}<p class="status" class:bad={backupMessage.bad} class:ok={!backupMessage.bad}>{backupMessage.text}</p>{/if}
+    {#if isMobile}
     <p class="hint">
+      On a phone, each backup is copied into <b>Downloads/QSOXchange/Backups</b> too (the newest 10), where Files sees it
+      and clearing or reinstalling QSOXchange doesn't reach. A phone can be lost or broken in the field, so after an
+      activation, <b>Send a backup…</b> to Drive (or email it to yourself) keeps one off the phone. To go back to one,
+      Open database and choose it.
+    </p>
+    {/if}
+    <p class="hint" class:hidden={isMobile}>
       Each backup is a whole copy of the database, named with the date and time it was made, and the oldest are removed
       past the number to keep. To go back to one, choose Open log, then open the backup as your database (or close
       QSOXchange and copy it over your database). A folder on another drive or a synced folder (OneDrive, Dropbox) keeps
@@ -1638,6 +1666,9 @@
   }
   .row label.grow {
     flex: 1;
+  }
+  .hint.hidden {
+    display: none;
   }
   .pota-jobs {
     margin: 6px 0;

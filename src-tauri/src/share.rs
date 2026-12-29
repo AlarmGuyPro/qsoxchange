@@ -8,6 +8,34 @@ use tauri::{AppHandle, Runtime};
 #[cfg(target_os = "android")]
 struct Share<R: Runtime>(tauri::plugin::PluginHandle<R>);
 
+/// The app, for what's done away from a command (a backup made on the hour): set once at startup.
+pub static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+/// How many backups the phone keeps in Downloads/QSOXchange/Backups: the oldest past this are removed.
+#[cfg(target_os = "android")]
+const KEEP_IN_DOWNLOADS: u32 = 10;
+
+/// A backup just made on a phone (`path`, in the app's own storage, which goes with it), copied into the phone's
+/// Downloads/QSOXchange/Backups too, where Files sees it and clearing or reinstalling the app doesn't reach. The newest
+/// KEEP_IN_DOWNLOADS are kept there. Nothing on a computer, whose backups are in a folder chosen for them.
+pub fn keep_backup(path: &std::path::Path) {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        let Some(app) = APP.get() else { return };
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let kept = app.state::<Share<tauri::Wry>>().0.run_mobile_plugin::<serde_json::Value>(
+            "keepBackup",
+            serde_json::json!({ "path": path.display().to_string(), "name": name, "keep": KEEP_IN_DOWNLOADS }),
+        );
+        if let Err(e) = kept {
+            eprintln!("The backup wasn't copied to Downloads: {e}");
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = path;
+}
+
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("share")
         .setup(|_app, _api| {

@@ -118,6 +118,7 @@ pub fn run() {
         // Chat messages, when the chat isn't in sight.
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            let _ = share::APP.set(app.handle().clone());
             // The title bar shows which version is running.
             if let Some(main) = app.get_webview_window("main") {
                 let _ = main.set_title(&format!("QSOXchange {}", app.package_info().version));
@@ -313,6 +314,7 @@ pub fn run() {
             commands::keyer_send_cw,
             commands::wsjtx_status,
             commands::backup_now,
+            commands::backup_share,
             commands::cloud_status,
             commands::settings_export,
             commands::settings_import,

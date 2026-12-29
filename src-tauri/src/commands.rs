@@ -233,8 +233,11 @@ impl AppState {
         let cfg = self.settings.guard().backup.clone();
         let cloud = self.cloud.clone();
         std::thread::spawn(move || {
-            if let Err(e) = crate::backup::back_up(&cfg, &path, force) {
-                eprintln!("{e}");
+            match crate::backup::back_up(&cfg, &path, force) {
+                // On a phone, a copy where clearing or reinstalling the app doesn't reach.
+                Ok(Some(made)) => crate::share::keep_backup(&made),
+                Ok(None) => {}
+                Err(e) => eprintln!("{e}"),
             }
             // The newest backup to the cloud, if it isn't there yet (one made as QSOXchange closed goes now).
             tauri::async_runtime::block_on(cloud.sync(&cfg, &path));
@@ -1159,9 +1162,30 @@ pub fn backup_now(state: State<AppState>) -> CmdResult<String> {
     let path = state.database.guard().as_ref().map(|d| d.path().to_path_buf()).ok_or("Open your database first")?;
     let cfg = state.settings.guard().backup.clone();
     let made = crate::backup::back_up(&cfg, &path, true)?.ok_or("No backup was made")?;
+    crate::share::keep_backup(&made);
     let cloud = state.cloud.clone();
     tauri::async_runtime::spawn(async move { cloud.sync(&cfg, &path).await });
     Ok(made.display().to_string())
+}
+
+/// The newest backup of the open database to another app (Drive, email, another phone): the phone's share sheet. A
+/// backup is made first if there's none yet.
+#[tauri::command(async)]
+pub fn backup_share(app: AppHandle, state: State<AppState>) -> CmdResult<String> {
+    let path = state.database.guard().as_ref().map(|d| d.path().to_path_buf()).ok_or("Open your database first")?;
+    let cfg = state.settings.guard().backup.clone();
+    let latest = match crate::backup::list(&cfg, &path).pop() {
+        Some(p) => p,
+        None => crate::backup::back_up(&cfg, &path, true)?.ok_or("No backup was made")?,
+    };
+    let name = latest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "QSOXchange.qsodb".into());
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("share");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let copy = dir.join(&name);
+    std::fs::copy(&latest, &copy).map_err(|e| format!("{}: {e}", copy.display()))?;
+    crate::share::share(&app, &[copy], "QSOXchange backup")?;
+    Ok(name)
 }
 
 /// Save all of QSOXchange's settings to `path`, with the window's own preferences (`browser`, JSON). Returns how

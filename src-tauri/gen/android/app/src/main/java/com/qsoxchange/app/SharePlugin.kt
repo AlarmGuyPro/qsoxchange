@@ -31,6 +31,15 @@ class DownloadArgs {
 }
 
 @InvokeArg
+class KeepArgs {
+  /** The backup just made, in the app's own storage. */
+  lateinit var path: String
+  lateinit var name: String
+  /** How many to keep there: the oldest past this are removed. */
+  var keep: Int = 10
+}
+
+@InvokeArg
 class CopyInArgs {
   /** What the open window gave: a content:// address, or a path. */
   lateinit var uri: String
@@ -160,6 +169,60 @@ class SharePlugin(private val activity: Activity) : Plugin(activity) {
     }
     // Downloads has its own provider, whose IDs say nothing of the folder: the top of Downloads, most likely.
     return if (name != null && uri.authority == "com.android.providers.downloads.documents") "Download/$name" else name
+  }
+
+  /** A backup of the database, copied into Downloads/QSOXchange/Backups, where Files sees it and clearing or
+   * reinstalling the app doesn't reach (the app's own storage goes with it); the oldest QSOXchange put there past
+   * `keep` are removed. Android 10 on (MediaStore, no permission); before, the app's own Download folder. */
+  @Command
+  fun keepBackup(invoke: Invoke) {
+    try {
+      val args = invoke.parseArgs(KeepArgs::class.java)
+      val source = File(args.path)
+      if (!source.isFile) return invoke.reject("No backup at ${args.path}")
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        val dir = File(activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "QSOXchange/Backups").apply { mkdirs() }
+        source.copyTo(File(dir, args.name), overwrite = true)
+        dir.listFiles()?.filter { it.name.endsWith(".qsodb") }?.sortedByDescending { it.name }?.drop(args.keep)?.forEach { it.delete() }
+        return invoke.resolve()
+      }
+      val resolver = activity.contentResolver
+      val folder = "${Environment.DIRECTORY_DOWNLOADS}/QSOXchange/Backups/"
+      val values = ContentValues().apply {
+        put(MediaStore.Downloads.DISPLAY_NAME, args.name)
+        put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+        put(MediaStore.Downloads.RELATIVE_PATH, folder)
+        put(MediaStore.Downloads.IS_PENDING, 1)
+      }
+      val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        ?: return invoke.reject("Android wouldn't make the backup in Downloads")
+      try {
+        resolver.openOutputStream(uri)?.use { out -> source.inputStream().use { it.copyTo(out) } }
+          ?: throw IllegalStateException("Android wouldn't open the backup in Downloads")
+        resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+      } catch (e: Exception) {
+        resolver.delete(uri, null, null)
+        throw e
+      }
+      // The oldest of QSOXchange's own there, past the number kept (only its own are listed to it).
+      val old = mutableListOf<Uri>()
+      resolver.query(
+        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+        arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME),
+        "${MediaStore.Downloads.RELATIVE_PATH} = ? AND ${MediaStore.Downloads.DISPLAY_NAME} LIKE ?",
+        arrayOf(folder, "%.qsodb"),
+        "${MediaStore.Downloads.DISPLAY_NAME} DESC",
+      )?.use { c ->
+        var n = 0
+        while (c.moveToNext()) {
+          if (++n > args.keep) old.add(android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(0)))
+        }
+      }
+      old.forEach { resolver.delete(it, null, null) }
+      invoke.resolve()
+    } catch (e: Exception) {
+      invoke.reject("Couldn't copy the backup to Downloads: ${e.message}")
+    }
   }
 
   /** A file chosen in Android's open window, copied into the app's cache so it can be read as a file: the window gives a

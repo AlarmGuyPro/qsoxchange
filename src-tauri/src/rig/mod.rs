@@ -5,6 +5,7 @@ mod flrig;
 mod icom;
 pub mod hamlib;
 mod rigctld;
+mod yaesu;
 pub mod tci;
 pub mod usb;
 
@@ -52,8 +53,11 @@ fn refused(kind: RigKind, host: &str, e: String) -> String {
     format!("{at}: nothing is listening there (connection refused). {advice}").trim_end().to_string()
 }
 
+/// What went to and from a radio on the phone (an Icom's CI-V, a Yaesu's CAT), for Settings › Radio.
 pub fn icom_traffic() -> Vec<String> {
-    icom::traffic()
+    let mut t = icom::traffic();
+    t.extend(yaesu::traffic());
+    t
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,12 +77,14 @@ pub enum RigKind {
     Ic705,
     /// An Icom on the USB port (the Android app: an IC-7100, IC-7300…): its CI-V, at its address.
     IcomUsb,
+    /// A Yaesu on the USB port (the Android app: an FTX-1, FTDX10, FT-710, FT-991A, FT-891…): its CAT.
+    YaesuUsb,
 }
 
 impl RigKind {
     /// A link Android holds (Bluetooth, USB), closed there: Android's open closes the last one itself, in order.
     fn android_link(self) -> bool {
-        matches!(self, RigKind::Ic705 | RigKind::IcomUsb)
+        matches!(self, RigKind::Ic705 | RigKind::IcomUsb | RigKind::YaesuUsb)
     }
 }
 
@@ -110,6 +116,8 @@ pub struct RigConfig {
     pub usb_name: String,
     pub icom_model: String,
     pub civ_address: u8,
+    /// A Yaesu on USB: its model ("FTX-1"), for what's said of it.
+    pub yaesu_model: String,
 }
 
 impl Default for RigConfig {
@@ -132,6 +140,7 @@ impl Default for RigConfig {
             usb_name: String::new(),
             icom_model: "IC-7100".into(),
             civ_address: 0x88,
+            yaesu_model: "FTX-1".into(),
         }
     }
 }
@@ -210,6 +219,7 @@ enum Client {
     Tci(Box<tci::Client>),
     Flex(Box<flex::Client>),
     Icom(Box<icom::Client>),
+    Yaesu(Box<yaesu::Client>),
 }
 
 impl Client {
@@ -244,6 +254,9 @@ impl Client {
             RigKind::IcomUsb => icom::Client::connect_usb(app, &cfg.usb_device, cfg.baud, cfg.civ_address, &cfg.icom_model)
                 .await
                 .map(|c| Client::Icom(Box::new(c))),
+            RigKind::YaesuUsb => yaesu::Client::connect_usb(app, &cfg.usb_device, cfg.baud, &cfg.yaesu_model)
+                .await
+                .map(|c| Client::Yaesu(Box::new(c))),
             RigKind::None => Err("No rig configured".into()),
         }
     }
@@ -266,6 +279,10 @@ impl Client {
                 c.poll().await.map(Some)
             }
             Client::Icom(c) => {
+                tokio::time::sleep(interval).await;
+                c.poll().await.map(Some)
+            }
+            Client::Yaesu(c) => {
                 tokio::time::sleep(interval).await;
                 c.poll().await.map(Some)
             }
@@ -292,6 +309,7 @@ impl Client {
             Client::Tci(c) => c.send(if on { "trx:0,true;" } else { "trx:0,false;" }).await,
             Client::Flex(c) => c.set_ptt(on).await,
             Client::Icom(c) => c.set_ptt(on).await,
+            Client::Yaesu(c) => c.set_ptt(on).await,
         }
     }
 
@@ -315,6 +333,8 @@ impl Client {
             (Client::Flex(c), CwOp::Stop) => c.stop_cw().await,
             (Client::Icom(c), CwOp::Send(text, wpm)) => c.send_cw(text, *wpm).await,
             (Client::Icom(c), CwOp::Stop) => c.stop_cw().await,
+            (Client::Yaesu(c), CwOp::Send(text, wpm)) => c.send_cw(text, *wpm).await,
+            (Client::Yaesu(c), CwOp::Stop) => c.stop_cw().await,
         }
     }
 
@@ -331,6 +351,7 @@ impl Client {
             Client::Flrig(c) => c.tune(hz, wanted(ModeNames::Flrig)).await,
             Client::Flex(c) => c.tune(hz, wanted(ModeNames::Flex)).await,
             Client::Icom(c) => c.tune(hz, wanted(ModeNames::Hamlib)).await,
+            Client::Yaesu(c) => c.tune(hz, wanted(ModeNames::Hamlib)).await,
             Client::Tci(c) => {
                 // Mode first: some servers move the VFO when the mode changes.
                 if let Some(m) = mode {
@@ -351,6 +372,7 @@ impl Client {
             Client::Tci(c) => c.transmitting(),
             Client::Flex(c) => c.transmitting(),
             Client::Icom(c) => c.transmitting(),
+            Client::Yaesu(c) => c.transmitting(),
         }
     }
 

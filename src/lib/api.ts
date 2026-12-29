@@ -773,7 +773,7 @@ export interface ImportResult {
   view: LogView;
 }
 
-export type RigKind = "none" | "hamlib" | "rigctld" | "flrig" | "tci" | "flex" | "ic705" | "icom_usb";
+export type RigKind = "none" | "hamlib" | "rigctld" | "flrig" | "tci" | "flex" | "ic705" | "icom_usb" | "yaesu_usb";
 
 export interface FlexRadio {
   ip: string;
@@ -806,6 +806,8 @@ export interface RigConfig {
   usb_name?: string;
   icom_model?: string;
   civ_address?: number;
+  /** A Yaesu on USB: its model, for what's said of it. */
+  yaesu_model?: string;
 }
 
 /** A USB serial device plugged into the phone. */
@@ -1755,6 +1757,8 @@ export const api = {
   eqslUpload: (config: EqslConfig, ids?: number[]) =>
     invoke<{ message: string; view: LogView }>("eqsl_upload", { config, ids: ids ?? null }).then((r) => ({ ...r, view: fillView(r.view) })),
   /** Back up the open database now; returns the backup's path. */
+  /** The newest backup to another app (Drive, email): a phone's share sheet. Its name. */
+  backupShare: () => invoke<string>("backup_share"),
   backupNow: () => invoke<string>("backup_now"),
   /** Save all of QSOXchange's settings to a file, with the window's own preferences (JSON). */
   settingsExport: (path: string, browser: string) => invoke<number>("settings_export", { path, browser }),

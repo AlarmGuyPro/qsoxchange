@@ -429,6 +429,19 @@
       sayHere(shared);
     }
   }
+  /** A backup of the whole database to another app (Drive, email): a phone lost in the field takes its logs with it. */
+  async function sendBackup() {
+    sharing = true;
+    try {
+      shared = `Sent ${await api.backupShare()}: choose Drive (or email) to keep it off the phone.`;
+    } catch (e) {
+      shared = errorText(e);
+    } finally {
+      sharing = false;
+      sayHere(shared);
+    }
+  }
+
   /** Upload the POTA parks' files to pota.app (once POTA has approved it). */
   let uploading = $state(false);
   const potaParks = $derived(pota ? mine.filter((r) => parkProgram(r) === "POTA") : []);
@@ -489,6 +502,19 @@
     } catch {
       // Not kept: they last until QSOXchange closes.
     }
+  });
+
+  /** Each park's map, kept for the field as soon as the log's open (while there's internet), not only once the Map
+   * tab's been looked at: a park with no signal showed a blank map. Tiles already kept aren't fetched again. */
+  const mapsFor = $derived(pota ? mine.join(",") : "");
+  $effect(() => {
+    const refs = mapsFor ? mapsFor.split(",") : [];
+    if (!refs.length) return;
+    const t = setTimeout(async () => {
+      const infos = await api.parkLookup(refs).catch(() => []);
+      for (const p of infos) if (p?.latitude != null && p.longitude != null) await api.mapAt(p.latitude, p.longitude).catch(() => null);
+    }, 3000);
+    return () => clearTimeout(t);
   });
 
   /** The weather where you are (or at the park, when the phone won't say where it is): now, and storms coming. */
@@ -1268,6 +1294,7 @@
                 <button onclick={uploadPota} disabled={uploading || sharing} title="Send {potaParks.join(' and ')}'s files to pota.app, signed in as set in Integrations">{uploading ? "Uploading…" : "Upload to POTA"}</button>
               {/if}
               <button onclick={share} disabled={sharing || uploading}>{sharing ? "Getting them ready…" : "Share log files"}</button>
+              <button class="second" onclick={sendBackup} disabled={sharing || uploading} title="A backup of the whole database to Drive, email or another phone, so it's not only on this phone">Send a backup…</button>
             </div>
           </div>
         {/if}
@@ -1627,6 +1654,11 @@
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 10px;
+  }
+  .share button.second {
+    background: var(--panel-2);
+    color: var(--fg);
+    border: 1px solid var(--border);
   }
   .share-buttons {
     display: flex;
@@ -2100,7 +2132,8 @@
   }
 
   /* A tablet (or a phone on its side, wide enough): the log and the side pane together, no tab bar. */
-  @media (min-width: 900px) {
+  /* A tablet, upright (an 800 dp wide one, a 10-inch) or on its side: the log and a pane side by side. */
+  @media (min-width: 760px) {
     .body {
       grid-template-columns: minmax(0, 1fr) minmax(320px, 40%);
     }

@@ -3885,6 +3885,15 @@
     /* Under a window that's open (About, Settings: theirs is 10), not over what it shows. */
     z-index: 5;
   }
+  /* A tablet: over the log, at its top left, not over the side pane's tabs. */
+  @media (min-width: 760px) {
+    .spotted-alert.up {
+      right: auto;
+      left: 16px;
+      transform: none;
+      width: min(24rem, 50vw);
+    }
+  }
   .spotted-alert .sbody {
     all: unset;
     box-sizing: border-box;
