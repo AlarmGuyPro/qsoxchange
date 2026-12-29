@@ -173,7 +173,7 @@
     <button onclick={onclose}>Close</button>
     {#if isMobile}
       <button onclick={() => onPhone("share")} disabled={!picture}>Share…</button>
-      <button class="primary" onclick={() => onPhone("save")} disabled={!picture}>Save to Downloads</button>
+      <button class="primary" onclick={() => onPhone("save")} disabled={!picture}>Save picture…</button>
     {:else}
       <button class="primary" onclick={savePicture} disabled={!picture}>Save picture…</button>
     {/if}
