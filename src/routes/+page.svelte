@@ -2406,6 +2406,62 @@
   let noSide = $derived(viewMode.mode === "minimal" && sideShown === 0);
   let currentView = $derived(VIEW_MODES.find((m) => m.id === viewMode.mode)!);
 
+  // In a contest log, the log on the left and the panels under it (Pace, Missing mults, the gauges, the DX cluster)
+  // on the right, side by side under the entry line, rather than a short wide log over a long row of panels. Where
+  // the window's wide enough for both; otherwise one above the other, as before. The log's share of the width is
+  // dragged, and kept, as is whether they're side by side (View menu).
+  const BESIDE_KEY = "qsoxchange.layout.logBeside";
+  const SHARE_KEY = "qsoxchange.layout.logShare";
+  const LOG_SHARE_DEFAULT = 42;
+  let logBeside = $state((() => {
+    try {
+      return localStorage.getItem(BESIDE_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  })());
+  let logShare = $state((() => {
+    try {
+      const n = Number(localStorage.getItem(SHARE_KEY));
+      return n >= 20 && n <= 80 ? n : LOG_SHARE_DEFAULT;
+    } catch {
+      return LOG_SHARE_DEFAULT;
+    }
+  })());
+  /** The middle column's width, for whether there's room for the log and the panels side by side. */
+  let leftWidth = $state(0);
+  $effect(() => {
+    const col = leftColumn;
+    if (!col) return;
+    const ro = new ResizeObserver(() => (leftWidth = col.clientWidth));
+    ro.observe(col);
+    return () => ro.disconnect();
+  });
+  const PAIR_MIN = 1100;
+  let pairOn = $derived(!!view && !view.contest.general && middleTiles.length > 0 && logBeside && leftWidth >= PAIR_MIN);
+  function toggleBeside() {
+    logBeside = !logBeside;
+    keep(BESIDE_KEY, logBeside ? "1" : "0");
+    say(logBeside ? "The log beside the panels" : "The panels under the log");
+  }
+  let pairEl = $state<HTMLElement>();
+  /** Drag the edge between the log and the panels: the log's share of the width. */
+  function dragShare(e: PointerEvent) {
+    if (e.button !== 0 || !pairEl) return;
+    e.preventDefault();
+    const box = pairEl.getBoundingClientRect();
+    const edge = e.currentTarget as HTMLElement;
+    edge.setPointerCapture(e.pointerId);
+    const move = (m: PointerEvent) => (logShare = Math.round(Math.max(20, Math.min(80, ((m.clientX - box.left) / box.width) * 100))));
+    const up = () => {
+      edge.removeEventListener("pointermove", move);
+      edge.removeEventListener("pointerup", up);
+      keep(SHARE_KEY, String(logShare));
+    };
+    edge.addEventListener("pointermove", move);
+    edge.addEventListener("pointerup", up);
+  }
+
   /** Both columns back in their first order, the side panel its first width, and this view's panels its preset. */
   function resetLayout() {
     try {
@@ -2420,6 +2476,8 @@
     middleWidths = {};
     middleHeights = {};
     stripHeight = null;
+    logShare = LOG_SHARE_DEFAULT;
+    keep(SHARE_KEY, null);
     try {
       localStorage.removeItem(MIDDLE_TILES_KEY);
       localStorage.removeItem(MIDDLE_WIDTHS_KEY);
@@ -2492,10 +2550,40 @@
 
 </script>
 
-{#snippet scorePanel(strip: boolean)}
+{#snippet logTable()}
+  {#if view}
+    <LogTable
+      rows={view.qsos}
+      contest={view.contest}
+      highlight={check?.previous[0]?.call ?? ""}
+      callFilter={typedCall}
+      bind:range
+      hostCall={joined ? remote.hostCall : sharedOperators.length ? settings?.station.callsign.trim().toUpperCase() || "HOST" : ""}
+      multiOp={(view.setup.categories["CATEGORY-OPERATOR"] ?? "").toUpperCase().startsWith("MULTI")}
+      ownCall={view.setup.station.callsign.trim().toUpperCase()}
+      onedit={(r) => (editRow = r)}
+      ondelete={(r) => deleteQso(r.id)}
+      ondeleteMany={(rs) => deleteQsos(rs.map((r) => r.id))}
+      onspot={spotFromLog}
+      onupload={joined ? undefined : uploadRows}
+      uploadStatus={upload}
+      onuploadclose={() => (upload = null)}
+      onfetch={joined || !view.contest.general ? undefined : () => fetchConfirmations()}
+      {fetchSteps}
+      onfetchclose={() => {
+        clearTimeout(fetchTimer);
+        fetchSteps = null;
+      }}
+      ondone={refocus}
+    />
+  {/if}
+{/snippet}
+
+{#snippet scorePanel(strip: boolean, beside = false)}
   {#if view}
         <ScorePanel
           {strip}
+          {beside}
           onparkspots={(on) => (strip ? (parkSpotsMiddle = on) : (parkSpotsSide = on))}
           middle={view.contest.general ? [] : middleTiles}
           onmiddle={moveTile}
@@ -2734,7 +2822,7 @@
       <div class="left" class:moving={!!leftDragging} bind:this={leftColumn}>
         <RoleBanner {view} />
         {#each leftOrder as b (b)}
-          {#if b === "cluster" ? clusterMiddle : b === "strip" ? !view.contest.general && middleTiles.length > 0 : b !== "spectrum" || (viewMode.mode === "advanced" && entryBand in PLANS)}
+          {#if b === "cluster" ? clusterMiddle : b === "strip" ? !view.contest.general && middleTiles.length > 0 && !pairOn : b !== "spectrum" || (viewMode.mode === "advanced" && entryBand in PLANS)}
             <div
               class="block {b}"
               class:dragged={leftDragging === b}
@@ -2847,32 +2935,26 @@
                     locator={view.setup.station.locator}
                   />
                 </div>
+              {:else if pairOn}
+                <div class="pair" bind:this={pairEl} style:grid-template-columns="minmax(0, {logShare}fr) 10px minmax(0, {100 - logShare}fr)">
+                  <div class="pairlog">{@render logTable()}</div>
+                  <!-- svelte-ignore a11y_no_static_element_interactions -->
+                  <div
+                    class="pairedge"
+                    title="Drag to give the log or the panels more of the width; double-click to share it as at first"
+                    onpointerdown={dragShare}
+                    ondblclick={() => {
+                      logShare = LOG_SHARE_DEFAULT;
+                      keep(SHARE_KEY, null);
+                    }}
+                  ></div>
+                  <div class="pairtiles" class:nocluster={!middleColumns.some((c) => c.includes("cluster"))} style:--cols={Math.max(1, middleColumns.filter((c) => !c.includes("cluster")).length)}>
+                    {@render scorePanel(true, true)}
+                  </div>
+                </div>
               {:else}
                 <div>
-                  <LogTable
-                    rows={view.qsos}
-                    contest={view.contest}
-                    highlight={check?.previous[0]?.call ?? ""}
-                    callFilter={typedCall}
-                    bind:range
-                    hostCall={joined ? remote.hostCall : sharedOperators.length ? settings?.station.callsign.trim().toUpperCase() || "HOST" : ""}
-                    multiOp={(view.setup.categories["CATEGORY-OPERATOR"] ?? "").toUpperCase().startsWith("MULTI")}
-                    ownCall={view.setup.station.callsign.trim().toUpperCase()}
-                    onedit={(r) => (editRow = r)}
-                    ondelete={(r) => deleteQso(r.id)}
-                    ondeleteMany={(rs) => deleteQsos(rs.map((r) => r.id))}
-                    onspot={spotFromLog}
-                    onupload={joined ? undefined : uploadRows}
-                    uploadStatus={upload}
-                    onuploadclose={() => (upload = null)}
-                    onfetch={joined || !view.contest.general ? undefined : () => fetchConfirmations()}
-                    {fetchSteps}
-                    onfetchclose={() => {
-                      clearTimeout(fetchTimer);
-                      fetchSteps = null;
-                    }}
-                    ondone={refocus}
-                  />
+                  {@render logTable()}
                 </div>
               {/if}
             </div>
@@ -3431,6 +3513,9 @@
         </button>
       {/each}
       <hr />
+      {#if view && !view.contest.general}
+        <button role="menuitem" onclick={() => menuDo(toggleBeside)} title="In a contest log: the log on the left and the panels (Pace, Missing mults, the gauges, the DX cluster) on the right, side by side, where the window's wide enough; or the panels under the log">{logBeside ? "✓ " : ""}Log beside the panels</button>
+      {/if}
       <button role="menuitem" onclick={() => menuDo(resetLayout)} title="Both columns back in their first order, the side panel its first width, and this view's panels as it started">Reset panel layout</button>
     {:else if menuOpen === "log"}
       <button role="menuitem" onclick={() => menuDo(newLog)} disabled={!contests.length || joined} title={joined ? "You're on another computer's log: leave it first" : ""}>New log…</button>
@@ -4092,6 +4177,71 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
+  }
+  /* The log and the panels side by side (a contest log, a wide window): both as tall as the room under the entry. */
+  .pair {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    gap: 0;
+  }
+  .pairlog,
+  .pairtiles {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .pairlog > :global(*) {
+    flex: 1;
+    min-height: 0;
+  }
+  .pairtiles > :global(aside) {
+    height: 100%;
+  }
+  /* Beside the log: the DX cluster's column across the top, filling the height that's left, and the other columns
+     (Pace, Missing mults, the gauges…) in a row beneath it, each scrolling within when it's taller than the room. With
+     the cluster in the side panels instead, the columns take the whole height. */
+  .pairtiles > :global(aside.strip) {
+    display: grid;
+    grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 8px;
+    overflow: hidden;
+  }
+  .pairtiles > :global(aside.strip > .col) {
+    grid-row: 2;
+    max-height: 42vh;
+    min-width: 0;
+  }
+  .pairtiles > :global(aside.strip > .col.wide) {
+    grid-row: 1;
+    grid-column: 1 / -1;
+    max-height: none;
+    min-height: 0;
+  }
+  .pairtiles > :global(aside.strip > .col.wide > [data-tile="cluster"]) {
+    flex: 1;
+    min-height: 0;
+  }
+  .pairtiles > :global(aside.strip > .col.wide > [data-tile="cluster"] > section) {
+    height: 100%;
+    box-sizing: border-box;
+  }
+  .pairtiles.nocluster > :global(aside.strip) {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .pairtiles.nocluster > :global(aside.strip > .col) {
+    grid-row: 1;
+    max-height: none;
+  }
+  .pairedge {
+    cursor: ew-resize;
+    border-radius: 4px;
+    margin: 0 2px;
+  }
+  .pairedge:hover {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
   }
   /* Its own height, dragged: the log takes the rest. */
   .block.cluster.sized,

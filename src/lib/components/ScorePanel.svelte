@@ -114,6 +114,7 @@
     onparkspot,
     shown = $bindable(0),
     strip = false,
+    beside = false,
     middle = [],
     onmiddle,
     onmiddleorder,
@@ -196,6 +197,8 @@
     shown?: number;
     /** The row of tiles under the log, in the middle: only the tiles in `middle`, side by side. */
     strip?: boolean;
+    /** The strip is beside the log, not under it (a contest log in a wide window): the DX cluster fills the top. */
+    beside?: boolean;
     /** The tiles in the middle, under the log: left out of the side column. */
     middle?: string[];
     /** Move a tile to the middle (true) or back to the side (false). */
@@ -823,7 +826,7 @@
       myCall={stationCall}
       onpopout={pop("cluster")}
       onmove={only ? undefined : onclustermove}
-      fill={strip && heights.cluster != null}
+      fill={strip && (heights.cluster != null || beside)}
       chatOn={!!chat?.enabled}
       assistNote={assistedNote(view)}
       {general}
