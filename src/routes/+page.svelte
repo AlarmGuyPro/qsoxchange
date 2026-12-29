@@ -132,6 +132,7 @@
   import { readable, saveOnPhone } from "$lib/phonefiles";
   import FieldView from "$lib/components/FieldView.svelte";
   import QuickStart from "$lib/components/QuickStart.svelte";
+  import FieldHome from "$lib/components/FieldHome.svelte";
 
   /** The operator's database and the logs in it: the start screen and the chooser show these. */
   let database = $state<DatabaseState | null>(null);
@@ -1226,6 +1227,7 @@
     try {
       setView(await api.logOpen(id));
       chooserDialog = false;
+      quickStart = false;
       await refreshDatabase();
       say("Log opened");
       refocus();
@@ -1234,13 +1236,19 @@
     }
   }
 
-  /** The field view's quick start, over the log (＋), or in place of the log chooser when no log is open. */
+  /** The field view's quick start, over the log (＋) or from the opening screen. */
   let quickStart = $state(false);
-  /** "Another kind of log": the chooser (and the full New log) instead of the quick start, until a log is open. */
+  /** The database couldn't be opened from the opening screen: the page to choose or make one instead. */
   let quickHidden = $state(false);
-  /** The last log is back (or there was none to bring back): until then the quick start would only flash up. */
+  /** The last log is back (or there was none to bring back): until then the opening screen would only flash up. */
   let started = $state(false);
-  let showQuick = $derived(fieldView && started && !quickHidden && (!view || quickStart));
+  let showQuick = $derived(fieldView && started && !quickHidden && quickStart);
+  /** The field view's opening screen, while no log is open. */
+  let showHome = $derived(fieldView && started && !quickHidden && !view && !quickStart);
+  // A phone's Back goes from the quick start to the log, or the opening screen.
+  $effect(() => {
+    if (showQuick) return onBack(() => (quickStart = false));
+  });
 
   /** Out in the field there's no choosing a database: the one used last, or a new one in the usual place. */
   async function quickDatabase() {
@@ -1251,6 +1259,43 @@
   async function quickSettings() {
     await quickDatabase();
     openSetup();
+  }
+
+  /** The opening screen's Pair with your main logger. */
+  async function homePair() {
+    await quickDatabase();
+    if (!database?.path) throw new Error(notice || "Your database couldn't be opened.");
+    openSettings("devices");
+  }
+
+  /** The opening screen's Open a log: the logs in the database, or where to choose a database if it won't open. */
+  async function homeOpen() {
+    await quickDatabase();
+    if (database?.path) await openLog();
+    else quickHidden = true;
+  }
+
+  /** The opening screen's Everyday log: the one used last, or a new one. */
+  async function homeEveryday(call: string, grid: string) {
+    const contest = contests.find((c) => c.id === "general");
+    if (!contest) throw new Error("This version has no everyday log type.");
+    await quickDatabase();
+    const had = database?.logs
+      .filter((l) => l.contest_id === contest.id)
+      .sort((a, b) => (b.opened ?? b.created).localeCompare(a.opened ?? a.created))[0];
+    if (had) {
+      await openLogById(had.id);
+      if (!view) throw new Error(notice || "The log couldn't be opened.");
+      return;
+    }
+    const setup = newLogSetup(contest, new Date());
+    setup.station = { ...setup.station, callsign: call, locator: grid };
+    await quickCreate(setup, contest.name);
+  }
+
+  /** Connect to the radio in the settings again, now (it's tried again by itself too). */
+  async function reconnectRig() {
+    if (settings) await api.rigConnect($state.snapshot(settings.rig) as Settings["rig"]);
   }
 
   async function quickCreate(setup: LogSetup, name: string) {
@@ -2877,12 +2922,29 @@
       makeSetup={(c) => newLogSetup(c)}
       onstart={quickCreate}
       onother={() => {
-        quickHidden = true;
         quickStart = false;
-        if (database?.path) openLog();
+        if (view) openLog();
       }}
       onsettings={settings ? quickSettings : undefined}
-      oncancel={view ? () => (quickStart = false) : undefined}
+      oncancel={() => (quickStart = false)}
+    />
+  {/if}
+  {#if showHome && settings}
+    <FieldHome
+      callsign={settings.station.callsign}
+      locator={settings.station.locator}
+      pairedWith={devices?.paired_with ? devices.paired_with.desktop_name || "your main logger" : ""}
+      radio={settings.rig}
+      status={rig}
+      notice={showNotice ? notice : ""}
+      {noticeIsError}
+      onactivate={() => (quickStart = true)}
+      oneveryday={homeEveryday}
+      onopen={homeOpen}
+      onpair={homePair}
+      onconnect={reconnectRig}
+      onradio={() => openSettings("radio")}
+      onsettings={quickSettings}
     />
   {/if}
   {#if view && fieldView}
@@ -3069,7 +3131,7 @@
         {@render scorePanel(false)}
       {/key}
     </main>
-  {:else if !showQuick}
+  {:else if !showQuick && !(showHome && settings)}
     <section class="welcome">
       <h1><Brand size={52} /></h1>
       <p class="tagline">Contest and DX logging for amateur radio</p>

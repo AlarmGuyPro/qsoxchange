@@ -17,6 +17,10 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   another and Spot tunes the radio there too. Nothing is posted until you press Spot, and Not now leaves it for
   **Spot me** under Park activation, which does the same. If POTA can't be reached, a line says so instead, and
   logging never waits for the check.
+- **An opening screen on a phone with no log open yet:** start an activation, everyday log, open a log, or pair with
+  your main logger. It used to go straight to Start an activation. With a log, QSOXchange still opens on the last one.
+- **The radio on that screen:** connected, with its frequency and mode, or why not, with Connect to try again. With no
+  radio set up, Connect a radio… goes to Settings › Radio.
 
 ### Fixed
 

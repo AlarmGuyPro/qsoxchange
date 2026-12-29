@@ -29,6 +29,8 @@ test("Start says what's missing, Settings opens with no log, then the log starts
     await b.execute(() => localStorage.setItem("qsoxchange.field", "1"));
     await b.setWindowSize(420, 760);
     await b.refresh();
+    await waitForText(b, /Everyday log/);
+    assert.ok(await tap(b, "^Start an activation"));
     await waitForText(b, /US-7622/);
     assert.ok(await tap(b, "^Start$"), "Start can be pressed");
     await wait(300);

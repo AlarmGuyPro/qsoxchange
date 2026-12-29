@@ -31,7 +31,7 @@
     onother: () => void;
     /** Settings, with no log needed: a new phone is paired with the main logger there. */
     onsettings?: () => void;
-    /** Back to the log that's open, if there is one. */
+    /** Back to the log that's open, or the opening screen. */
     oncancel?: () => void;
   } = $props();
 
@@ -333,7 +333,7 @@
 
 <div class="quick" class:mobile={isMobile}>
   <header>
-    {#if oncancel}<button class="icon" onclick={oncancel} aria-label="Back to the log">‹</button>{/if}
+    {#if oncancel}<button class="icon" onclick={oncancel} aria-label="Back">‹</button>{/if}
     <h1>Start an activation</h1>
     {#if onsettings}<button class="icon settings" onclick={onsettings} aria-label="Settings" title="Settings">⚙</button>{/if}
   </header>
