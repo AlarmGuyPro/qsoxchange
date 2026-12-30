@@ -663,7 +663,7 @@ fn callsign(raw: &str) -> Option<String> {
 
 /// Unicode's invisible formatting characters (category Cf): direction overrides that make
 /// text show differently from what it says, zero-width spaces and joiners, and tags.
-fn is_format(c: char) -> bool {
+pub(crate) fn is_format(c: char) -> bool {
     matches!(
         c as u32,
         0x00AD

@@ -118,7 +118,7 @@ It runs `docker`, so use it as root (or as a user in the `docker` group).
 - **A station on a new computer**, or one whose callsign someone else claimed first: `remove`
   the callsign, then they join from the right computer (and you approve it again).
 - **A key that never arrived**: if the answer carrying the key was lost, the server gives
-  the station a new one when it asks again from the same address within 10 minutes and
+  the station a new one, once, when it asks again from the same address within 2 minutes and
   hasn't used the first; after that, `remove` it.
 - **Before approving**, it's worth checking the callsign is real (QRZ.com) and, if you
   don't know the station, asking them by email or on the air.

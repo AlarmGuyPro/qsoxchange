@@ -32,6 +32,13 @@ on:
         options: [windows-and-linux, macos, all, store, android]
         default: windows-and-linux
 
+
+# The lightning relay's address (with its hard-to-guess path), compiled into the app and kept out of the source: set
+# it as the QSOX_STRIKES_URL secret (Settings › Secrets and variables › Actions). Unset, the app is built without
+# one, and lightning near you stays off (see src-tauri/src/strikes.rs).
+env:
+  QSOX_STRIKES_URL: ${{ secrets.QSOX_STRIKES_URL }}
+
 jobs:
   build:
     if: inputs.platforms != 'store' && inputs.platforms != 'android'

@@ -16,10 +16,12 @@ use std::io;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// How long after registering a callsign the station may be given a new key, from the same
-/// address, if it never signed in with the first one (the answer that carried it was lost,
-/// or its QSOXchange couldn't save it).
-pub const RESEND_WITHIN: u64 = 600;
+/// How long after registering a callsign the station may be given a new key, once, from the
+/// same address, if it never signed in with the first one (the answer that carried it was
+/// lost, or its QSOXchange couldn't save it). Short, and once: on a mobile network or shared
+/// Wi-Fi many stations share one address, and another there could otherwise take the callsign
+/// before its own station first signs in.
+pub const RESEND_WITHIN: u64 = 120;
 
 /// Callsigns waiting for approval at once: past this, new ones are turned away, so a
 /// flood of made-up callsigns can't fill the file.
@@ -46,6 +48,9 @@ pub struct Station {
     /// Whether the station has signed in with its key since it was given it.
     #[serde(default = "yes")]
     pub used: bool,
+    /// Whether a lost key has been sent again already: it's sent again only once.
+    #[serde(default)]
+    pub resent: bool,
 }
 
 /// Registrations from before `used` was kept: their stations have their keys.
@@ -153,12 +158,14 @@ impl Registry {
                         last_seen: at,
                         registered_from: ip.to_string(),
                         used: false,
+                        resent: false,
                     },
                 );
                 return Ok((if approval { Outcome::Pending(Some(key)) } else { Outcome::Welcome(Some(key)) }, true));
             };
             if !key.is_some_and(|k| same(&fingerprint(k), &station.key)) {
                 let lost = !station.used
+                    && !station.resent
                     && station.status != Status::Blocked
                     && station.registered_from == ip
                     && now().saturating_sub(station.first_seen) <= RESEND_WITHIN;
@@ -168,6 +175,7 @@ impl Registry {
                 let key = new_key()?;
                 station.key = fingerprint(&key);
                 station.last_seen = now();
+                station.resent = true;
                 return Ok((Outcome::Resent { key, approved: station.status == Status::Approved }, true));
             }
             let first_use = !station.used;
@@ -257,6 +265,8 @@ mod tests {
         // The same address, the key never used: a new one, and the lost one no longer works.
         let Outcome::Resent { key, approved: false } = r.sign_in("VK2YI", None, "203.0.113.1").unwrap() else { panic!() };
         assert_eq!(r.sign_in("VK2YI", Some(&lost), "198.51.100.9").unwrap(), Outcome::Taken);
+        // Only once: asked a third time, even from the same address and unused, it isn't sent again.
+        assert_eq!(r.sign_in("VK2YI", None, "203.0.113.1").unwrap(), Outcome::Taken);
         // Once the key's been used, it's never sent again.
         assert_eq!(r.sign_in("VK2YI", Some(&key), "203.0.113.1").unwrap(), Outcome::Pending(None));
         assert_eq!(r.sign_in("VK2YI", None, "203.0.113.1").unwrap(), Outcome::Taken);

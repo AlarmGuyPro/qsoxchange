@@ -13,7 +13,8 @@ warning is shown.
 
 **It's not in use yet.** QSOXchange's lightning warning is switched off until Blitzortung.org agrees to the project
 (`STRIKES_ALLOWED` in `src-tauri/src/strikes.rs`, `LIGHTNING_ALLOWED` in `src/lib/lightning.ts`). Once it does, it
-gives the feed's address, and `STRIKES_URL` in `strikes.rs` is set to this relay's (`https://chat.example.org/strikes`).
+gives the feed's address, and the release build is given this relay's address as the `QSOX_STRIKES_URL` secret
+(`https://chat.example.org/strikes-xxxxxxxxxx`), so it's compiled into the app but never written in the source.
 
 ## Run it
 
@@ -37,7 +38,9 @@ There's no volume: nothing is kept but the last 15 minutes, in memory.
 | `QSOX_STRIKES_FEED` | none | The feed's address (`ws://` or `wss://`), as Blitzortung gives it. Without it nothing comes in, and every answer is empty |
 | `QSOX_STRIKES_FEED_HELLO` | none | A message to send when the feed connects, if it asks for one |
 | `QSOX_STRIKES_PER_MINUTE` | `20` | Questions from one address in a minute (QSOXchange asks every 3 minutes) |
+| `QSOX_STRIKES_PER_SECOND` | `50` | Questions from everyone together in a second, so many addresses at once (a botnet) can't keep it busy. Each question looks only at the strikes in a box around its point |
 | `QSOX_STRIKES_TRUST_PROXY` | `1` | Take the asker's address from the proxy's `X-Forwarded-For`. Set `0` if it's reached without the proxy |
+| `QSOX_STRIKES_PATH` | `/strikes` | The path strikes are asked at. One hard to guess (`/strikes-` and ten random letters and digits) keeps casual probing away while staying on 443, so it still works on networks that allow only the usual web ports. Letters, digits, `-` and `_` only |
 
 The feed's messages are read as JSON: a strike `{"time", "lat", "lon"}`, or a list of them, the time in Unix seconds,
 milliseconds or nanoseconds. Anything else is passed over. If the feed Blitzortung gives is shaped otherwise,
@@ -49,6 +52,8 @@ time, up to a minute.
 ## Behind HTTPS
 
 In the chat server's `Caddyfile`, the relay goes in the same site, under `/strikes`:
+
+With `QSOX_STRIKES_PATH` set, use the same path here (`/strikes-xxxxxxxxxx*`):
 
 ```
 chat.example.org {
@@ -65,5 +70,5 @@ Keep 8081 closed to the internet, as 8080 is.
 
 ## Asking it
 
-`GET /strikes?lat=-34.93&lon=138.60&radius=30`: the strikes within 30 km (1 to 100; 30 if left out) in the last 15
+`GET /strikes?lat=-34.93&lon=138.60&radius=30` (or your `QSOX_STRIKES_PATH`): the strikes within 30 km (1 to 100; 30 if left out) in the last 15
 minutes, the nearest first, as `[{"time": 1798600000000, "lat": -35.02, "lon": 138.51}, …]` (time in ms).

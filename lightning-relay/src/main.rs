@@ -11,7 +11,11 @@
 //! - `QSOX_STRIKES_FEED`: the feed's address (ws:// or wss://), as Blitzortung gives it. None: nothing comes in.
 //! - `QSOX_STRIKES_FEED_HELLO`: a message to send when the feed connects, if it wants one.
 //! - `QSOX_STRIKES_PER_MINUTE`: questions from one address in a minute (default 20).
+//! - `QSOX_STRIKES_PER_SECOND`: questions from everyone together in a second (default 50), so many addresses at once
+//!   (a botnet, say) can't keep it busy.
 //! - `QSOX_STRIKES_TRUST_PROXY`: take the asker's address from the proxy's `X-Forwarded-For` (default 1).
+//! - `QSOX_STRIKES_PATH`: the path the strikes are asked at (default `/strikes`): one hard to guess keeps casual
+//!   probing away, on the usual port, so it still works on networks that allow only 443.
 
 use axum::Router;
 use axum::extract::{ConnectInfo, Query, State};
@@ -108,9 +112,20 @@ impl Store {
 
     /// Those within `radius_km` of a point, the nearest first, at most MAX_ANSWER.
     fn near(&self, lat: f64, lon: f64, radius_km: f64, now: i64) -> Vec<Strike> {
+        // A quick box around the point first (a degree of latitude is 111 km; of longitude, less towards the poles), so
+        // only the few strikes inside it have their distance worked out: a busy season worldwide can be 300,000.
+        let dlat = radius_km / 111.0;
+        let dlon = (radius_km / (111.0 * lat.to_radians().cos().abs().max(0.01))).min(180.0);
+        let in_box = |s: &&Strike| {
+            (s.lat - lat).abs() <= dlat && {
+                let d = (s.lon - lon).abs();
+                d.min(360.0 - d) <= dlon
+            }
+        };
         let mut found: Vec<(f64, Strike)> = self
             .strikes
             .iter()
+            .filter(in_box)
             .filter(|s| s.time > now - KEEP_MS)
             .map(|s| (distance_km(lat, lon, s.lat, s.lon), *s))
             .filter(|(km, _)| *km <= radius_km)
@@ -120,14 +135,22 @@ impl Store {
     }
 }
 
-/// Questions from each address in the last minute.
+/// Questions from each address in the last minute, and from everyone in the last second.
 struct Limits {
     per_minute: usize,
     asked: HashMap<IpAddr, VecDeque<Instant>>,
+    per_second: usize,
+    everyone: VecDeque<Instant>,
 }
 
 impl Limits {
     fn allow(&mut self, ip: IpAddr, now: Instant) -> bool {
+        while self.everyone.front().is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(1)) {
+            self.everyone.pop_front();
+        }
+        if self.everyone.len() >= self.per_second {
+            return false;
+        }
         let times = self.asked.entry(ip).or_default();
         while times.front().is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(60)) {
             times.pop_front();
@@ -136,6 +159,7 @@ impl Limits {
             return false;
         }
         times.push_back(now);
+        self.everyone.push_back(now);
         // Addresses not heard from in a minute are forgotten, so the map doesn't grow.
         if self.asked.len() > 10_000 {
             self.asked.retain(|_, t| t.back().is_some_and(|l| now.duration_since(*l) < Duration::from_secs(60)));
@@ -226,14 +250,27 @@ async fn feed(app: Arc<App>, url: String, hello: Option<String>) {
     }
 }
 
+/// The path the strikes are asked at: as set (a leading `/` added if it's missing), or `/strikes`. Only letters, digits,
+/// `-` and `_` after the slash, so it can't be mistaken for a route pattern.
+fn strikes_path(set: Option<String>) -> String {
+    let p = set.unwrap_or_default();
+    let p = p.trim().trim_start_matches('/');
+    if !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        format!("/{p}")
+    } else {
+        "/strikes".into()
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let addr = std::env::var("QSOX_STRIKES_ADDR").unwrap_or_else(|_| "0.0.0.0:8081".into());
     let per_minute = std::env::var("QSOX_STRIKES_PER_MINUTE").ok().and_then(|v| v.parse().ok()).unwrap_or(20);
+    let per_second = std::env::var("QSOX_STRIKES_PER_SECOND").ok().and_then(|v| v.parse().ok()).unwrap_or(50);
     let trust_proxy = std::env::var("QSOX_STRIKES_TRUST_PROXY").map(|v| v != "0").unwrap_or(true);
     let app = Arc::new(App {
         store: Mutex::new(Store::default()),
-        limits: Mutex::new(Limits { per_minute, asked: HashMap::new() }),
+        limits: Mutex::new(Limits { per_minute, asked: HashMap::new(), per_second, everyone: VecDeque::new() }),
         trust_proxy,
         feed_connected: false.into(),
     });
@@ -251,7 +288,9 @@ async fn main() {
             pruning.store.lock().unwrap_or_else(|e| e.into_inner()).prune(now_ms());
         }
     });
-    let router = Router::new().route("/strikes", get(strikes)).route("/health", get(health)).with_state(app);
+    let path = strikes_path(std::env::var("QSOX_STRIKES_PATH").ok());
+    eprintln!("Strikes asked at {path}");
+    let router = Router::new().route(&path, get(strikes)).route("/health", get(health)).with_state(app);
     let listener = tokio::net::TcpListener::bind(&addr).await.expect("can't listen there");
     eprintln!("Listening on {addr}");
     axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
@@ -298,7 +337,7 @@ mod tests {
 
     #[test]
     fn each_address_asks_only_so_often() {
-        let mut limits = Limits { per_minute: 3, asked: HashMap::new() };
+        let mut limits = Limits { per_minute: 3, asked: HashMap::new(), per_second: 100, everyone: VecDeque::new() };
         let ip: IpAddr = "203.0.113.9".parse().unwrap();
         let other: IpAddr = "203.0.113.10".parse().unwrap();
         let t = Instant::now();
@@ -306,5 +345,44 @@ mod tests {
         assert!(!limits.allow(ip, t), "the fourth in a minute is refused");
         assert!(limits.allow(other, t), "another address isn't held up");
         assert!(limits.allow(ip, t + Duration::from_secs(61)), "a minute later it can ask again");
+    }
+
+    #[test]
+    fn the_path_as_set_or_strikes() {
+        assert_eq!(strikes_path(None), "/strikes");
+        assert_eq!(strikes_path(Some("strikes-7f3k9".into())), "/strikes-7f3k9");
+        assert_eq!(strikes_path(Some("/strikes-7f3k9".into())), "/strikes-7f3k9");
+        assert_eq!(strikes_path(Some("/a/{b}".into())), "/strikes", "anything but a plain name falls back");
+    }
+
+    #[test]
+    fn everyone_together_asks_only_so_often() {
+        let mut limits = Limits { per_minute: 20, asked: HashMap::new(), per_second: 3, everyone: VecDeque::new() };
+        let t = Instant::now();
+        for i in 0..3u8 {
+            assert!(limits.allow(IpAddr::from([203, 0, 113, i]), t));
+        }
+        assert!(!limits.allow(IpAddr::from([203, 0, 113, 9]), t), "a fourth address in the same second waits");
+        assert!(limits.allow(IpAddr::from([203, 0, 113, 9]), t + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn the_box_finds_the_same_strikes_as_the_distance() {
+        let now = 1_798_600_000_000;
+        let mut store = Store::default();
+        // A ring of strikes at 10 to 60 km around Adelaide, and some across the date line from Fiji.
+        let mut all = Vec::new();
+        for km in [10.0, 25.0, 29.0, 31.0, 60.0] {
+            for b in 0..8 {
+                let a = (b as f64) * std::f64::consts::FRAC_PI_4;
+                all.push(Strike { time: now - 60_000, lat: -34.93 + km / 111.0 * a.cos(), lon: 138.6 + km / 91.0 * a.sin() });
+            }
+        }
+        all.push(Strike { time: now - 60_000, lat: -17.7, lon: -179.9 });
+        store.add(all.clone(), now);
+        let near = store.near(-34.93, 138.6, 30.0, now);
+        let by_distance = all.iter().filter(|s| distance_km(-34.93, 138.6, s.lat, s.lon) <= 30.0).count();
+        assert_eq!(near.len(), by_distance);
+        assert_eq!(store.near(-17.7, 179.95, 30.0, now).len(), 1, "across the date line");
     }
 }

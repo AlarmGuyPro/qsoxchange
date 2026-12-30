@@ -17,8 +17,13 @@ use serde::{Deserialize, Serialize};
 
 /// Off until Blitzortung has approved QSOXchange using its strike data.
 pub const STRIKES_ALLOWED: bool = false;
-/// Where the strikes near a position are read: QSOXchange's own relay (lightning-relay/), set once Blitzortung agrees.
-const STRIKES_URL: &str = "";
+/// Where the strikes near a position are read: QSOXchange's own relay (lightning-relay/), with its hard-to-guess path.
+/// It's not written here: the release build is given it (the QSOX_STRIKES_URL secret, in release.yml), so it stays out
+/// of the source and the pull requests. A build without it has none, and lightning stays off.
+const STRIKES_URL: &str = match option_env!("QSOX_STRIKES_URL") {
+    Some(url) => url,
+    None => "",
+};
 
 /// The address asked, with `lat`, `lon` and `radius_km`. In a debug (test) build, `QSOXCHANGE_TEST_STRIKES` points
 /// it at a stand-in, so tests never touch the real network.
@@ -134,7 +139,7 @@ mod tests {
     #[test]
     fn switched_off_asks_nothing() {
         assert!(!STRIKES_ALLOWED);
-        assert!(STRIKES_URL.is_empty(), "no address until Blitzortung gives one");
+        assert!(option_env!("QSOX_STRIKES_URL").is_some() || STRIKES_URL.is_empty(), "no address unless the build is given one");
     }
 
     #[test]

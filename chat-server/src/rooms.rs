@@ -132,7 +132,15 @@ impl Rooms {
 
     /// Make a room for `owner`, open or locked. Its id.
     pub fn create(&mut self, owner: &str, name: &str, locked: bool) -> Result<String, String> {
-        let name: String = name.chars().filter(|c| !c.is_control()).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+        // As a message's text is cleaned: no control characters, and none of the invisible ones (direction overrides,
+        // zero-width spaces) that would make a room's name show as something it isn't.
+        let name: String = name
+            .chars()
+            .filter(|c| !c.is_control() && !crate::is_format(*c))
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         if !NAME_LEN.contains(&name.chars().count()) {
             return Err("A room's name is 2 to 30 characters".into());
         }
@@ -245,5 +253,14 @@ mod tests {
         let mut again = again;
         assert_ne!(again.create("VK2YI", "Second", false).unwrap(), id);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_room_s_name_has_no_hidden_characters() {
+        let mut rooms = Rooms::default();
+        // "Field day" with a right-to-left override and a zero-width space hidden in it.
+        let id = rooms.create("VK2YI", "Field\u{202E} day\u{200B}", false).unwrap();
+        assert_eq!(rooms.get(&id).unwrap().name, "Field day");
+        assert!(rooms.create("VK2YI", "\u{202E}\u{200B}x", false).is_err(), "too short once they're gone");
     }
 }
