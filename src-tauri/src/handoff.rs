@@ -79,7 +79,7 @@ pub fn new_key() -> Result<(String, String), String> {
     Ok((B64.encode(pkcs8.as_ref()), B64.encode(pair.public_key().as_ref())))
 }
 
-fn key_pair(key: &str) -> Result<Ed25519KeyPair, String> {
+pub(crate) fn key_pair(key: &str) -> Result<Ed25519KeyPair, String> {
     let pkcs8 = B64.decode(key).map_err(|_| "This device's key is damaged: pair it again".to_string())?;
     Ed25519KeyPair::from_pkcs8(&pkcs8).map_err(|_| "This device's key is damaged: pair it again".to_string())
 }
@@ -186,7 +186,7 @@ pub fn paired_devices(db: &Database) -> Result<Vec<PairedDevice>, String> {
         .map_err(err)
 }
 
-fn field(out: &mut String, name: &str, value: &str) {
+pub(crate) fn field(out: &mut String, name: &str, value: &str) {
     out.push_str(&format!("<{name}:{}>{value} ", value.len()));
 }
 
@@ -203,7 +203,10 @@ pub fn write(
     version: &str,
 ) -> Result<String, String> {
     let paired = paired_with(db)?.ok_or("Pair this device with your desktop first")?;
-    let adif = crate::export::adif::render(def, setup, qsos, cty, version);
+    // Only this device's own contacts: another field logger's, shared with it in the field (#47), go home from that
+    // one, so each reaches the main logger once, from the device that logged it.
+    let own: Vec<Qso> = qsos.iter().filter(|q| crate::field_share::own(db.origin(), q)).cloned().collect();
+    let adif = crate::export::adif::render(def, setup, &own, cty, version);
     let eoh = adif.find("<EOH>").ok_or("No ADIF header")?;
     let mut head = String::new();
     field(&mut head, HANDOFF, FORMAT);
@@ -222,7 +225,7 @@ pub fn write(
 }
 
 /// The header fields of an ADIF file (before `<EOH>`), by upper-case name.
-fn header_fields(text: &str) -> BTreeMap<String, String> {
+pub(crate) fn header_fields(text: &str) -> BTreeMap<String, String> {
     let head = &text[..text.to_ascii_uppercase().find("<EOH>").unwrap_or(0)];
     crate::import::parse(format!("<EOH>{head}<EOR>").as_bytes()).into_iter().next().unwrap_or_default()
 }
@@ -252,6 +255,11 @@ pub fn inspect(db: &Database, text: &str) -> Result<Incoming, String> {
     let head = header_fields(text);
     let get = |k: &str| head.get(k).cloned().unwrap_or_default();
     match get(HANDOFF).as_str() {
+        "" if crate::field_share::is_share(text) => {
+            return Err("Those are a field logger's contacts for another field logger: they reach this computer in the \
+                        hand-off from the device that logged them"
+                .into());
+        }
         "" => return Err("That isn't a QSOXchange hand-off file: import it as ADIF instead".into()),
         FORMAT => {}
         _ => return Err("That hand-off file is from a newer QSOXchange: update this one first".into()),

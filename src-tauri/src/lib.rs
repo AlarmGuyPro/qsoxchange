@@ -17,6 +17,7 @@ mod dxcc;
 mod dxped;
 mod eqsl;
 mod export;
+mod field_share;
 mod geo;
 mod gps;
 mod handoff;
@@ -292,6 +293,9 @@ pub fn run() {
             commands::device_pair_from_file,
             commands::device_unpair,
             commands::handoff_write,
+            commands::field_share_write,
+            commands::field_share_inspect,
+            commands::field_share_receive,
             commands::handoff_inspect,
             commands::handoff_receive,
             commands::handoff_send,

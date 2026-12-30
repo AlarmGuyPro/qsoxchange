@@ -700,7 +700,8 @@
 
   /** A QTC isn't edited like a contact: it reports one. It can be deleted, and sent again. */
   function editRow(r: QsoRow) {
-    if (!r.qtc) onedit(r);
+    // Another field logger's contact (shared in the field) is that device's to change.
+    if (!r.qtc && !r.from_device) onedit(r);
   }
 
   function reworkTitle(r: QsoRow) {
@@ -853,6 +854,7 @@
             data-row
             class:stripe={(start + k) % 2 === 1}
             class:dim={r.dupe || !!r.invalid}
+            class:theirs={!!r.from_device}
             class:qtc={!!r.qtc}
             onmousedown={(e) => e.shiftKey && e.preventDefault()}
             class:hl={highlight && r.call === highlight}
@@ -865,7 +867,9 @@
               if (!(pickedSet.has(r.id) && picked.length > 1)) selectRow(r);
               openMenu(e, r);
             }}
-            title="Click to select, then ↑ ↓ to move, Enter to edit, Delete to remove · Ctrl or Cmd click and Shift click select several · double-click to edit · right-click for more"
+            title={r.from_device
+              ? `Logged on ${r.from_device}: counted here for the activation and dupes, and sent home from there (change it there)`
+              : "Click to select, then ↑ ↓ to move, Enter to edit, Delete to remove · Ctrl or Cmd click and Shift click select several · double-click to edit · right-click for more"}
           >
             {#if general}
               <td class="mono">{dateText(r.time)} {hhmm(r.time)}</td>
@@ -1304,6 +1308,10 @@
   }
   td.series.qtcs {
     color: var(--accent);
+  }
+  tr.theirs td {
+    opacity: 0.6;
+    font-style: italic;
   }
   tr.dim td {
     opacity: 0.55;

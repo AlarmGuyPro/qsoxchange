@@ -55,6 +55,9 @@ pub struct OpenLog {
     /// The log's scoring, kept until the log next changes: worked out once
     /// rather than on every keystroke.
     eval: Option<Evaluation>,
+    /// On a field logger: this device's ID and the other field loggers' names by theirs, so another one's contacts,
+    /// shared with it in the field (#47), show as that device's (counted, not changed here).
+    field: Option<(String, std::collections::HashMap<String, String>)>,
 }
 
 impl OpenLog {
@@ -68,7 +71,26 @@ impl OpenLog {
             def,
             qsos,
             eval: None,
+            field: None,
         }
+    }
+
+    /// Another field logger's contact (#47) isn't this one's to change: it's said, and nothing's done.
+    fn not_theirs(&self, ids: &[i64]) -> Result<(), String> {
+        match self.qsos.iter().filter(|q| ids.contains(&q.id)).find_map(|q| self.logged_on(q).map(|d| (q.call.clone(), d))) {
+            Some((call, device)) => Err(format!("{call} was logged on {device}: change it there (here it's only counted)")),
+            None => Ok(()),
+        }
+    }
+
+    /// On a field logger: the other field logger that logged `q`, when it isn't this one (#47).
+    fn logged_on(&self, q: &Qso) -> Option<String> {
+        let (origin, names) = self.field.as_ref()?;
+        if crate::field_share::own(origin, q) {
+            return None;
+        }
+        let id = q.details.record_id.split('-').next().unwrap_or_default();
+        Some(names.get(id).cloned().unwrap_or_else(|| "another field logger".into()))
     }
 
     fn evaluation(&mut self, cty: &Cty) -> &Evaluation {
@@ -429,6 +451,10 @@ pub struct QsoRow<Q = Qso, R = QsoResult> {
     /// eQSL says the station that sent its eQSL is Authenticity Guaranteed.
     #[serde(skip_serializing_if = "engine::is_false")]
     eqsl_ag: bool,
+    /// On a field logger: the other field logger that logged it, when it isn't this one (shared in the field, #47).
+    /// It counts here, but isn't changed or sent home from here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from_device: Option<String>,
 }
 
 /// Where the station was, for awards, as far as the contact says: from an import (DXKeeper and others write these).
@@ -765,6 +791,7 @@ fn first_of_country(log: &OpenLog, cty: &Cty) -> std::collections::HashSet<i64> 
 /// A general log's row for one contact.
 fn general_row(cty: &Cty, q: &Qso, new_dxcc: bool) -> QsoRow {
     QsoRow {
+        from_device: None,
         country: country_of(cty, q),
         confirmed: confirmed(q),
         clublog_sent: clublog::was_sent(q),
@@ -825,6 +852,7 @@ fn rows<'a>(log: &'a OpenLog, cty: &Cty, results: &'a [QsoResult]) -> Vec<QsoRow
                 qtc: qtc_view(qso),
                 places: places(qso),
                 eqsl_ag: crate::eqsl::is_ag(qso),
+                from_device: log.logged_on(qso),
                 qso,
                 result,
                 country,
@@ -1065,7 +1093,13 @@ fn load_log(state: &AppState, db: &Database, id: i64) -> CmdResult<OpenLog> {
     let (store, setup, name) = db.open_log(id)?;
     let def = state.contest_for(&setup)?;
     let qsos = store.qsos()?;
-    Ok(OpenLog::new(db.path().to_path_buf(), id, name, store, setup, def, qsos))
+    let mut log = OpenLog::new(db.path().to_path_buf(), id, name, store, setup, def, qsos);
+    // A field logger: another field logger's contacts in it show as that device's.
+    if crate::handoff::paired_with(db).ok().flatten().is_some() {
+        let names = crate::field_share::peers(db).into_iter().map(|p| (p.id, p.name)).collect();
+        log.field = Some((db.origin().to_string(), names));
+    }
+    Ok(log)
 }
 
 /// Make `log` the log being worked on.
@@ -2108,6 +2142,7 @@ pub fn check_qso_inner(state: &AppState, input: QsoInput) -> CmdResult<CheckResu
             // A QTC sent to this station isn't an earlier contact with it.
             .filter(|(q, _)| !call.is_empty() && q.call == call && engine::qtc_series(q).is_none())
             .map(|(qso, result)| QsoRow {
+                from_device: log.logged_on(qso),
                 country: log.def.general.then(|| country_of(&cty, qso)).flatten(),
                 confirmed: confirmed(qso),
                 clublog_sent: clublog::was_sent(qso),
@@ -2291,6 +2326,7 @@ pub fn log_qso_inner(
             log.changed();
             return Ok(Logged::Row {
                 row: Box::new(QsoRow {
+                    from_device: log.logged_on(&q),
                     confirmed: confirmed(&q),
                     clublog_sent: clublog::was_sent(&q),
                     qrz_sent: crate::qrz::was_sent(&q),
@@ -2339,6 +2375,7 @@ pub fn update_qso_inner(state: &AppState, qso: Qso, was: Option<Qso>, places: Op
         qso.sent_locator = geo::normalize_locator(&qso.sent_locator);
         qso.rcvd_exch = exch_code(&log.def, &qso.rcvd_exch);
         qso.sent_exch = exch_code(&log.def, &qso.sent_exch);
+        log.not_theirs(&[qso.id])?;
         let stored = log.qsos.iter().find(|q| q.id == qso.id).ok_or("QSO not found")?;
         // Only reports being changed are checked: imported ones may be anything.
         for (which, new, old) in [
@@ -2418,7 +2455,11 @@ fn changed_rows(
         .qsos
         .iter()
         .filter(|q| Some(q.id) == edited || before.contains(&q.id) != after.contains(&q.id))
-        .map(|q| general_row(cty, q, after.contains(&q.id)))
+        .map(|q| {
+            let mut row = general_row(cty, q, after.contains(&q.id));
+            row.from_device = log.logged_on(q);
+            row
+        })
         .collect();
     Changed::Rows { rows, removed, score: None }
 }
@@ -2448,6 +2489,7 @@ fn scored_changes(
         .zip(&eval.results)
         .filter(|(q, r)| Some(q.id) == edited || before.get(&q.id) != Some(*r))
         .map(|(q, r)| QsoRow {
+            from_device: log.logged_on(q),
             confirmed: confirmed(q),
             clublog_sent: clublog::was_sent(q),
             qrz_sent: crate::qrz::was_sent(q),
@@ -2478,6 +2520,7 @@ pub fn delete_qsos_inner(state: &AppState, ids: Vec<i64>) -> CmdResult<Changed> 
         if ids.is_empty() {
             return Err("Nothing is selected".into());
         }
+        log.not_theirs(&ids)?;
         log.store.delete_many(&ids)?;
         let gone: std::collections::HashSet<i64> = ids.into_iter().collect();
         log.qsos.retain(|q| !gone.contains(&q.id));
@@ -2497,6 +2540,7 @@ pub fn delete_qso(state: State<AppState>, id: i64) -> CmdResult<Changed> {
 
 pub fn delete_qso_inner(state: &AppState, id: i64) -> CmdResult<Changed> {
     with_log(state, |log| {
+        log.not_theirs(&[id])?;
         log.store.delete(id)?;
         let cty = state.cty.guard();
         let before = first_of_country(log, &cty);
@@ -3410,6 +3454,8 @@ pub fn handoff_write(state: State<AppState>, path: String) -> CmdResult<usize> {
         crate::handoff::write(db, log_id, &name, &def, &setup, &qsos, &state.cty.guard(), VERSION)
     })?;
     std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))?;
+    // Only this device's own contacts went in (another field logger's go home from that one).
+    let qsos: Vec<Qso> = with_database(&state, |db| Ok(qsos.iter().filter(|q| crate::field_share::own(db.origin(), q)).cloned().collect()))?;
     let _ = with_database(&state, |db| {
         let other = crate::handoff::paired_with(db)?.map(|p| p.desktop_name).unwrap_or_default();
         crate::handoff::record(
@@ -3419,6 +3465,63 @@ pub fn handoff_write(state: State<AppState>, path: String) -> CmdResult<usize> {
         Ok(())
     });
     Ok(qsos.len())
+}
+
+/// On a field logger: the open log's contacts as a signed share for another field logger in the field (#47), so it
+/// counts them for the activation and its dupe checks. Returns how many.
+#[tauri::command]
+pub fn field_share_write(state: State<AppState>, path: String) -> CmdResult<usize> {
+    let (name, def, setup, qsos) = with_log(&state, |log| Ok((log.name.clone(), log.def.clone(), log.setup.clone(), log.qsos.clone())))?;
+    if qsos.is_empty() {
+        return Err("No contacts to share yet".into());
+    }
+    let text = with_database(&state, |db| crate::field_share::write(db, &name, &def, &setup, &qsos, &state.cty.guard(), VERSION))?;
+    std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))?;
+    Ok(qsos.len())
+}
+
+/// Another field logger's contacts, checked: from whom, for which activation, and the logs here it could go into.
+#[derive(Serialize)]
+pub struct FieldSharePreview {
+    #[serde(flatten)]
+    incoming: crate::field_share::Incoming,
+    contacts: usize,
+}
+
+#[tauri::command]
+pub fn field_share_inspect(state: State<AppState>, path: String) -> CmdResult<FieldSharePreview> {
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+    with_database(&state, |db| {
+        let incoming = crate::field_share::inspect(db, &text)?;
+        Ok(FieldSharePreview { incoming, contacts: import::parse(text.as_bytes()).len() })
+    })
+}
+
+/// On a field logger: take another field logger's contacts into `into` (a log here), or the log for the same
+/// activation, or a new one; and the open log's view, if they went into it. Nothing is uploaded from here.
+#[tauri::command]
+pub fn field_share_receive(state: State<AppState>, path: String, into: Option<i64>) -> CmdResult<HandoffResult> {
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+    let defs = state.contests.guard().clone();
+    let received = with_database(&state, |db| {
+        let (received, _) = crate::field_share::receive(db, &text, into, |id| defs.iter().find(|d| d.id == id).cloned())?;
+        crate::netlog::note(
+            "handoff",
+            true,
+            format!("Took another field logger's contacts: {} new, {} already here", received.added, received.repeats),
+        );
+        Ok(received)
+    })?;
+    let mut guard = state.log.guard();
+    let view = match guard.as_mut().filter(|log| log.log_id == received.log_id) {
+        Some(log) if received.added > 0 => {
+            log.qsos = log.store.qsos()?;
+            log.changed();
+            Some(view(log, &state.cty.guard()))
+        }
+        _ => None,
+    };
+    Ok(HandoffResult { received, view })
 }
 
 /// On a field logger: send the open log to the main logger it's paired with, over the network.

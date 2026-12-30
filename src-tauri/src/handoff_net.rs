@@ -522,6 +522,11 @@ async fn handoff_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin
                     say(ws, &mut channel, &json!({ "type": "list", "name": name, "updated": updated, "text": text })).await;
                 }
             }
+            "peers" => {
+                // The other field loggers paired with this computer, for sharing an activation in the field (#47).
+                let peers = state.database.guard().as_ref().map(|db| crate::field_share::for_field_logger(db, device_id).unwrap_or_default()).unwrap_or_default();
+                say(ws, &mut channel, &json!({ "type": "peers", "peers": peers })).await;
+            }
             "list" => {
                 let name = msg["name"].as_str().unwrap_or_default();
                 let took = lists::install(
@@ -848,6 +853,8 @@ pub async fn send_handoff(paired: &handoff::PairedWith, device_id: &str, text: S
 pub struct Synced {
     pub got: Vec<String>,
     pub gave: Vec<String>,
+    /// How many other field loggers the main logger vouched for, to share an activation with (#47).
+    pub peers: usize,
 }
 
 /// Bring this computer's lists and the main logger's level: each newer one to the other.
@@ -875,6 +882,19 @@ pub async fn sync_lists(state: &AppState, paired: &handoff::PairedWith, device_i
         say(&mut ws, &mut channel, &json!({ "type": "list", "name": name, "updated": updated, "text": text })).await;
         if hear(&mut ws, &mut channel, LIST_WAIT).await.is_some_and(|r| r["type"] == "ok") {
             out.gave.push(lists::label(name).to_string());
+        }
+    }
+    // The other field loggers paired with the main logger, kept for sharing an activation with them in the field
+    // (#47). Asked last: a main logger before 26.12.47 doesn't know it, says so, and ends the session.
+    say(&mut ws, &mut channel, &json!({ "type": "peers" })).await;
+    if let Some(reply) = hear(&mut ws, &mut channel, MESSAGE_WAIT).await
+        && reply["type"] == "peers"
+        && let Ok(peers) = serde_json::from_value::<Vec<crate::field_share::Peer>>(reply["peers"].clone())
+        && let Some(db) = state.database.guard().as_ref()
+    {
+        out.peers = peers.len();
+        if let Err(e) = crate::field_share::set_peers(db, &peers) {
+            crate::netlog::note("handoff", false, format!("The other field loggers weren't kept: {e}"));
         }
     }
     let _ = ws.close(None).await;

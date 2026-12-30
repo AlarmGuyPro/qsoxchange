@@ -585,6 +585,10 @@
   }
   function openHeld(q: QsoRow) {
     holdEnd();
+    if (q.from_device) {
+      heldNow = true;
+      return sayHere(`${q.call} was logged on ${q.from_device}: change it there (here it's only counted)`);
+    }
     heldNow = true;
     deleting = false;
     held = q;
@@ -595,6 +599,8 @@
       heldNow = false;
       return;
     }
+    // Another field logger's contact (shared in the field): counted here, changed on that device.
+    if (q.from_device) return sayHere(`${q.call} was logged on ${q.from_device}: change it there (here it's only counted)`);
     onedit(q);
   }
   async function deleteHeld() {
@@ -945,6 +951,7 @@
           <li>
             <button
               class:dupe={q.dupe}
+              class:theirs={!!q.from_device}
               onclick={() => tapped(q)}
               onpointerdown={(e) => holdStart(e, q)}
               onpointermove={holdMove}
@@ -955,7 +962,7 @@
                 e.preventDefault();
                 openHeld(q);
               }}
-              title="Tap to edit; hold for more"
+              title={q.from_device ? `Logged on ${q.from_device}: counted here, sent home from there` : "Tap to edit; hold for more"}
             >
               <span class="n muted">{view.qsos.length - recent.length + i + 1}</span>
               <span class="t mono muted">{hhmm(q.time)}z</span>
@@ -963,6 +970,7 @@
               <span class="c mono">{q.call}</span>
               {#if activation && q.rcvd_exch}<span class="p2p mono">{q.rcvd_exch}</span>{/if}
               {#if q.sent_rst || q.rcvd_rst}<span class="r mono muted">{q.sent_rst} {q.rcvd_rst}</span>{/if}
+              {#if q.from_device}<span class="from muted">{q.from_device}</span>{/if}
             </button>
           </li>
         {:else}
@@ -2075,6 +2083,15 @@
   }
   .qsos button:active {
     background: var(--hover);
+  }
+  /* Another field logger's contact, shared in the field: counted, but that device's. */
+  .qsos button.theirs {
+    opacity: 0.65;
+  }
+  .qsos .from {
+    font-size: 0.75rem;
+    font-style: italic;
+    white-space: nowrap;
   }
   .qsos button.dupe .c {
     text-decoration: line-through;

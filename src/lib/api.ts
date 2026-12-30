@@ -285,6 +285,8 @@ export type QsoRow = Qso &
     summit?: string;
     /** eQSL says the station that sent its eQSL is Authenticity Guaranteed. */
     eqsl_ag?: boolean;
+    /** On a field logger: the other field logger that logged it (shared in the field): counted here, not changed. */
+    from_device?: string;
   };
 
 /**
@@ -1542,6 +1544,14 @@ export const api = {
   deviceUnpair: (id: string) => invoke<DeviceStatus>("device_unpair", { id }),
   /** On a remote: the open log as a signed hand-off file; returns how many contacts. */
   handoffWrite: (path: string) => invoke<number>("handoff_write", { path }),
+  /** On a field logger: the open log's contacts as a signed file for another field logger in the field. How many. */
+  fieldShareWrite: (path: string) => invoke<number>("field_share_write", { path }),
+  /** Another field logger's contacts, checked: from whom, and the logs here for the same activation. */
+  fieldShareInspect: (path: string) =>
+    invoke<{ device_name: string; log_name: string; matches: [number, string][]; contacts: number }>("field_share_inspect", { path }),
+  /** Take them into `into`, or the log for the same activation, or a new one. */
+  fieldShareReceive: (path: string, into: number | null) =>
+    invoke<{ log_id: number; added: number; repeats: number; view: LogView | null }>("field_share_receive", { path, into }).then((r) => ({ ...r, view: r.view ? fillView(r.view) : null })),
   handoffInspect: (path: string) => invoke<HandoffPreview>("handoff_inspect", { path }),
   handoffReceive: (path: string, into: HandoffInto | null) =>
     invoke<HandoffResult>("handoff_receive", { path, into }).then((r) => ({ ...r, view: r.view ? fillView(r.view) : null })),

@@ -1900,6 +1900,51 @@
     }
   }
 
+  /** On a field logger: the open log's contacts for another field logger in the field (#47), so it counts them for
+   * the activation and its dupes: by the share sheet on a phone (Nearby Share, Bluetooth), a file on a computer. */
+  async function shareWithField() {
+    const safe = (view?.name ?? "log").replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "log";
+    const name = `${safe}-shared.adi`;
+    try {
+      let n = 0;
+      if (isMobile) {
+        const path = await api.sharePath(name);
+        n = await api.fieldShareWrite(path);
+        await api.shareFiles([path], `QSOXchange contacts: ${view?.name ?? "log"}`);
+      } else {
+        const path = await save({ title: "Save your contacts for another field logger", defaultPath: name, filters: [{ name: "ADIF", extensions: ["adi"] }] });
+        if (!path) return;
+        n = await api.fieldShareWrite(withExt(path, "adi"));
+      }
+      say(`${n === 1 ? "1 contact" : `${n.toLocaleString()} contacts`} ready: on the other field logger, Log › Take another field logger's contacts…`);
+    } catch (e) {
+      say(errorText(e), true);
+    }
+  }
+
+  /** On a field logger: another field logger's contacts (#47), counted here for the activation and its dupes, and
+   * left for that one to send home. Into the open log when it's that activation, else the log for it, or a new one. */
+  async function takeFieldShare() {
+    const file = await open({ title: "Another field logger's contacts", multiple: false, filters: [{ name: "ADIF", extensions: ["adi", "adif"] }] });
+    if (typeof file !== "string") return;
+    try {
+      const path = await readable(file);
+      const seen = await api.fieldShareInspect(path);
+      const openId = view ? Number(view.path.split("#").pop()) : NaN;
+      const into = seen.matches.find(([id]) => id === openId)?.[0] ?? seen.matches[0]?.[0] ?? null;
+      const r = await api.fieldShareReceive(path, into);
+      if (r.view) setView(r.view);
+      const where = seen.matches.find(([id]) => id === r.log_id)?.[1] ?? seen.log_name;
+      say(
+        r.added
+          ? `${r.added === 1 ? "1 contact" : `${r.added} contacts`} from ${seen.device_name} into “${where}”: counted here, and sent home from ${seen.device_name}${r.repeats ? ` (${r.repeats} here already)` : ""}`
+          : `Nothing new from ${seen.device_name}: ${r.repeats} here already`,
+      );
+    } catch (e) {
+      say(errorText(e), true);
+    }
+  }
+
   /** On the desktop: check a hand-off file a field logger sent, then say where its contacts go. */
   async function takeHandoff() {
     const path = await open({ title: "Open a hand-off file", multiple: false, filters: [{ name: "ADIF hand-off", extensions: ["adi", "adif"] }] });
@@ -3542,6 +3587,8 @@
           <button role="menuitem" onclick={() => menuDo(sendToMainLogger)} disabled={!view || joined} title="Send this log's new contacts to {devices.paired_with.desktop_name || 'your main logger'} over the network">Send to main logger</button>
         {/if}
         <button role="menuitem" onclick={() => menuDo(sendToDesktop)} disabled={!view || joined} title={isMobile ? "No network? Send this log as a signed file to your main logger (email, Drive, Nearby Share)" : "No network? Save this log as a signed file to carry to your main logger"}>{isMobile ? "Send a hand-off file…" : "Save a hand-off file…"}</button>
+        <button role="menuitem" onclick={() => menuDo(shareWithField)} disabled={!view || joined} title="Two field loggers on one activation: this log's contacts to the other, so it counts them for the activation and the dupe checks (they still go home from this one)">Share with another field logger…</button>
+        <button role="menuitem" onclick={() => menuDo(takeFieldShare)} disabled={joined} title="The contacts another field logger shared: counted here for the activation and the dupes, and sent home from that one">Take another field logger's contacts…</button>
       {/if}
       {#if devices?.devices.some((d) => !d.unpaired)}
         <button role="menuitem" onclick={() => menuDo(takeHandoff)} disabled={joined} title="Add the contacts in a hand-off file a paired field logger saved">Take a hand-off file…</button>
