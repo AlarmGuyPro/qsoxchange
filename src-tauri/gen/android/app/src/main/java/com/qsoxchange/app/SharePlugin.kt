@@ -91,15 +91,17 @@ class SharePlugin(private val activity: Activity) : Plugin(activity) {
       val args = invoke.parseArgs(DownloadArgs::class.java)
       val source = File(args.path)
       if (!source.isFile) return invoke.reject("Nothing to save: ${args.name} wasn't written")
+      // A name only, never a folder: a summit's reference (VK2/HU-001) has a slash in it.
+      val fileName = args.name.replace('/', '_').replace('\\', '_').trim().ifEmpty { source.name }
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
         val dir = File(activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "QSOXchange").apply { mkdirs() }
-        val out = File(dir, args.name)
+        val out = File(dir, fileName)
         source.copyTo(out, overwrite = true)
         return invoke.resolve(JSObject().put("where", out.absolutePath))
       }
       val resolver = activity.contentResolver
       val values = ContentValues().apply {
-        put(MediaStore.Downloads.DISPLAY_NAME, args.name)
+        put(MediaStore.Downloads.DISPLAY_NAME, fileName)
         put(MediaStore.Downloads.MIME_TYPE, args.mime)
         put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/QSOXchange")
         put(MediaStore.Downloads.IS_PENDING, 1)
@@ -116,7 +118,7 @@ class SharePlugin(private val activity: Activity) : Plugin(activity) {
       }
       val name = resolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use {
         if (it.moveToFirst()) it.getString(0) else null
-      } ?: args.name
+      } ?: fileName
       invoke.resolve(JSObject().put("where", "Downloads/QSOXchange/$name"))
     } catch (e: Exception) {
       invoke.reject("Couldn't save to Downloads: ${e.message}")

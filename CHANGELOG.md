@@ -52,6 +52,11 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   networks let through. Settings on the old one (`:23755`, which still answers) move across by themselves, with the
   key the server gave your callsign.
 
+### Fixed
+
+- **Saving a summit log's files to Downloads on Android 8 and 9:** a name with a summit's slash in it (VK2/HU-001)
+  was taken as a folder. It's saved under the name with the slash made a _ (as Android 10 on does by itself).
+
 ## [26.12.48] - 2026-12-30
 
 ### Added

@@ -742,7 +742,7 @@
     <ActivationToGo {view} />
     <SummitPanel {view} />
   {:else if id === "parkspots" && onparkspot}
-    <ParkSpots {band} worked={parkWorked} onwork={onparkspot} prefer={sota ? "SOTA" : pota ? "POTA" : undefined} />
+    <ParkSpots {band} worked={parkWorked} onwork={onparkspot} prefer={sota ? "SOTA" : pota ? "POTA" : undefined} logId={view.path} />
   {:else if id === "park" && pota}
     <ParkCard references={parkRefs(view.setup.sent_number)} />
   {:else if id === "dxcc"}

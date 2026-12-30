@@ -1275,7 +1275,7 @@
               <p class="muted pad">The DX cluster isn't set up: ⚙ › DX cluster.</p>
             {/if}
           {:else}
-            <ParkSpots {band} worked={(r) => parksWorked.has(r)} onwork={workSpot} prefer={sota ? "SOTA" : pota ? "POTA" : undefined} />
+            <ParkSpots {band} worked={(r) => parksWorked.has(r)} onwork={workSpot} prefer={sota ? "SOTA" : pota ? "POTA" : undefined} logId={view.path} />
           {/if}
         {:else if side === "chat"}
           {#if !chatOn}

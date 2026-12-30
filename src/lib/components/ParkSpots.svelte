@@ -1,3 +1,9 @@
+<script lang="ts" module>
+  /** The log whose program was last shown first: kept across the list being closed and opened again (another tab,
+   * the other spots), so a program chosen by hand stays until another log is opened. */
+  let preferredFor = "";
+</script>
+
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, errorText, type ParkSpot } from "$lib/api";
@@ -10,6 +16,7 @@
     worked,
     onwork,
     prefer,
+    logId,
   }: {
     /** The entry line's band, for "my band only". */
     band?: string;
@@ -18,6 +25,8 @@
     onwork: (spot: ParkSpot) => void;
     /** The program the log is an activation of (POTA, SOTA): shown first when the log changes. */
     prefer?: Filter["program"];
+    /** The log it's for: its program is shown first once for each log opened. */
+    logId?: string | number;
   } = $props();
 
   const FILTER_KEY = "qsoxchange.parkspots.filter";
@@ -70,9 +79,14 @@
   }
   const countryLabel = (c: string) => (COUNTRY_NAMES[c] ? `${COUNTRY_NAMES[c]} (${c})` : c);
   let filter = $state<Filter>(savedFilter());
-  // A new log that's an activation: its own program first (the list can still be changed).
+  // A new log that's an activation: its own program first, once (the list can still be changed, and the change is
+  // kept while that log is open).
   $effect(() => {
-    if (prefer !== undefined) filter.program = prefer;
+    if (prefer === undefined) return;
+    const key = `${logId ?? ""}|${prefer}`;
+    if (key === preferredFor) return;
+    preferredFor = key;
+    filter.program = prefer;
   });
   $effect(() => {
     const text = JSON.stringify(filter);
