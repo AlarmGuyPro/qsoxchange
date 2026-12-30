@@ -1,0 +1,54 @@
+name: Retry the macOS build
+
+# GitHub sometimes has no Mac machine free: the macOS job waits 15 minutes for one, then is cancelled ("The job was not
+# acquired by Runner … Due to capacity constraints"). Nothing in the build failed, so this runs it again, after a few
+# minutes, up to three more times. It reruns only that cancelled job, so nothing already built is built again. A job
+# cancelled for any other reason (by hand, a newer run) is left as it is.
+on:
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'cancelled' || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - name: Run the macOS build again, if it was cancelled for want of a Mac
+        run: |
+          set -eu
+          # The macOS jobs of this attempt that were cancelled.
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" \
+            -q '.jobs[] | select((.name | test("macos")) and .conclusion == "cancelled") | .id')
+          if [ -z "$jobs" ]; then
+            echo "No macOS job was cancelled: nothing to do."
+            exit 0
+          fi
+          # Only when GitHub said it had no machine for it.
+          no_mac=""
+          for job in $jobs; do
+            if gh api "repos/$REPO/check-runs/$job/annotations" -q '.[].message' | grep -q "not acquired by Runner"; then
+              no_mac=1
+            fi
+          done
+          if [ -z "$no_mac" ]; then
+            echo "The macOS job was cancelled for another reason: left as it is."
+            exit 0
+          fi
+          if [ "$ATTEMPT" -ge 4 ]; then
+            echo "::warning::No Mac machine after four tries: run the macOS build again by hand later (Actions › Release › Re-run failed jobs)."
+            exit 0
+          fi
+          echo "No Mac machine was free (attempt $ATTEMPT): trying again in 5 minutes."
+          sleep 300
+          gh run rerun "$RUN" --failed -R "$REPO"
