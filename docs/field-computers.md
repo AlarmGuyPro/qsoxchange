@@ -35,14 +35,17 @@ again each time QSOXchange opens the database.
 
 1. Open **Settings › Other devices**. Under **This computer goes to the field**, give the computer a name, such as "Field laptop".
 2. Press **Find my main logger**.
-   - On the same network, the main logger appears by name. Press **Pair**.
+   - On the same network, the main logger appears by name. Press **Pair**. It's found two ways at once: a broadcast on its
+     port, and by name (mDNS, the way printers are found), which works whatever port it uses. A phone or tablet does the same.
    - If nothing is found, type the main logger's address in the box and press **Pair at this address**. You'll need to do this when
      the two are on different networks (VLANs, separate Wi-Fi networks or zones, Tailscale), because Find can't see across networks.
      If the main logger uses another port, add it: `192.168.1.20:7400`.
    - A Mac may ask to let QSOXchange find devices on the local network. Allow it.
 3. A 6-digit code appears on **both** screens. Check that the two codes match. Then press **Accept** on the field computer, and
    **Accept** in the window that opened on the main logger.
-4. The field computer says it's paired and remembers the main logger's address. The main logger lists the field computer under
+4. The field computer says it's paired and remembers the main logger's address. If the main logger's address changes later
+   (the router gives it a new one), the field computer finds it again by name the next time it sends, and remembers the new
+   address. Its key has to match, so another computer can't take its place. The main logger lists the field computer under
    **Paired field computers**.
 
 If the codes don't match, press **Cancel** or **Refuse**: something on the network got in the way, and nothing is paired.
@@ -216,7 +219,8 @@ To use it again, pair it again.
 - Every contact has a record ID that's the same in every copy of it (the database's random ID and a number), so the main
   logger knows which contacts it already has. Each log has its own random ID too, so the same log always goes to the same log.
 - A hand-off is an ADIF file with the log's setup, the field computer's and the log's IDs, and an Ed25519 signature in the header.
-- Over the network: the main logger answers a UDP "find" broadcast on its port and takes WebSocket connections on the same port
+- Over the network: the main logger answers a UDP "find" broadcast on its port, announces itself by mDNS (`_qsoxchange._tcp`,
+  with its name, port and database ID; UDP 5353, which most firewalls allow on a private network), and takes WebSocket connections on the same port
   (TCP). Pairing is as above. A send is a "hello" with one-off X25519 keys (the main logger signs both with its own key), then the
   hand-off and the answer sealed with a key from both.
 - The history is kept in each database (`handoff_history`), the latest 1,000 entries.

@@ -3543,7 +3543,7 @@ pub async fn handoff_send(app: AppHandle, state: State<'_, AppState>) -> CmdResu
         Ok((text, paired, db.origin().to_string()))
     })?;
     let other = paired.desktop_name.clone();
-    let sent = crate::handoff_net::send_handoff(&paired, &device_id, text).await;
+    let sent = crate::handoff_net::send_handoff(&state, &paired, &device_id, text).await;
     if sent.is_ok() {
         // While it's there: the lists too, without holding up the answer.
         let a = app.clone();
