@@ -35,6 +35,25 @@ fn find_ci(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w.eq_ignore_ascii_case(needle))
 }
 
+/// Whether a value can end at `at`: the end of the file, white space, or the next tag.
+fn field_ends_at(bytes: &[u8], at: usize) -> bool {
+    bytes.get(at).is_none_or(|&b| b.is_ascii_whitespace() || b == b'<')
+}
+
+/// Where `chars` UTF-8 characters from `from` end, if the bytes there are UTF-8.
+fn chars_end(bytes: &[u8], from: usize, chars: usize) -> Option<usize> {
+    let rest = &bytes[from..bytes.len().min(from + chars * 4)];
+    let text = match std::str::from_utf8(rest) {
+        Ok(t) => t,
+        Err(e) => std::str::from_utf8(&rest[..e.valid_up_to()]).ok()?,
+    };
+    match text.char_indices().nth(chars) {
+        Some((i, _)) => Some(from + i),
+        None if text.chars().count() == chars => Some(from + text.len()),
+        None => None,
+    }
+}
+
 /// Parse ADIF records. Text before `<EOH>` is the header and is skipped.
 pub fn parse(bytes: &[u8]) -> Vec<Record> {
     let mut pos = find_ci(bytes, b"<EOH>").map_or(0, |i| i + 5);
@@ -56,7 +75,17 @@ pub fn parse(bytes: &[u8]) -> Vec<Record> {
         let Some(len) = parts.next().and_then(|l| l.trim().parse::<usize>().ok()) else {
             continue;
         };
-        let end = (pos + len).min(bytes.len());
+        let mut end = (pos + len).min(bytes.len());
+        // The length is bytes, as most loggers count it; some count characters, and a value with letters past ASCII
+        // (Zoë) then comes up short. Where the bytes don't end at a field's end (a space, the next tag) and the same
+        // number of characters does, it's the characters.
+        if bytes[pos..end].iter().any(|&b| b >= 0x80)
+            && !field_ends_at(bytes, end)
+            && let Some(by_chars) = chars_end(bytes, pos, len)
+            && field_ends_at(bytes, by_chars)
+        {
+            end = by_chars;
+        }
         let value = decode(&bytes[pos..end]).trim().to_string();
         pos = end;
         if !name.is_empty() && !value.is_empty() {
@@ -420,6 +449,19 @@ pub fn select(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lengths_in_bytes_or_in_characters() {
+        // Bytes, as QSOXchange and most loggers write it.
+        let r = parse("<EOH><CALL:5>F1ABC <NAME:4>Zoë <QTH:5>Paris <EOR>".as_bytes());
+        assert_eq!((r[0]["NAME"].as_str(), r[0]["QTH"].as_str()), ("Zoë", "Paris"));
+        // Characters, as some write it: the same, rather than "Zo" and a stray byte.
+        let r = parse("<EOH><CALL:5>F1ABC <NAME:9>Zoë Smith<QTH:7>Orléans <EOR>".as_bytes());
+        assert_eq!((r[0]["NAME"].as_str(), r[0]["QTH"].as_str()), ("Zoë Smith", "Orléans"));
+        // Latin-1 (an older logger): a byte a letter, as it always was.
+        let latin1: Vec<u8> = b"<EOH><CALL:5>F1ABC <NAME:3>Zo\xEB <EOR>".to_vec();
+        assert_eq!(parse(&latin1)[0]["NAME"], "Zoë");
+    }
     use crate::contest::load_all;
     use crate::model::Station;
     use chrono::TimeZone;

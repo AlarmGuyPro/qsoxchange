@@ -59,6 +59,11 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ### Fixed
 
+- **Cabrillo from an everyday or park log:** its modes were written as logged (SSB, FT8, RTTY), which log checkers
+  turn down. They're written as Cabrillo has them now: PH, DG, RY and CW. A contest log's were already.
+- **ADIF from loggers that count characters:** a field's length is counted in bytes by QSOXchange and most loggers,
+  but in characters by some, so a name or QTH with a letter past ASCII (Zoë, Orléans) came in cut short, with a
+  stray letter. Where the bytes don't end at a field's end and the characters do, the characters are taken.
 - **Saving a summit log's files to Downloads on Android 8 and 9:** a name with a summit's slash in it (VK2/HU-001)
   was taken as a folder. It's saved under the name with the slash made a _ (as Android 10 on does by itself).
 

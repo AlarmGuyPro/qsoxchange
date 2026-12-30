@@ -90,7 +90,7 @@ pub fn qtc_line(mycall: &str, q: &Qso) -> String {
     format!(
         "QTC: {:>5} {:<2} {} {:<13} {:<13} {} {} {:<13} {}",
         bands::cabrillo_freq(&q.band, q.freq_khz),
-        q.mode,
+        crate::modes::contest(&q.mode),
         q.time.format("%Y-%m-%d %H%M"),
         mycall,
         q.call.to_ascii_uppercase(),
@@ -103,11 +103,13 @@ pub fn qtc_line(mycall: &str, q: &Qso) -> String {
     .to_string()
 }
 
+/// A contact's line. The mode as Cabrillo has it (CW, PH, RY or DG): an everyday or park log keeps SSB, FT8 and so on,
+/// which a log checker won't take.
 pub fn qso_line(def: &ContestDef, mycall: &str, q: &Qso) -> String {
     format!(
         "QSO: {:>5} {:<2} {} {:<13} {} {:<13} {}",
         bands::cabrillo_freq(&q.band, q.freq_khz),
-        q.mode,
+        crate::modes::contest(&q.mode),
         q.time.format("%Y-%m-%d %H%M"),
         mycall,
         exch(def, mycall, &q.sent_rst, &q.sent_nr, &q.sent_exch, &q.sent_locator),
@@ -376,6 +378,18 @@ mod tests {
                     .unwrap_or((line.trim_end_matches(':'), ""))
             })
             .collect()
+    }
+
+    #[test]
+    fn modes_written_as_cabrillo_has_them() {
+        let (defs, _) = load_all(None);
+        let def = defs.iter().find(|d| d.id == "general").unwrap();
+        for (mode, want) in [("SSB", " PH "), ("FT8", " DG "), ("RTTY", " RY "), ("CW", " CW "), ("PH", " PH ")] {
+            let mut q = sample("20m", Some(14_200.0));
+            q.mode = mode.into();
+            let line = qso_line(def, "VK3AAA", &q);
+            assert!(line.starts_with(&format!("QSO: 14200{want}")), "{mode}: {line}");
+        }
     }
 
     #[test]
