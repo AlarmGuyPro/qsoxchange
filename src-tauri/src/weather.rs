@@ -1,7 +1,11 @@
 //! The weather where you're operating, for the field view's WEATHER: now, and the next six hours' rain and storms
 //! (a storm is what ends an activation). From Open-Meteo, which needs no key.
+//!
+//! And the storm watch: a thunderstorm or a strong gust coming at your position (the station's grid square, or the
+//! phone's), from Open-Meteo's forecast in 15-minute steps, for a warning before it arrives. It's a forecast, not
+//! lightning seen: strikes detected near you are a later step, from a lightning network that allows it.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 const FORECAST_URL: &str = "https://api.open-meteo.com/v1/forecast";
 
@@ -80,6 +84,68 @@ fn describe(f: &Forecast) -> String {
     out
 }
 
+#[derive(Deserialize)]
+struct Steps {
+    minutely_15: Quarter,
+}
+
+#[derive(Deserialize)]
+struct Quarter {
+    /// Unix seconds (UTC), each 15 minutes.
+    time: Vec<i64>,
+    weather_code: Vec<Option<u32>>,
+    wind_gusts_10m: Vec<Option<f64>>,
+}
+
+/// Something coming at your position: when (Unix seconds, UTC) and how strong (a gust's km/h; a storm's WMO code:
+/// 95 thunderstorm, 96 and 99 with hail).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Coming {
+    pub at: i64,
+    pub value: f64,
+}
+
+/// What the storm watch found in the hours looked at: the first thunderstorm, and the first gust at or over the limit.
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+pub struct Watch {
+    pub storm: Option<Coming>,
+    pub gust: Option<Coming>,
+}
+
+/// Look `hours` ahead (1 to 6) at `latitude`, `longitude` for a thunderstorm, and for a gust of `gust_kmh` or more.
+pub async fn watch(latitude: f64, longitude: f64, hours: u32, gust_kmh: f64) -> Result<Watch, String> {
+    let steps = hours.clamp(1, 6) * 4;
+    let url = format!(
+        "{FORECAST_URL}?latitude={latitude:.3}&longitude={longitude:.3}&minutely_15=weather_code,wind_gusts_10m\
+         &forecast_minutely_15={steps}&timeformat=unixtime&timezone=GMT"
+    );
+    let text = crate::commands::shared_http()
+        .get(url)
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| crate::http::describe("Open-Meteo", e))?
+        .text()
+        .await
+        .map_err(|e| crate::http::describe("Open-Meteo", e))?;
+    let s: Steps = serde_json::from_str(&text).map_err(|_| "Open-Meteo sent something unexpected".to_string())?;
+    Ok(found(&s.minutely_15, gust_kmh))
+}
+
+fn found(q: &Quarter, gust_kmh: f64) -> Watch {
+    let storm = q
+        .weather_code
+        .iter()
+        .zip(&q.time)
+        .find_map(|(w, t)| w.filter(|w| *w >= 95).map(|w| Coming { at: *t, value: w as f64 }));
+    let gust = q
+        .wind_gusts_10m
+        .iter()
+        .zip(&q.time)
+        .find_map(|(g, t)| g.filter(|g| *g >= gust_kmh).map(|g| Coming { at: *t, value: g.round() }));
+    Watch { storm, gust }
+}
+
 /// A WMO weather code in words.
 fn sky(code: u32) -> &'static str {
     match code {
@@ -132,5 +198,19 @@ mod tests {
     #[test]
     fn the_wind_from_the_compass() {
         assert_eq!((compass(0.0), compass(350.0), compass(91.0), compass(225.0)), ("N", "N", "E", "SW"));
+    }
+
+    #[test]
+    fn the_watch_finds_the_first_storm_and_strong_gust() {
+        let q: Quarter = serde_json::from_str(
+            r#"{"time":[1798600000,1798600900,1798601800,1798602700],"weather_code":[3,61,95,99],"wind_gusts_10m":[30.2,48.0,71.6,80.0]}"#,
+        )
+        .unwrap();
+        let w = found(&q, 60.0);
+        assert_eq!(w.storm, Some(Coming { at: 1798601800, value: 95.0 }));
+        assert_eq!(w.gust, Some(Coming { at: 1798601800, value: 72.0 }));
+        assert_eq!(found(&q, 90.0).gust, None);
+        let calm: Quarter = serde_json::from_str(r#"{"time":[1],"weather_code":[0],"wind_gusts_10m":[null]}"#).unwrap();
+        assert_eq!(found(&calm, 60.0), Watch::default());
     }
 }

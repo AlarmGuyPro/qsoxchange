@@ -2898,6 +2898,12 @@ pub async fn my_spots(call: String, references: Vec<String>) -> CmdResult<Vec<cr
     Ok(crate::parks::spots_of(&call, &references).await?)
 }
 
+/// The storm watch at a position: a thunderstorm, or a gust of `gust_kmh` or more, in the next `hours`.
+#[tauri::command]
+pub async fn weather_watch(latitude: f64, longitude: f64, hours: u32, gust_kmh: f64) -> CmdResult<crate::weather::Watch> {
+    crate::weather::watch(latitude, longitude, hours, gust_kmh).await
+}
+
 /// The weather at a position, in a line: now, and the next six hours' rain and storms.
 #[tauri::command]
 pub async fn weather_at(latitude: f64, longitude: f64) -> CmdResult<String> {

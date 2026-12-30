@@ -90,6 +90,8 @@
   import ScorePanel, { PANEL_TITLES, TILE_ORDER_KEY, type PanelId } from "$lib/components/ScorePanel.svelte";
   import { bandOfKhz } from "$lib/bands";
   import { parkProgram, parkRefs } from "$lib/exchange";
+  import { checkStorms, storm, stormPrefs, STORM_EVERY_MS, type StormAlert } from "$lib/stormwatch.svelte";
+  import { locate } from "$lib/location";
   import { parkData } from "$lib/parks.svelte";
   import { hiddenKey, setViewMode, viewForLog, viewMode, VIEW_MODES } from "$lib/viewmode.svelte";
   import { AUTO_FETCH_EVERY_MS, AUTO_FETCH_GAP_MS, autoFetch, lastFetched, noteFetched } from "$lib/autofetch.svelte";
@@ -123,7 +125,7 @@
   import LogChooser from "$lib/components/LogChooser.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import { handlers as remoteHandlers, leave as leaveRemote, remote } from "$lib/remote.svelte";
-  import { isMyCall, assistedNote } from "$lib/contestinfo";
+  import { isMyCall, assistedNote, locatorToLatLon } from "$lib/contestinfo";
   import { spotAllowed } from "$lib/spotfilter";
   import { rowMax, rowMin, watch, within } from "$lib/tilemin";
   import { bandLock, multiSingle } from "$lib/bandrule";
@@ -542,6 +544,46 @@
     if (await isPermissionGranted()) return true;
     return !isMobile && (await requestPermission()) === "granted";
   }
+
+  // ---- The storm watch: a thunderstorm or strong gust coming at your position, said before it arrives. ----
+  /** The warning showing, until dismissed. */
+  let stormShown = $state<StormAlert | null>(null);
+  /** Where to look: on a phone, where it is (or the park's position); on a computer, the station's grid square. */
+  async function stormPosition(): Promise<{ lat: number; lon: number; where: string } | null> {
+    if (isMobile) {
+      const refs = view && view.contest.number_rules === "pota" ? parkRefs(view.setup.sent_number) : [];
+      const p = await locate(refs).catch(() => null);
+      if (!p) return null;
+      return { lat: p.latitude, lon: p.longitude, where: p.source === "park" && refs[0] ? refs[0] : "your position" };
+    }
+    const at = locatorToLatLon(view?.setup.station.locator || settings?.station.locator || "");
+    return at ? { lat: at.lat, lon: at.lon, where: "your QTH" } : null;
+  }
+  async function watchStorms() {
+    if (!stormPrefs.on) return;
+    const pos = await stormPosition();
+    if (!pos) {
+      storm.error = isMobile ? "Where are you? Allow the location for the storm watch" : "Set your grid square (Settings › Log setup) for the storm watch";
+      return;
+    }
+    const fresh = await checkStorms(pos.lat, pos.lon, pos.where);
+    if (!fresh.length) return;
+    // A storm before a gust: it's the one that matters.
+    stormShown = fresh.find((a) => a.kind === "storm") ?? fresh[0];
+    getCurrentWindow().requestUserAttention(UserAttentionType.Critical).catch(() => {});
+    try {
+      if (await mayNotify()) for (const a of fresh) sendNotification({ title: a.kind === "storm" ? "Storm watch" : "Wind watch", body: a.text });
+    } catch {
+      // No notifications here: the banner still shows.
+    }
+  }
+  // Looked at again at once when its settings change.
+  $effect(() => {
+    void [stormPrefs.on, stormPrefs.storms, stormPrefs.gusts, stormPrefs.gustKmh, stormPrefs.hours];
+    if (!started) return;
+    const t = setTimeout(() => void watchStorms(), 1500);
+    return () => clearTimeout(t);
+  });
 
   async function notifyNeeded(title: string, body: string) {
     getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {});
@@ -1058,6 +1100,9 @@
       if (settings?.check_updates) setTimeout(lookForUpdate, 8000);
       // And again every few hours, for a QSOXchange left running for days.
       setInterval(() => settings?.check_updates && lookForUpdate(), UPDATE_EVERY_MS);
+      // The storm watch: soon after starting, and every 15 minutes.
+      setTimeout(() => void watchStorms(), 12_000);
+      setInterval(() => void watchStorms(), STORM_EVERY_MS);
     })();
     return () => {
       unlisten.then((f) => f());
@@ -3605,6 +3650,16 @@
     <NewOneBanner what={celebration} onclose={() => (celebration = null)} />
   {/key}
 {/if}
+{#if stormShown}
+  <div class="spotted-alert storm" class:up={fieldView} role="alert">
+    <div class="sbody">
+      <span class="you">{stormShown.kind === "storm" ? "STORM WATCH" : "WIND WATCH"}</span>
+      <span>{stormShown.text}</span>
+      <span class="muted">From the forecast for {storm.where}: Settings › Weather alerts</span>
+    </div>
+    <button class="sclose" onclick={() => (stormShown = null)} aria-label="Dismiss">✕</button>
+  </div>
+{/if}
 {#if spottedAlert}
   {@const s = spottedAlert}
   <div class="spotted-alert" class:up={fieldView} role="alert">
@@ -4135,6 +4190,14 @@
     background: linear-gradient(180deg, #d63a1f, #a81c0a);
     color: #fff;
     box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
+  }
+  /* The storm watch: blue-black, not the needed spots' red, and above them. */
+  .spotted-alert.storm {
+    background: linear-gradient(180deg, #2a3f6b, #172645);
+    z-index: 901;
+  }
+  .spotted-alert.storm .sbody {
+    cursor: default;
   }
   /* On a phone, under the header: at the foot it covered the call box, just above the keyboard. */
   .spotted-alert.up {

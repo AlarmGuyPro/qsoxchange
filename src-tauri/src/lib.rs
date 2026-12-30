@@ -279,6 +279,7 @@ pub fn run() {
             commands::park_spottable,
             commands::my_spots,
             commands::weather_at,
+            commands::weather_watch,
             commands::park_twins,
             commands::map_at,
             commands::area_map,

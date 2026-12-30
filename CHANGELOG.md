@@ -30,11 +30,14 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   park's map (about 50 km across) so the nearby parks fit, and its tiles are kept once fetched, as the park maps are.
 - **Space after a call goes on to the reports** on a phone, as Tab does with a keyboard. Display › Enter goes on to the
   reports makes the keyboard's Enter do it too, with Enter in the last box logging the contact.
+- **A storm watch** (Settings › Weather alerts), on a computer and a phone: every 15 minutes while QSOXchange is open,
+  the forecast for your position (the station's grid square, or the phone's location or park) in 15-minute steps, and a
+  notification and a banner before a thunderstorm (hail said so) or a gust over your limit (60 km/h) arrives, up to 2
+  hours ahead. Each warning comes once, and again half an hour before. A forecast from Open-Meteo, not lightning seen.
 
 ### Changed
 
 - The reports a blank Sent or Rcvd box logs (59, or 599) are shown as plainly on a phone as ones typed.
-
 - On a phone the other operator's name comes first on the line above the entry, and the entry is a little shorter.
 
 ### Fixed

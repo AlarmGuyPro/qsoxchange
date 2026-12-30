@@ -13,6 +13,7 @@
     | "confirm"
     | "cluster"
     | "chat"
+    | "weather"
     | "wsjtx"
     | "backup"
     | "lotw"
@@ -47,6 +48,7 @@
     ["confirm", "Confirmations"],
     ["cluster", "DX cluster"],
     ["chat", "Chat"],
+    ["weather", "Weather alerts"],
     ["wsjtx", "WSJT-X"],
     ["backup", "Backups"],
     ["country", "Country file"],
@@ -59,6 +61,7 @@
 
 <script lang="ts">
   import { autoFetch, setAutoFetch } from "$lib/autofetch.svelte";
+  import { saveStormPrefs, storm, stormPrefs } from "$lib/stormwatch.svelte";
   import { onMount } from "svelte";
   import { ping } from "$lib/ping";
   import { FILTER_BANDS, FILTER_MODES, HF_BANDS, MICROWAVE_ID } from "$lib/spotfilter";
@@ -1189,6 +1192,49 @@
       upload page does. POTA checks them in a while; Recent uploads shows what became of them. Accounts that sign in
       with a code as well (two-step) aren't supported. WWFF and other references are uploaded at their own sites. The
       password is kept in QSOXchange's settings on this computer, not in your logs.
+    </p>
+    {/if}
+    {#if section === "weather"}
+    <h3>Storm watch</h3>
+    <label class="check">
+      <input type="checkbox" bind:checked={stormPrefs.on} onchange={saveStormPrefs} />
+      Warn me when a storm or strong wind is coming at {isMobile ? "where I am (or the park I'm activating)" : "my QTH (the station's grid square)"}
+    </label>
+    <div class="row">
+      <label class="check">
+        <input type="checkbox" bind:checked={stormPrefs.storms} onchange={saveStormPrefs} disabled={!stormPrefs.on} />
+        Thunderstorms
+      </label>
+      <label class="check">
+        <input type="checkbox" bind:checked={stormPrefs.gusts} onchange={saveStormPrefs} disabled={!stormPrefs.on} />
+        Gusts of
+      </label>
+      <label class="port"><input type="number" bind:value={stormPrefs.gustKmh} onchange={saveStormPrefs} min="20" max="200" step="5" disabled={!stormPrefs.on || !stormPrefs.gusts} /> km/h or more</label>
+    </div>
+    <label>
+      Warn this far ahead
+      <select bind:value={stormPrefs.hours} onchange={saveStormPrefs} disabled={!stormPrefs.on}>
+        <option value={1}>1 hour</option>
+        <option value={2}>2 hours</option>
+        <option value={3}>3 hours</option>
+        <option value={6}>6 hours</option>
+      </select>
+    </label>
+    {#if storm.error}
+      <p class="status bad">{storm.error}</p>
+    {:else if storm.checked}
+      <p class="status" class:bad={storm.alerts.length > 0} class:ok={!storm.alerts.length}>
+        {storm.alerts.length ? storm.alerts.map((a) => a.text).join(" · ") : `Nothing coming at ${storm.where} in the next ${stormPrefs.hours === 1 ? "hour" : `${stormPrefs.hours} hours`}`}
+        (looked at {new Date(storm.checked).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})
+      </p>
+    {/if}
+    <p class="hint">
+      Every 15 minutes while QSOXchange is open, it looks at the forecast for {isMobile ? "your position (the phone's location, or the park's)" : "your grid square"},
+      in 15-minute steps, and warns before a thunderstorm (with hail, it says so) or a gust over your limit arrives: a
+      notification, and a banner in the window. Each warning comes once, and again when it's half an hour away. It's
+      Open-Meteo's forecast, not lightning detected near you, so take it as a heads-up, and disconnect the antenna when
+      storms are near. {isMobile ? "On a phone, allow notifications (Settings › DX cluster) for the warning to show with QSOXchange in the background." : ""}
+      Kept on this {isMobile ? "phone" : "computer"}.
     </p>
     {/if}
     {#if section === "confirm"}

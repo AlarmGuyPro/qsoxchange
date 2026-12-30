@@ -1686,6 +1686,10 @@ export const api = {
   /** The spots of your own activation, newest first: who's heard you (people, and the RBN's skimmers). */
   mySpots: (call: string, references: string[]) => invoke<ParkSpot[]>("my_spots", { call, references }),
   /** The weather at a position, in a line. */
+  /** The storm watch at a position: the first thunderstorm, and the first gust of `gustKmh` or more, in the next
+   * `hours` (times in Unix seconds; a storm's value its WMO code, a gust's its km/h). */
+  weatherWatch: (latitude: number, longitude: number, hours: number, gustKmh: number) =>
+    invoke<{ storm: { at: number; value: number } | null; gust: { at: number; value: number } | null }>("weather_watch", { latitude, longitude, hours, gustKmh }),
   weatherAt: (latitude: number, longitude: number) => invoke<string>("weather_at", { latitude, longitude }),
   /** The AUSParks park list: how many parks, and when a newer one was loaded (null: the one built in). */
   ausparksStatus: () => invoke<{ count: number; updated: string | null }>("ausparks_status"),
