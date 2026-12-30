@@ -709,6 +709,19 @@
   const ownQrz = $derived(qrz && qrzFor === call.trim().toUpperCase() ? qrz : null);
   const qrzPlace = $derived(ownQrz ? [ownQrz.city, ownQrz.state].filter(Boolean).join(", ") : "");
 
+  // The name the log or QRZ.com knows for the call, put in the Name box (#93), where it's seen and can be changed. One
+  // typed isn't replaced; one put in for the call before is, when the call changes.
+  let autoName = "";
+  $effect(() => {
+    const known = shown?.known_name || ownQrz?.name || "";
+    untrack(() => {
+      if (!name.trim() || name === autoName) {
+        name = known;
+        autoName = known;
+      }
+    });
+  });
+
   /** A call that doesn't look like one (VK5IRJIBBERISH): asked about once, then logged as it is if Log's pressed again. */
   let oddAsked = $state("");
   const country = $derived(shown?.dx?.country.country ?? shown?.place?.country ?? "");
@@ -1082,7 +1095,7 @@
             </button>
           {/if}
           <button type="button" class="pill" class:open={more} onclick={() => (more = !more)} aria-pressed={more}>
-            <span aria-hidden="true">📝</span> Name, note
+            <span aria-hidden="true">📝</span> <span class="who">{name.trim() || "Name, note"}</span>
           </button>
         </div>
 
@@ -2041,6 +2054,15 @@
       width: 48px;
       height: 48px;
     }
+  }
+  /* The name on its button, cut short rather than crowding the band and time beside it. */
+  .pill .who {
+    display: inline-block;
+    max-width: 9em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
   }
   nav.tabs.typing {
     display: none;
