@@ -1131,8 +1131,9 @@
           {:else if shown}
             {#if shown.result.dupe}<span class="bad">Dupe: worked on {band} {mode} already</span>
             {:else if shown.previous.length}<span class="warn">Worked {shown.previous.length}× before</span>{/if}
-            {#if country}<span>{country}</span>{/if}
+            <!-- The name first: it's what you say back to them. -->
             {#if shown.known_name}<b>{shown.known_name}</b>{:else if ownQrz?.name}<b title="From QRZ.com">{ownQrz.name}</b>{/if}
+            {#if country}<span>{country}</span>{/if}
             {#if qrzPlace}<span title="From QRZ.com">{qrzPlace}</span>{/if}
             {#if ownQrz?.grid}<span class="muted mono" title="Grid square, from QRZ.com">{ownQrz.grid}</span>{/if}
             {#if qrzError && qrzEnabled}<span class="muted" title="The QRZ.com lookup">{qrzError}</span>{/if}
@@ -2030,6 +2031,15 @@
     .entry .refbox {
       order: 1;
       flex: 1 0 100%;
+    }
+    /* A little shorter, for more of the log and the line with their name. */
+    .entry label input {
+      height: 42px;
+      min-height: 0;
+    }
+    .entry .log {
+      width: 48px;
+      height: 48px;
     }
   }
   nav.tabs.typing {

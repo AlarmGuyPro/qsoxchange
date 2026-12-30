@@ -35,6 +35,8 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 - The reports a blank Sent or Rcvd box logs (59, or 599) are shown as plainly on a phone as ones typed.
 
+- On a phone the other operator's name comes first on the line above the entry, and the entry is a little shorter.
+
 ### Fixed
 
 - **The phone's Start an activation screen says what's missing.** Start did nothing, without a word, until a park was
