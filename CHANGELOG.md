@@ -13,9 +13,10 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 - **Spot yourself as you start.** Starting a park log now checks whether POTA can be reached (or ParksnPeaks, for
   a WWFF reference or a silo once its API key is in Settings, or WWBOTA, for a bunker), and if so asks "Do you want
-  to spot yourself?", with the radio's frequency and mode filled in. Nothing is posted until you press Spot, and Not
-  now leaves it for **Spot me** under Park activation. If POTA can't be reached, a line says so instead, and logging
-  never waits for the check.
+  to spot yourself?", with the radio's frequency (in MHz, like 14.220) and mode filled in and kept up with. Type
+  another and Spot tunes the radio there too. Nothing is posted until you press Spot, and Not now leaves it for
+  **Spot me** under Park activation, which does the same. If POTA can't be reached, a line says so instead, and
+  logging never waits for the check.
 
 ## [26.12.47] - 2026-12-30
 

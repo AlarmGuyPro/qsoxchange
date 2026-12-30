@@ -110,6 +110,7 @@
     entryCall = "",
     onrotator,
     radioKhz = null,
+    radioMode = null,
     onpark,
     onparkspot,
     shown = $bindable(0),
@@ -188,6 +189,8 @@
     onrotator?: () => void;
     /** The radio's frequency, when it's connected (for a park activation's spot). */
     radioKhz?: number | null;
+    /** The radio's own mode (USB, CW…), when it's connected: for spotting yourself. */
+    radioMode?: string | null;
     /** A park activation: move to other parks. */
     onpark?: (parks: string) => void;
     /** A park spot clicked: tune to it and fill in its call and park. */
@@ -733,7 +736,7 @@
 {#snippet tile(id: TileId)}
   {#if id === "pota" && pota}
     <ActivationToGo {view} />
-    <ActivationPanel {view} {radioKhz} {onpark} />
+    <ActivationPanel {view} {radioKhz} {radioMode} {onpark} />
     <HeardYou {view} />
   {:else if id === "sota" && sota}
     <ActivationToGo {view} />

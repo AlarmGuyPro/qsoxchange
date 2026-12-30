@@ -2714,6 +2714,7 @@
               s.park_name,
             )}
           radioKhz={rig.connected && rig.freq_hz != null ? rig.freq_hz / 1000 : null}
+          radioMode={rig.connected ? (rig.rig_mode ?? null) : null}
           onpark={joined ? undefined : moveTo}
           bind:shown={sideShown}
           {contests}

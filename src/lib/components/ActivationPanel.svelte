@@ -17,11 +17,14 @@
   let {
     view,
     radioKhz = null,
+    radioMode = null,
     onpark,
   }: {
     view: LogView;
     /** The radio's frequency, when it's connected: what a spot says. */
     radioKhz?: number | null;
+    /** The radio's own mode (USB, CW…), when it's connected. */
+    radioMode?: string | null;
     /** Move to other parks (the references sent from the next contact on). */
     onpark?: (parks: string) => void;
   } = $props();
@@ -184,7 +187,7 @@
   </div>
 
   {#if spotting}
-    <SelfSpotForm {view} {radioKhz} onspotted={() => (lastSpot = Date.now())} onclose={() => (spotting = false)} />
+    <SelfSpotForm {view} {radioKhz} {radioMode} onspotted={() => (lastSpot = Date.now())} onclose={() => (spotting = false)} />
   {/if}
 
   {#if onpark}
