@@ -281,6 +281,7 @@ pub fn run() {
             commands::weather_at,
             commands::park_twins,
             commands::map_at,
+            commands::area_map,
             commands::summits_status,
             commands::summits_download,
             commands::summits_near,

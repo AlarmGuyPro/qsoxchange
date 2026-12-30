@@ -3,6 +3,7 @@
   import CodeSuggest from "./CodeSuggest.svelte";
   import TwinHint from "./TwinHint.svelte";
   import ParkCard from "./ParkCard.svelte";
+  import NearbyMap from "./NearbyMap.svelte";
   import { locate, fromParks, denied as locationDenied } from "$lib/location";
   import { parkRefs, sentHint, sentNumberProblem, summitRef } from "$lib/exchange";
   import { api, type ParkInfo } from "$lib/api";
@@ -758,6 +759,15 @@
             </button>
           {/each}
         </div>
+        {#if here}
+          <NearbyMap
+            latitude={here.latitude}
+            longitude={here.longitude}
+            parks={nearParks}
+            chosen={parkRefs(setup.sent_number)}
+            onpick={addPark}
+          />
+        {/if}
       {/if}
       {#if parkRefs(setup.sent_number).length}<ParkCard side references={parkRefs(setup.sent_number)} />{/if}
     </section>
