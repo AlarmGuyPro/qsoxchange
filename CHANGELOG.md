@@ -72,6 +72,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   stray letter. Where the bytes don't end at a field's end and the characters do, the characters are taken.
 - **Saving a summit log's files to Downloads on Android 8 and 9:** a name with a summit's slash in it (VK2/HU-001)
   was taken as a folder. It's saved under the name with the slash made a _ (as Android 10 on does by itself).
+- **Grid from where you are, on Windows:** a new park or summit log, Locate and the parks near you ask Windows' own
+  location service, as a Mac's asks Location Services. The web view didn't pass the request on, so a PC with no GPS
+  plugged in kept the home grid and listed no parks. With location turned off, the note says where to turn it on.
 
 ## [26.12.48] - 2026-12-30
 

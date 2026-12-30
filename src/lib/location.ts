@@ -80,7 +80,8 @@ function ago(ms: number): string {
  */
 export async function locate(parks: string[] = []): Promise<Located | null> {
   denied = false;
-  // A Mac's Location Services, asked directly (its web view doesn't pass the page's request on).
+  // A Mac's Location Services, or Windows' location service, asked directly (their web views don't pass the page's
+  // request on).
   const native = await api.deviceLocation().catch(() => ({ kind: "none" }) as const);
   if (native.kind === "fix") {
     const locator = await api.locatorOf(native.latitude, native.longitude).catch(() => null);
