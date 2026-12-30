@@ -67,6 +67,7 @@ export const FIELD_HELP: [string, string][] = [
   ["1.2G  ·  10G", "A band above 1 GHz"],
   ["NOTE QSB, big pileup", "A note on the last contact"],
   ["VK3ABC,ZL1XYZ", "Several calls, logged at once"],
+  ["VK3ABC + space", "On to the reports"],
   ["LIGHT  ·  DARK", "Light screen for bright sun, or dark"],
   ["BIGGER  ·  SMALLER", "Everything a size bigger or smaller"],
   ["UNDO", "Take out the last contact"],
@@ -229,6 +230,13 @@ const CALL = /^(?:[A-Z0-9]{1,4}\/)?(?:[A-Z]{1,2}|\d[A-Z]{1,2}|[A-Z]\d)\d{1,4}[A-
 /** Whether `text` has a callsign's shape. A special one that doesn't (a long special-event suffix) can still be logged:
  * the field view asks once. */
 export const looksLikeCall = (text: string) => CALL.test(text.trim().toUpperCase());
+
+/** The call, when a space has just been typed after one: Space goes on to the reports, as Tab does with a keyboard.
+ * Null for anything else, as commands have spaces in them (SPOT QRP 5W, 14.074 CW, OP/VK2ABC). */
+export function callThenSpace(text: string, ctx: FieldContext): string | null {
+  const call = text.trim();
+  return /\s$/.test(text) && looksLikeCall(call) && !parseFieldCommand(call, ctx) ? call : null;
+}
 
 /** Several calls typed at once, with commas (VK3ABC,ZL1XYZ): each one, or null if it isn't that. Each must look like a
  * call. */

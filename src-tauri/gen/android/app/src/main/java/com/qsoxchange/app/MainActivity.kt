@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.view.View
+import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -25,6 +26,13 @@ class MainActivity : TauriActivity() {
   override fun onPause() {
     multicast?.release()
     super.onPause()
+  }
+
+  /** The phone's font size is the page's to apply (src/lib/textsize.svelte.ts: text, buttons and boxes alike). Left to
+   * itself the web view enlarges the text by it as well, so at 130% the text came out at 169%, too big for its boxes. */
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    webView.settings.textZoom = 100
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {

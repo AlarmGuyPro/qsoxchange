@@ -28,6 +28,12 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **A map of the parks near you in New log** (on a computer): under **Parks near you**, a small map with where you
   are and each nearby park as a pin. Click one to use it; the parks in the park box are ringed. It's wider than a
   park's map (about 50 km across) so the nearby parks fit, and its tiles are kept once fetched, as the park maps are.
+- **Space after a call goes on to the reports** on a phone, as Tab does with a keyboard. Display › Enter goes on to the
+  reports makes the keyboard's Enter do it too, with Enter in the last box logging the contact.
+
+### Changed
+
+- The reports a blank Sent or Rcvd box logs (59, or 599) are shown as plainly on a phone as ones typed.
 
 ### Fixed
 
@@ -36,6 +42,9 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   with the box brought into view, and so is a log that couldn't be made.
 - **Settings from the phone's Start an activation screen** (⚙), so a new phone can be paired with the main logger
   before its first log.
+- **Text far too big on a phone with a bigger font size**: Android enlarged the text, and QSOXchange enlarged
+  everything by the same again, so at 130% the text came out at 169%, cut off in its boxes. It's enlarged once now.
+- Their park has a line of its own on a phone held upright: beside the call, neither had room to be read.
 
 ## [26.12.47] - 2026-12-30
 
