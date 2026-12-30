@@ -7,6 +7,36 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [Unreleased]
+
+### Added
+
+- **Protect the station when a storm comes** (on a computer: Settings › Weather alerts › Protect the station).
+  - **The antennas:** a 4O3A Antenna Genius (the 8x2) switches radio A, B or both to no antenna, or to a spare port
+    with nothing on it. It's never done while a radio is transmitting: QSOXchange waits up to 20 seconds for it to
+    stop. Each radio is taken off following the band (and off a FlexRadio, if it's on one), so a band change can't
+    put an antenna back. Reconnect puts each radio back as it was, even after QSOXchange has been closed. If the
+    Antenna Genius won't use the spare port (it has no bands set), it disconnects to no antenna and says so.
+  - **Or an UltimaRF antenna selector:** it can't leave all four ports disconnected, so in a storm it switches
+    to the storm port you choose (a dummy load, or an empty port you don't transmit into). Never while
+    transmitting or faulted. A switch is only reported done once the controller shows it finished; one that isn't
+    seen to finish is reported as unconfirmed. Reconnect puts back the port it was on, and automatic selection if
+    it had it. Read status shows its port, band, SWR and any fault.
+  - **Antenna switches and power switches are lists:** add as many as the station has (Antenna Genius and
+    UltimaRF, each with its own name and address; Tapo plugs, a row each, on the one Tapo account). In a storm
+    each is done in turn, and the warning says what became of each.
+  - **The power:** TP-Link Tapo plugs (the P100 and its kin) are switched off, signing in with your Tapo account.
+  - **When:** for each, Don't, Ask me (buttons on the storm warning: Disconnect antennas, Power off, or both), or
+    Do it by itself, when a thunderstorm is due within the minutes set (30 unless changed; or lightning is seen,
+    once that's switched on). Until then the warning says when it will be done, and it's done at that moment,
+    not at the storm watch's next look.
+    The antennas go first and the power second; switching back on goes the other way round.
+  - **Cancel** on the storm warning closes it, doesn't warn about that storm again, and does nothing by itself
+    for it. Doing nothing by itself also holds after you put things back by hand while the storm is close, until
+    it has cleared. The buttons have an antenna and a power sign.
+  - **Putting things back** is always done by hand, on the warning or in Settings; nothing switches back on by
+    itself. Settings also has Read antennas, Test, and buttons to do each one now.
+
 ## [26.12.48] - 2026-12-30
 
 ### Added

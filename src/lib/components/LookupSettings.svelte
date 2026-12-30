@@ -63,7 +63,9 @@
   import { autoFetch, setAutoFetch } from "$lib/autofetch.svelte";
   import { saveStormPrefs, storm, stormPrefs } from "$lib/stormwatch.svelte";
   import { LIGHTNING_ALLOWED } from "$lib/lightning";
-  import { onMount } from "svelte";
+  import { guard, protectStation, restoreStation } from "$lib/protect.svelte";
+  import ProtectIcon from "./ProtectIcon.svelte";
+  import { onMount, untrack } from "svelte";
   import { ping } from "$lib/ping";
   import { FILTER_BANDS, FILTER_MODES, HF_BANDS, MICROWAVE_ID } from "$lib/spotfilter";
   import { open, save as saveDialog, ask } from "@tauri-apps/plugin-dialog";
@@ -71,7 +73,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
   import { isMobile } from "$lib/platform";
-  import { api, dateTimeText, errorText, zoneLabel, type BackupConfig, type BackupStatus, type CloudStatus, type AdifFolderStatus, type ChatConfig, type ClubLogConfig, type ClusterConfig, type CodeListStatus, type ConnectionEntry, type LogView, type LotwConfig, type MergeSummary, type CtyStatus, type EqslConfig, type PotaConfig, type PotaJob, type QrzConfig, type ScpStatus, type WsjtxConfig, type WsjtxStatus, WSJTX_STATUS_EVENT } from "$lib/api";
+  import { api, dateTimeText, errorText, zoneLabel, type BackupConfig, type BackupStatus, type CloudStatus, type AdifFolderStatus, type ChatConfig, type ClubLogConfig, type ClusterConfig, type CodeListStatus, type ConnectionEntry, type LogView, type LotwConfig, type MergeSummary, type CtyStatus, type EqslConfig, type PotaConfig, type PotaJob, type ProtectAct, type ProtectConfig, PROTECT_DEFAULTS, type QrzConfig, type ScpStatus, type WsjtxConfig, type WsjtxStatus, WSJTX_STATUS_EVENT } from "$lib/api";
   import { listen } from "@tauri-apps/api/event";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
@@ -87,6 +89,7 @@
     eqsl = $bindable(),
     pnp = $bindable({ user_id: "", api_key: "" }),
     pota: potaLogin = $bindable({ username: "", password: "" }),
+    protect = $bindable(structuredClone(PROTECT_DEFAULTS)),
     stationCall,
     logOpen,
     onlogchange,
@@ -107,6 +110,8 @@
     pnp?: { user_id: string; api_key: string };
     /** pota.app's login (shown only once POTA has approved uploading). */
     pota?: PotaConfig;
+    /** The station's power and antennas, switched off when a storm comes (Weather alerts, on a computer). */
+    protect?: ProtectConfig;
     /** Logs in to the cluster when no cluster callsign is set. */
     stationCall: string;
     /** Confirmations can only be fetched into an open log. */
@@ -122,6 +127,91 @@
   /** Which online-log action is running, and what the last one said. */
   let syncBusy = $state("");
   let syncMessage = $state<Record<string, { text: string; bad: boolean }>>({});
+
+  // ---- Protecting the station when a storm comes (Weather alerts). ----
+  const ACTS: [ProtectAct, string][] = [
+    ["off", "Don't"],
+    ["ask", "Ask me (a button on the warning)"],
+    ["auto", "Do it by itself when the storm is close"],
+  ];
+  /** Each Antenna Genius's antennas, once read (by its place in the list): their names for where to switch to. */
+  let switchAntennas = $state<Record<number, { id: number; name: string }[]>>({});
+  /** What each switch last said (by its place in the list). */
+  let switchSaid = $state<Record<number, { text: string; bad: boolean }>>({});
+  let plugSaid = $state<{ text: string; bad: boolean } | null>(null);
+  let protectBusy = $state("");
+  const protectNow = () => $state.snapshot(protect) as ProtectConfig;
+  const radio = (port: number) => (port === 2 ? "B" : "A");
+  function addSwitch() {
+    protect.switches.push({ ...PROTECT_DEFAULTS.genius });
+  }
+  function removeSwitch(i: number) {
+    protect.switches.splice(i, 1);
+    switchSaid = {};
+    switchAntennas = {};
+  }
+  async function switchRead(i: number) {
+    const sw = protectNow().switches[i];
+    protectBusy = `${i}-read`;
+    try {
+      if (sw.kind === "ultima") {
+        const u = await api.protectUltimaRead(sw);
+        const parts = [
+          `port ${u.port || "changing"}${u.auto ? " (automatic)" : ""}`,
+          u.band && `band ${u.band}`,
+          u.radio && `radio ${u.radio}`,
+          u.swr != null && `SWR ${u.swr.toFixed(2)}`,
+          (u.ptt || u.rf) && "transmitting",
+        ].filter(Boolean);
+        switchSaid[i] = { text: `UltimaRF: ${parts.join(", ")}${u.fault ? ": a fault is active, clear it on the controller" : ""}`, bad: u.fault };
+      } else {
+        const r = await api.protectGeniusRead(sw);
+        switchAntennas[i] = r.antennas;
+        const name = (id: number) => r.antennas.find((a) => a.id === id)?.name ?? `antenna ${id}`;
+        const ports = r.ports.map(
+          (p) => `radio ${radio(p.port)} on ${p.rxant ? name(p.rxant) : "no antenna"}${p.auto ? " (following the band)" : ""}${p.tx ? ", transmitting" : ""}`,
+        );
+        switchSaid[i] = { text: `Antenna Genius ${r.version}: ${ports.join("; ")}`, bad: false };
+      }
+    } catch (e) {
+      switchSaid[i] = { text: errorText(e), bad: true };
+    }
+    protectBusy = "";
+  }
+  /** One switch disconnected or put back, from its own buttons. */
+  async function switchOne(i: number, disconnect: boolean) {
+    protectBusy = `${i}-${disconnect ? "off" : "on"}`;
+    try {
+      switchSaid[i] = { text: await api.protectGeniusSwitch(protectNow().switches[i], disconnect), bad: false };
+    } catch (e) {
+      switchSaid[i] = { text: errorText(e), bad: true };
+    }
+    protectBusy = "";
+  }
+  /** The plugs, a row each: kept as the addresses separated by commas. */
+  let plugRows = $state<string[]>(untrack(() => {
+    const list = protect.plug.addresses.split(/[\s,;]+/).filter(Boolean);
+    return list.length ? list : [""];
+  }));
+  const plugsChanged = () => (protect.plug.addresses = plugRows.map((a) => a.trim()).filter(Boolean).join(", "));
+  async function plugRead() {
+    protectBusy = "plug-read";
+    try {
+      const plugs = await api.protectPlugRead(protectNow().plug);
+      plugSaid = { text: plugs.map((p) => `${p.name || p.address}: ${p.on ? "on" : "off"}`).join(" · "), bad: false };
+    } catch (e) {
+      plugSaid = { text: errorText(e), bad: true };
+    }
+    protectBusy = "";
+  }
+  async function plugSwitch(on: boolean) {
+    if (!on && !(await ask("Switch the station's power off now?", { title: "Power off", kind: "warning", okLabel: "Power off" }))) return;
+    protectBusy = on ? "plug-on" : "plug-off";
+    const which = { antennas: false, power: true };
+    await (on ? restoreStation : protectStation)(protectNow(), which);
+    plugSaid = { text: guard.said, bad: guard.bad };
+    protectBusy = "";
+  }
   let scp = $state<ScpStatus | null>(null);
   let scpBusy = $state(false);
   let scpMessage = $state("");
@@ -1246,6 +1336,142 @@
       storms are near.{LIGHTNING_ALLOWED ? " Lightning detected near you is looked at every 3 minutes, from Blitzortung.org's volunteer network (its data under CC BY-SA 4.0): a warning when it's first within the distance, and again as it comes nearer." : ""} {isMobile ? "On a phone, allow notifications (Settings › DX cluster) for the warning to show with QSOXchange in the background." : ""}
       Kept on this {isMobile ? "phone" : "computer"}.
     </p>
+    {#if !isMobile}
+    <h3>Protect the station</h3>
+    <p class="hint">
+      When a thunderstorm is coming{LIGHTNING_ALLOWED ? " or lightning is near" : ""}, disconnect the radios from their
+      antennas and switch their power off. <b>Ask me</b> puts a button on the storm warning; <b>by itself</b> does it
+      when the storm is close (the minutes set below){LIGHTNING_ALLOWED ? ", or lightning is seen" : ""}. The antennas go
+      first, then the power; back on, the other way round. Nothing is put back by itself: the buttons here and on the
+      warning do that.
+    </p>
+    <div class="row">
+      <label class="port" title="How close a thunderstorm must be before what's set to be done by itself is done">
+        Close is within
+        <input type="number" bind:value={protect.within_minutes} min="1" max="180" step="1" />
+      </label>
+      <span class="hint within">minutes of a thunderstorm{LIGHTNING_ALLOWED ? ", or lightning seen" : ""}: when <b>Do it by itself</b> acts</span>
+    </div>
+    <h4><ProtectIcon kind="antenna" size={13} /> Antenna switches</h4>
+    <div class="row">
+      <label>
+        When a storm comes
+        <select bind:value={protect.antennas_act}>
+          {#each ACTS as [id, label] (id)}<option value={id}>{label}</option>{/each}
+        </select>
+      </label>
+      <span class="hint within">Every switch below is disconnected, one after another.</span>
+    </div>
+    {#each protect.switches as sw, i (i)}
+      <div class="switch">
+        <div class="row">
+          <label>
+            Switch
+            <select bind:value={sw.kind} onchange={() => delete switchSaid[i]}>
+              <option value="genius">4O3A Antenna Genius</option>
+              <option value="ultima">UltimaRF</option>
+            </select>
+          </label>
+          <label title="What it's called in what QSOXchange says: blank for its kind">
+            Name
+            <input bind:value={sw.name} placeholder={sw.kind === "ultima" ? "UltimaRF" : "Antenna Genius"} autocomplete="off" />
+          </label>
+          <label title={sw.kind === "ultima" ? "The UltimaRF's address on your network (port 5005 unless another is given)" : "The Antenna Genius's address on your network (its API's port, 9007, unless another is given)"}>
+            Address
+            <input class="mono" bind:value={sw.address} placeholder="192.168.1.40" autocomplete="off" spellcheck="false" />
+          </label>
+          <button class="remove" onclick={() => removeSwitch(i)} title="Remove this switch">Remove</button>
+        </div>
+        {#if sw.kind === "ultima"}
+          <div class="row">
+            <label title="The UltimaRF can't leave all four ports disconnected: in a storm it switches to this one">
+              Storm port
+              <select bind:value={sw.storm_port}>
+                <option value={0}>Choose one…</option>
+                {#each [1, 2, 3, 4] as n (n)}<option value={n}>Port {n}</option>{/each}
+              </select>
+            </label>
+          </div>
+          <p class="hint">
+            The UltimaRF can't leave all four antenna ports disconnected, so in a storm it switches to the storm port.
+            Put a dummy load on it, or leave it empty and <b>don't transmit</b> while it's selected: an empty port is no
+            load. Reconnect puts it back on the port it was on, with automatic selection if it had it. It takes one
+            connection at a time, so close UltimaRF's Windows app if QSOXchange can't reach it.
+          </p>
+        {:else}
+          <div class="row">
+            <label class="check"><input type="checkbox" bind:checked={sw.port_a} /> Radio A</label>
+            <label class="check"><input type="checkbox" bind:checked={sw.port_b} /> Radio B</label>
+            <label title="Where the radios are switched: no antenna at all, or a spare antenna port with nothing on it">
+              Switch them to
+              <select bind:value={sw.antenna}>
+                <option value={0}>No antenna (all disconnected)</option>
+                {#each switchAntennas[i]?.length ? switchAntennas[i] : Array.from({ length: 8 }, (_, n) => ({ id: n + 1, name: "" })) as a (a.id)}
+                  <option value={a.id}>Port {a.id}{a.name ? `: ${a.name}` : ""} (a spare, with nothing on it)</option>
+                {/each}
+              </select>
+            </label>
+          </div>
+        {/if}
+        <div class="row">
+          <button onclick={() => switchRead(i)} disabled={protectBusy !== "" || !sw.address.trim()}
+            >{protectBusy === `${i}-read` ? "Reading…" : sw.kind === "ultima" ? "Read status" : "Read antennas"}</button
+          >
+          <button onclick={() => switchOne(i, true)} disabled={protectBusy !== "" || !sw.address.trim()}>{protectBusy === `${i}-off` ? "Disconnecting…" : "Disconnect now"}</button>
+          <button onclick={() => switchOne(i, false)} disabled={protectBusy !== "" || !sw.address.trim()}>{protectBusy === `${i}-on` ? "Reconnecting…" : "Reconnect"}</button>
+        </div>
+        {#if switchSaid[i]}<p class="status" class:bad={switchSaid[i].bad} class:ok={!switchSaid[i].bad}>{switchSaid[i].text}</p>{/if}
+      </div>
+    {/each}
+    <div class="row"><button onclick={addSwitch}>Add an antenna switch</button></div>
+    <h4><ProtectIcon kind="power" size={13} /> Power switches: TP-Link Tapo plugs (P100)</h4>
+    <div class="row">
+      <label>
+        When a storm comes
+        <select bind:value={protect.plug.act}>
+          {#each ACTS as [id, label] (id)}<option value={id}>{label}</option>{/each}
+        </select>
+      </label>
+      <span class="hint within">Every plug below is switched off, and on again, together.</span>
+    </div>
+    {#each plugRows as _, i (i)}
+      <div class="row">
+        <label title="The plug's address on your network">
+          Plug {i + 1} address
+          <input class="mono" bind:value={plugRows[i]} oninput={plugsChanged} placeholder="192.168.1.50" autocomplete="off" spellcheck="false" />
+        </label>
+        {#if plugRows.length > 1}
+          <button class="remove" onclick={() => { plugRows.splice(i, 1); plugsChanged(); }} title="Remove this plug">Remove</button>
+        {/if}
+      </div>
+    {/each}
+    <div class="row"><button onclick={() => plugRows.push("")}>Add a plug</button></div>
+    <div class="row">
+      <label title="The email you sign in to the Tapo app with">
+        Tapo email
+        <input bind:value={protect.plug.username} autocomplete="off" spellcheck="false" />
+      </label>
+      <label title="Your Tapo app password">
+        Tapo password
+        <input type="password" bind:value={protect.plug.password} autocomplete="off" spellcheck="false" />
+      </label>
+    </div>
+    <div class="row">
+      <button onclick={plugRead} disabled={protectBusy !== "" || !protect.plug.addresses.trim()}>{protectBusy === "plug-read" ? "Looking…" : "Test"}</button>
+      <button onclick={() => plugSwitch(false)} disabled={protectBusy !== "" || !protect.plug.addresses.trim()}>{protectBusy === "plug-off" ? "Switching off…" : "Power off now"}</button>
+      <button onclick={() => plugSwitch(true)} disabled={protectBusy !== "" || !protect.plug.addresses.trim()}>{protectBusy === "plug-on" ? "Switching on…" : "Power on"}</button>
+    </div>
+    {#if plugSaid}<p class="status" class:bad={plugSaid.bad} class:ok={!plugSaid.bad}>{plugSaid.text}</p>{/if}
+    <p class="hint">
+      Both are reached on your own network, so QSOXchange must be running on a computer there. Give the antenna
+      switch and each plug a fixed address in your router, so they're always where it looks. The antennas are never
+      switched while a radio is transmitting: it waits up to 20 seconds for it to stop. An Antenna Genius's radios
+      are taken off following the band (and off the FlexRadio, if they're on one), so a band change can't put an
+      antenna back. Reconnect puts it all back as it was, even after QSOXchange has been closed. The plugs sign in with your Tapo account; if one
+      turns the sign-in down, its message says what to change in the Tapo app. The password is kept in QSOXchange's
+      settings on this computer, not in your logs.
+    </p>
+    {/if}
     {/if}
     {#if section === "confirm"}
     <h3>Fetching by itself</h3>
@@ -1722,6 +1948,18 @@
   }
   .row label.grow {
     flex: 1;
+  }
+  .switch {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .hint.within {
+    flex: 1;
+    align-self: center;
   }
   .hint.hidden {
     display: none;

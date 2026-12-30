@@ -854,6 +854,55 @@ export interface RotatorStatus {
 
 export type AntennaKind = "none" | "ultrabeam" | "steppir";
 
+/** What's done to protect the station when a storm comes: nothing, a button on the warning, or by itself. */
+export type ProtectAct = "off" | "ask" | "auto";
+/** TP-Link Tapo smart plugs the station's power comes through, and the Tapo account they sign in with. */
+export interface PlugConfig {
+  act: ProtectAct;
+  /** Their addresses on the network, separated by commas. */
+  addresses: string;
+  username: string;
+  password: string;
+}
+/** A 4O3A Antenna Genius: its address, the radio ports disconnected, and the antenna port they go to (0: none). */
+export interface GeniusConfig {
+  act: ProtectAct;
+  /** Which switch: a 4O3A Antenna Genius, or an UltimaRF. */
+  kind: "genius" | "ultima";
+  /** What it's called here: blank for its kind. */
+  name: string;
+  address: string;
+  port_a: boolean;
+  port_b: boolean;
+  antenna: number;
+  /** The UltimaRF's port switched to in a storm, 1 to 4 (0: not chosen): it can't leave them all disconnected. */
+  storm_port: number;
+}
+export interface ProtectConfig {
+  plug: PlugConfig;
+  /** The one antenna switch there was before there could be several: moved into `switches`. */
+  genius: GeniusConfig;
+  /** The antenna switches, each disconnected in a storm. */
+  switches: GeniusConfig[];
+  /** What's done with them when a storm comes. */
+  antennas_act: ProtectAct;
+  /** Done by itself when a thunderstorm is due within this many minutes (or lightning is seen). */
+  within_minutes: number;
+}
+export const PROTECT_DEFAULTS: ProtectConfig = {
+  plug: { act: "off", addresses: "", username: "", password: "" },
+  genius: { act: "off", kind: "genius", name: "", address: "", port_a: true, port_b: true, antenna: 0, storm_port: 0 },
+  switches: [],
+  antennas_act: "off",
+  within_minutes: 30,
+};
+/** What an Antenna Genius says: its firmware, antennas, and radio ports (1 is A, 2 is B). */
+export interface GeniusReading {
+  version: string;
+  antennas: { id: number; name: string }[];
+  ports: { port: number; auto: boolean; rxant: number; txant: number; tx: boolean }[];
+}
+
 /** An antenna controller: an UltraBeam RCU-06, or a SteppIR SDA 100 or SDA 2000, on a USB or serial port. */
 export interface AntennaConfig {
   kind: AntennaKind;
@@ -1210,6 +1259,8 @@ export interface Settings {
   rig: RigConfig;
   rotator: RotatorConfig;
   antenna: AntennaConfig;
+  /** The station's power and antennas, switched off and disconnected when a storm comes. */
+  protect?: ProtectConfig;
   keyer: KeyerConfig;
   qrz: QrzConfig;
   cluster: ClusterConfig;
@@ -1715,6 +1766,20 @@ export const api = {
   /** Upload the open log's POTA files to pota.app: a sentence for each, ✗ for a failure. */
   potaUpload: () => invoke<string[]>("pota_upload"),
   /** Sign in to pota.app with these settings, to check them. */
+  /** The station's smart plugs as they are now: where, their names, and whether they're on. */
+  protectPlugRead: (plug: PlugConfig) => invoke<{ address: string; name: string; on: boolean }[]>("protect_plug_read", { plug }),
+  /** The station's power switched on or off at its smart plugs; what was done, said. */
+  protectPlugSwitch: (plug: PlugConfig, on: boolean) => invoke<string>("protect_plug_switch", { plug, on }),
+  /** The Antenna Genius's antennas and radio ports. */
+  protectGeniusRead: (genius: GeniusConfig) => invoke<GeniusReading>("protect_genius_read", { genius }),
+  /** The UltimaRF's status: its port, automatic selection, band, and whether it's transmitting or faulted. */
+  protectUltimaRead: (genius: GeniusConfig) =>
+    invoke<{ port: number; auto: boolean; radio: string; band: string; ptt: boolean; rf: boolean; fault: boolean; cause: number; result: number; phase: number; swr: number | null }>(
+      "protect_ultima_read",
+      { genius },
+    ),
+  /** The radios disconnected from their antennas (never while transmitting), or put back as they were. */
+  protectGeniusSwitch: (genius: GeniusConfig, disconnect: boolean) => invoke<string>("protect_genius_switch", { genius, disconnect }),
   potaTest: (pota: PotaConfig) => invoke<string>("pota_test", { pota }),
   /** The uploads to pota.app and what became of them, newest first. */
   potaJobs: () => invoke<PotaJob[]>("pota_jobs"),

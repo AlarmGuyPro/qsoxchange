@@ -46,6 +46,8 @@ ring = "0.17"
 zip = { version = "9", default-features = false }
 cognito_srp = "0.1.2"
 mdns-sd = "0.23.1"
+# A TP-Link Tapo smart plug (P100 and its kin) switched off when a storm comes: its own sign-in, on the network.
+tapo = "0.13"
 
 
 # Android: web requests trust Mozilla's root certificates (reqwest's own verifier needs the app's Java side set up).

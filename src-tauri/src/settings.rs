@@ -67,6 +67,8 @@ pub struct Settings {
     pub rotator: crate::rotator::RotatorConfig,
     /// An UltraBeam antenna's controller.
     pub antenna: crate::antenna::AntennaConfig,
+    /// The station's power and antennas, switched off and disconnected when a storm comes (Settings › Weather alerts).
+    pub protect: crate::protect::ProtectConfig,
     pub keyer: KeyerConfig,
     pub qrz: QrzConfig,
     pub cluster: ClusterConfig,

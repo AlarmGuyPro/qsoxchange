@@ -57,6 +57,16 @@ export const storm = $state<{ alerts: StormAlert[]; checked: number | null; wher
 
 /** Each warning is said once (a storm, by the hour it's due), and again if it's come within half an hour since. */
 const said = new Set<string>();
+/** Storms whose warning was cancelled, by kind and the hour they're due: not said again. */
+const cancelled = new Set<string>();
+
+/** Cancel the warnings showing: they aren't said again (lightning, until it's been quiet for half an hour). */
+export function cancelStorms() {
+  for (const a of storm.alerts) {
+    if (a.kind === "strike") strikeState.lastKm = 0;
+    else cancelled.add(`${a.kind}|${Math.round(a.at / 3_600_000)}`);
+  }
+}
 
 /** Look at `lat`, `lon` (called `where`, as "your QTH" or a park) and return what's newly worth a notification. */
 export async function checkStorms(lat: number, lon: number, where: string): Promise<StormAlert[]> {
@@ -75,6 +85,7 @@ export async function checkStorms(lat: number, lon: number, where: string): Prom
     storm.where = where;
     storm.error = "";
     return alerts.filter((a) => {
+      if (cancelled.has(`${a.kind}|${Math.round(a.at / 3_600_000)}`)) return false;
       const soon = a.at - now <= 30 * 60_000;
       const key = `${a.kind}|${Math.round(a.at / 3_600_000)}|${soon ? "soon" : ""}`;
       if (said.has(key)) return false;

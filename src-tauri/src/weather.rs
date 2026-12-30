@@ -114,6 +114,15 @@ pub struct Watch {
 
 /// Look `hours` ahead (1 to 6) at `latitude`, `longitude` for a thunderstorm, and for a gust of `gust_kmh` or more.
 pub async fn watch(latitude: f64, longitude: f64, hours: u32, gust_kmh: f64) -> Result<Watch, String> {
+    // A debug (test) build only: `QSOXCHANGE_TEST_STORM=5` makes a thunderstorm due 5 minutes after QSOXchange
+    // started, coming nearer as a real one would, so the warning and protecting the station can be tried without
+    // waiting for one. Release builds never read it.
+    #[cfg(debug_assertions)]
+    if let Some(minutes) = std::env::var("QSOXCHANGE_TEST_STORM").ok().and_then(|m| m.trim().parse::<i64>().ok()) {
+        static DUE: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+        let at = *DUE.get_or_init(|| chrono::Utc::now().timestamp() + minutes * 60);
+        return Ok(Watch { storm: Some(Coming { at, value: 95.0 }), gust: None });
+    }
     let steps = hours.clamp(1, 6) * 4;
     let url = format!(
         "{FORECAST_URL}?latitude={latitude:.3}&longitude={longitude:.3}&minutely_15=weather_code,wind_gusts_10m\

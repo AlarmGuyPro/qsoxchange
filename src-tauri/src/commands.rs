@@ -2904,6 +2904,51 @@ pub async fn lightning_near(latitude: f64, longitude: f64, radius_km: f64) -> Cm
     crate::strikes::near(latitude, longitude, radius_km).await
 }
 
+/// The station's smart plugs as they are now (Settings › Weather alerts › Test).
+#[tauri::command]
+pub async fn protect_plug_read(plug: crate::protect::PlugConfig) -> CmdResult<Vec<crate::protect::plug::Plug>> {
+    Ok(crate::protect::plug::read(&plug).await?)
+}
+
+/// The station's power switched on or off at its smart plugs: when a storm comes, and after.
+#[tauri::command]
+pub async fn protect_plug_switch(plug: crate::protect::PlugConfig, on: bool) -> CmdResult<String> {
+    Ok(crate::protect::plug::switch(&plug, on).await?)
+}
+
+/// The Antenna Genius's antennas and radio ports (Settings › Weather alerts › Read antennas).
+#[tauri::command]
+pub async fn protect_genius_read(genius: crate::protect::GeniusConfig) -> CmdResult<crate::protect::genius::Reading> {
+    Ok(crate::protect::genius::read(&genius.address).await?)
+}
+
+/// The UltimaRF antenna selector's status (Settings › Weather alerts › Read status).
+#[tauri::command]
+pub async fn protect_ultima_read(genius: crate::protect::GeniusConfig) -> CmdResult<crate::protect::ultima::Status> {
+    Ok(crate::protect::ultima::read(&genius.address).await?)
+}
+
+/// The radios' antennas disconnected at the antenna switch (an Antenna Genius or an UltimaRF) when a storm comes, or put back as they were after.
+#[tauri::command]
+pub async fn protect_genius_switch(state: State<'_, AppState>, genius: crate::protect::GeniusConfig, disconnect: bool) -> CmdResult<String> {
+    let ports = genius.ports();
+    // How the radios were before, kept beside the settings, so Reconnect works after QSOXchange has been closed.
+    let memory = state.settings_path.with_file_name("antenna-genius-before.json");
+    if genius.kind == crate::protect::SwitchKind::Ultima {
+        let memory = state.settings_path.with_file_name("ultimarf-before.json");
+        return Ok(if disconnect {
+            crate::protect::ultima::disconnect(&genius.address, genius.storm_port, &memory).await?
+        } else {
+            crate::protect::ultima::reconnect(&genius.address, &memory).await?
+        });
+    }
+    Ok(if disconnect {
+        crate::protect::genius::disconnect(&genius.address, &ports, genius.antenna, &memory).await?
+    } else {
+        crate::protect::genius::reconnect(&genius.address, &ports, &memory).await?
+    })
+}
+
 /// The storm watch at a position: a thunderstorm, or a gust of `gust_kmh` or more, in the next `hours`.
 #[tauri::command]
 pub async fn weather_watch(latitude: f64, longitude: f64, hours: u32, gust_kmh: f64) -> CmdResult<crate::weather::Watch> {

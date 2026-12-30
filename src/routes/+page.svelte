@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { open, save } from "@tauri-apps/plugin-dialog";
   import {
@@ -90,8 +90,10 @@
   import ScorePanel, { PANEL_TITLES, TILE_ORDER_KEY, type PanelId } from "$lib/components/ScorePanel.svelte";
   import { bandOfKhz } from "$lib/bands";
   import { parkProgram, parkRefs } from "$lib/exchange";
-  import { checkLightning, checkStorms, storm, stormPrefs, STORM_EVERY_MS, type StormAlert } from "$lib/stormwatch.svelte";
+  import { cancelStorms, checkLightning, checkStorms, storm, stormPrefs, STORM_EVERY_MS, type StormAlert } from "$lib/stormwatch.svelte";
   import { LIGHTNING_ALLOWED, LIGHTNING_EVERY_MS } from "$lib/lightning";
+  import ProtectIcon from "$lib/components/ProtectIcon.svelte";
+  import { guard, isClose, isStorm, protectAt, protectIfClose, protectOf, protects, protectStation, restoreStation, standDown } from "$lib/protect.svelte";
   import { locate } from "$lib/location";
   import { parkData } from "$lib/parks.svelte";
   import { hiddenKey, setViewMode, viewForLog, viewMode, VIEW_MODES } from "$lib/viewmode.svelte";
@@ -568,6 +570,7 @@
       return;
     }
     const fresh = await checkStorms(pos.lat, pos.lon, pos.where);
+    void protectAuto();
     if (!fresh.length) return;
     // A storm before a gust: it's the one that matters.
     stormShown = fresh.find((a) => a.kind === "storm") ?? fresh[0];
@@ -585,6 +588,7 @@
     const pos = await stormPosition();
     if (!pos) return;
     const alert = await checkLightning(pos.lat, pos.lon);
+    void protectAuto();
     if (!alert) return;
     stormShown = alert;
     getCurrentWindow().requestUserAttention(UserAttentionType.Critical).catch(() => {});
@@ -594,6 +598,49 @@
       // No notifications here: the banner still shows.
     }
   }
+  /** Protecting the station (a computer's: Settings › Weather alerts), as saved. */
+  let protectCfg = $derived(protectOf(settings?.protect));
+  /** The warning showing is one the station can be protected for (a storm or lightning, on a computer, with
+   * something set up). */
+  let stormGuarding = $derived(!isMobile && !!stormShown && isStorm(stormShown) && protects(protectCfg));
+  /** The storm warning cancelled: closed, not said again for this storm, and nothing more done by itself for it. */
+  function cancelStorm() {
+    cancelStorms();
+    standDown();
+    clearTimeout(protectTimer);
+    protectDue = null;
+    stormShown = null;
+  }
+  /** When what's set to be done by itself will be, for a storm not yet close enough (for the warning to say). */
+  let protectDue = $state<number | null>(null);
+  let protectTimer: ReturnType<typeof setTimeout> | undefined;
+  /** When the storm is close, whatever's set to be done by itself: done, and said on the warning and in a
+   * notification. Not close yet, it's done at the moment it will be: the forecast is looked at only every 15
+   * minutes, which could be too late. */
+  async function protectAuto() {
+    if (isMobile) return;
+    clearTimeout(protectTimer);
+    protectDue = null;
+    const said = await protectIfClose(protectCfg, storm.alerts);
+    if (said) {
+      stormShown ??= storm.alerts.find((a) => isClose(a, protectCfg.within_minutes)) ?? null;
+      try {
+        if (await mayNotify()) sendNotification({ title: guard.bad ? "Station not fully protected" : "Station protected", body: said });
+      } catch {
+        // No notifications here: the banner says it.
+      }
+      return;
+    }
+    protectDue = protectAt(protectCfg, storm.alerts);
+    if (protectDue != null) protectTimer = setTimeout(() => void protectAuto(), Math.max(1000, protectDue - Date.now() + 500));
+  }
+  // Settings saved (the minutes, or Do it by itself): the moment worked out again.
+  $effect(() => {
+    void protectCfg;
+    // Only the settings: what protectAuto reads (what's been done) mustn't run it again, or putting things back
+    // would be undone at once.
+    if (started) untrack(() => void protectAuto());
+  });
   // Looked at again at once when its settings change.
   $effect(() => {
     void [stormPrefs.on, stormPrefs.storms, stormPrefs.gusts, stormPrefs.gustKmh, stormPrefs.hours];
@@ -2190,6 +2237,7 @@
         settings.backup = lookups.backup;
         settings.pnp = lookups.pnp;
         settings.pota = lookups.pota;
+        settings.protect = lookups.protect;
         settings.lotw = lookups.lotw;
         settings.eqsl = lookups.eqsl;
         // The Keyer tab's changes, kept with the rest; dropped only once they're saved, so a failed save can be tried again.
@@ -3675,8 +3723,39 @@
       <span class="you">{stormShown.kind === "strike" ? "LIGHTNING" : stormShown.kind === "storm" ? "STORM WATCH" : "WIND WATCH"}</span>
       <span>{stormShown.text}</span>
       <span class="muted">{stormShown.kind === "strike" ? "Lightning data: Blitzortung.org and its contributors (CC BY-SA 4.0)" : `From the forecast for ${storm.where}`}: Settings › Weather alerts</span>
+      <span class="sguard">
+        {#if stormGuarding}
+          {#if (protectCfg.antennas_act !== "off" && protectCfg.switches.length > 0) && protectCfg.plug.act !== "off" && !guard.antennas && !guard.power}
+            <button disabled={guard.busy} onclick={() => protectStation(protectCfg, { antennas: true, power: true })}
+              ><ProtectIcon kind="antenna" /><ProtectIcon kind="power" /> Disconnect and power off</button
+            >
+          {/if}
+          {#if (protectCfg.antennas_act !== "off" && protectCfg.switches.length > 0)}
+            <button disabled={guard.busy} onclick={() => (guard.antennas ? restoreStation : protectStation)(protectCfg, { antennas: true, power: false })}
+              ><ProtectIcon kind="antenna" /> {guard.antennas ? "Reconnect antennas" : "Disconnect antennas"}</button
+            >
+          {/if}
+          {#if protectCfg.plug.act !== "off"}
+            <button disabled={guard.busy} onclick={() => (guard.power ? restoreStation : protectStation)(protectCfg, { antennas: false, power: true })}
+              ><ProtectIcon kind="power" /> {guard.power ? "Power back on" : "Power off"}</button
+            >
+          {/if}
+        {/if}
+        <button
+          onclick={cancelStorm}
+          title="Close this warning, don't warn about this storm again, and do nothing by itself for it (what's done already stays done)"
+          >Cancel</button
+        >
+      </span>
+      {#if stormGuarding}
+        {#if protectDue && !guard.busy}
+          {@const what = [protectCfg.antennas_act === "auto" && !guard.antennas ? "antennas disconnect" : "", protectCfg.plug.act === "auto" && !guard.power ? "power goes off" : ""].filter(Boolean).join(", ")}
+          <span>{what.charAt(0).toUpperCase() + what.slice(1)} by itself at {new Date(protectDue).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} ({protectCfg.within_minutes} min before)</span>
+        {/if}
+        {#if guard.busy}<span class="muted">Working…</span>{:else if guard.said}<span class:sbad={guard.bad}>{guard.said}</span>{/if}
+      {/if}
     </div>
-    <button class="sclose" onclick={() => (stormShown = null)} aria-label="Dismiss">✕</button>
+    <button class="sclose" onclick={() => (stormShown = null)} aria-label="Hide" title="Hide this warning (it shows again if the storm comes nearer)">✕</button>
   </div>
 {/if}
 {#if spottedAlert}
@@ -4217,6 +4296,32 @@
   }
   .spotted-alert.storm .sbody {
     cursor: default;
+  }
+  /* Protecting the station: the warning's buttons. */
+  .sguard {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .sguard button {
+    background: rgb(255 255 255 / 0.14);
+    color: #fff;
+    border: 1px solid rgb(255 255 255 / 0.6);
+    padding: 3px 9px;
+    font-size: 0.8rem;
+  }
+  .sguard button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .sguard button:disabled {
+    opacity: 0.5;
+  }
+  .sbad {
+    color: #ffc9c0;
+    font-weight: 600;
   }
   /* On a phone, under the header: at the foot it covered the call box, just above the keyboard. */
   .spotted-alert.up {
