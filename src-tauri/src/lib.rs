@@ -276,6 +276,7 @@ pub fn run() {
             commands::pota_test,
             commands::pota_jobs,
             commands::park_spots,
+            commands::park_spottable,
             commands::my_spots,
             commands::weather_at,
             commands::park_twins,

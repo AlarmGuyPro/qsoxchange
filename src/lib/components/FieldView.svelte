@@ -1215,7 +1215,7 @@
           {/if}
         {:else if pota}
           <MySpots spots={mySpots} call={view.setup.station.callsign} error={heard.error} loaded={heard.loaded} {now} />
-          <ActivationPanel {view} {radioKhz} {onpark} />
+          <ActivationPanel {view} {radioKhz} {radioMode} {onpark} />
         {:else if sota}
           <SummitPanel {view} />
         {:else}

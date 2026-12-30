@@ -89,7 +89,7 @@
   import ClusterPanel from "$lib/components/ClusterPanel.svelte";
   import ScorePanel, { PANEL_TITLES, TILE_ORDER_KEY, type PanelId } from "$lib/components/ScorePanel.svelte";
   import { bandOfKhz } from "$lib/bands";
-  import { parkRefs } from "$lib/exchange";
+  import { parkProgram, parkRefs } from "$lib/exchange";
   import { parkData } from "$lib/parks.svelte";
   import { hiddenKey, setViewMode, viewForLog, viewMode, VIEW_MODES } from "$lib/viewmode.svelte";
   import { AUTO_FETCH_EVERY_MS, AUTO_FETCH_GAP_MS, autoFetch, lastFetched, noteFetched } from "$lib/autofetch.svelte";
@@ -98,6 +98,7 @@
   import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
   import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
   import { emit } from "@tauri-apps/api/event";
+  import SelfSpotForm from "$lib/components/SelfSpotForm.svelte";
   import SetupDialog, { type Lookups } from "$lib/components/SetupDialog.svelte";
   import ContestReportDialog from "$lib/components/ContestReportDialog.svelte";
   import ScoreReplayDialog from "$lib/components/ScoreReplayDialog.svelte";
@@ -1261,9 +1262,35 @@
       await refreshDatabase();
       say(`Log “${name}” created`);
       refocus();
+      offerSelfSpot();
     } catch (e) {
       say(errorText(e), true);
     }
+  }
+
+  /** The offer to spot yourself, when a park log is started with the internet there: the references to spot. */
+  let selfSpot = $state<string[] | null>(null);
+  /** What's being typed now: the call, or the box with the cursor in it (the field view keeps its call to itself). */
+  const typingNow = () =>
+    typedCall.trim() || (document.activeElement instanceof HTMLInputElement ? document.activeElement.value.trim() : "");
+  /** A new park log: if a spotting service can be reached, ask about spotting yourself. Logging doesn't wait for the
+   * answer, and once it's under way the offer is only a line, not a window over the entry line. */
+  async function offerSelfSpot() {
+    if (view?.contest.number_rules !== "pota") return;
+    const path = view.path;
+    const parks = parkRefs(view.setup.sent_number);
+    // A call left on the entry line from the log before isn't logging under way.
+    const before = typingNow();
+    const refs = await api.parkSpottable(parks).catch(() => []);
+    if (view?.path !== path) return;
+    if (!refs.length) {
+      if (parks.some((p) => parkProgram(p) === "POTA")) say("POTA can't be reached just now: Spot me, under Park activation, when it can");
+      return;
+    }
+    const typing = typingNow();
+    if ((typing && typing !== before) || view.qsos.length)
+      say("You're online: Spot me, under Park activation, tells the hunters you're on the air");
+    else selfSpot = refs;
   }
 
   /** Add a single-log file to the database as a new log, and open it. */
@@ -2687,6 +2714,7 @@
               s.park_name,
             )}
           radioKhz={rig.connected && rig.freq_hz != null ? rig.freq_hz / 1000 : null}
+          radioMode={rig.connected ? (rig.rig_mode ?? null) : null}
           onpark={joined ? undefined : moveTo}
           bind:shown={sideShown}
           {contests}
@@ -3450,6 +3478,26 @@
   {/await}
 {/if}
 
+{#if selfSpot && view}
+  {@const close = () => {
+    selfSpot = null;
+    refocus();
+  }}
+  <Modal title="Do you want to spot yourself?" top onclose={close}>
+    <p class="selfspot">You're online, so you can let the hunters know now. Nothing is posted until you press Spot.</p>
+    <SelfSpotForm
+      {view}
+      radioKhz={rig.connected && rig.freq_hz != null ? rig.freq_hz / 1000 : null}
+      radioMode={rig.connected ? rig.rig_mode : null}
+      only={selfSpot}
+      closeLabel="Not now"
+      focus
+      onclose={close}
+    />
+    <p class="selfspot muted">You can still spot yourself later, with <b>Spot me</b> under Park activation.</p>
+  </Modal>
+{/if}
+
 {#if editRow && view}
   {#await import("$lib/components/EditQsoDialog.svelte") then { default: EditQsoDialog }}
     <EditQsoDialog
@@ -3760,6 +3808,10 @@
     letter-spacing: 0.1em;
     text-align: center;
     color: var(--accent);
+  }
+  .selfspot {
+    margin: 0 0 8px;
+    font-size: 0.85rem;
   }
   .app {
     display: grid;
