@@ -7,7 +7,7 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
-## [Unreleased]
+## [26.12.48] - 2026-12-30
 
 ### Added
 
@@ -34,11 +34,16 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
   the forecast for your position (the station's grid square, or the phone's location or park) in 15-minute steps, and a
   notification and a banner before a thunderstorm (hail said so) or a gust over your limit (60 km/h) arrives, up to 2
   hours ahead. Each warning comes once, and again half an hour before. A forecast from Open-Meteo, not lightning seen.
+- **Lightning detected near you** in the storm watch, from Blitzortung.org's volunteer network, through QSOXchange's
+  own relay: built, and waiting on Blitzortung's agreement to use its data. Until then nothing is asked of it, and the
+  storm watch warns from the forecast.
 
 ### Changed
 
 - The reports a blank Sent or Rcvd box logs (59, or 599) are shown as plainly on a phone as ones typed.
 - On a phone the other operator's name comes first on the line above the entry, and the entry is a little shorter.
+- **The Name box on a phone fills itself** (#93) with the name QRZ.com (or an earlier contact) knows for the call, and
+  the 📝 button shows it. A name typed isn't replaced; one filled in is cleared when the call changes.
 
 ### Fixed
 
