@@ -7,6 +7,34 @@ QSOXchange is a fork of [OpenVKCL](https://github.com/zl2brg/openvkcl) by Simon
 Eatough, ZL2BRG. Entries up to and including 0.6.0, and the unreleased work
 merged into OpenVKCL before the fork, are OpenVKCL's.
 
+## [26.12.47] - 2026-12-30
+
+### Added
+
+- **Two field loggers on one activation** (#47): Log › **Share with another field logger…** sends this log's contacts
+  to the other (the share sheet on a phone: Nearby Share, Bluetooth; a file on a computer), and **Take another field
+  logger's contacts…** takes them into the log for the same park or summit and UTC day. They count there for the
+  activation and the dupe checks, show dimmed with the other device's name, and are changed only on the device that
+  logged them. Each field logger sends only its own contacts home, so the main logger gets each once. The two learn
+  each other when they sync with the main logger at home.
+- **A Yaesu on USB on a phone**: Settings › Radio › Yaesu on USB, for the FTX-1, FTDX10, FTDX101, FT-710, FT-991A and
+  FT-891. QSOXchange follows the radio's frequency, mode and transmitting, tunes it and keys it, through its CAT. CW
+  from QSOXchange's keyer isn't sent through a Yaesu's CAT (it plays only the radio's keyer memories).
+- **Backups outside the app on a phone**: each backup is copied into Downloads/QSOXchange/Backups too (the newest 10),
+  where clearing or reinstalling the app doesn't reach, and **Send a backup…** (Settings › Backups, and the field
+  view's When you're done) hands the newest to Drive or email.
+
+### Changed
+
+- **A contest log: the log on the left, the DX cluster and panels on the right.** Under the entry line, the log
+  takes the left (42% at first; drag the edge between them), and on the right the DX cluster fills the top with Pace,
+  Missing mults, the gauges and the rest in a row beneath. Where the window is wide enough (1100 px left of the side
+  panel); narrower, the panels stay under the log. View › Log beside the panels switches between the two.
+- **The number row on a phone** is under the call box, between it and the keyboard.
+- **A tablet held upright** shows the log and a pane side by side (from 760 dp wide), and alerts sit over the log.
+- **Park maps for the field**: a park log's map is kept as soon as the log opens with internet, not only once the
+  Map tab has shown it.
+
 ## [26.12.46] - 2026-12-29
 
 ### Added
