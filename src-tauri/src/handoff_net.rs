@@ -939,27 +939,21 @@ async fn open_session(
     if paired.address.trim().is_empty() || paired.desktop_key.is_empty() {
         return Err("This computer was paired with a file, so it can't send over the network: pair it again in Settings › Other devices".into());
     }
+    // Not at its old address (a new one from the router, say): look for it by its name and ID. The new address is
+    // kept only once whatever answers there has shown the main logger's key (below): the ID is announced to the whole
+    // network, so anything on it could claim it, and keeping that address would leave this computer going back to it.
+    let mut moved_to: Option<String> = None;
     let mut ws = match connect(&paired.address).await {
         Ok(ws) => ws,
-        // Not at its old address (a new one from the router, say): look for it by its name and ID, and keep where
-        // it is now. Its key, checked below, still has to match.
         Err(e) => {
             let moved = find().await.unwrap_or_default().into_iter().find(|f| !f.id.is_empty() && f.id == paired.desktop_id);
             let Some(moved) = moved.filter(|m| m.address != paired.address) else { return Err(e) };
             let ws = connect(&moved.address).await?;
-            if let Some(db) = state.database.guard().as_ref() {
-                let mut now = paired.clone();
-                now.address = moved.address.clone();
-                let _ = handoff::set_paired_with(db, &now);
-            }
-            crate::netlog::note(
-                "handoff",
-                true,
-                format!("\"{}\" moved from {} to {}: found it there", paired.desktop_name, paired.address, moved.address),
-            );
+            moved_to = Some(moved.address);
             ws
         }
     };
+    let at = moved_to.as_deref().unwrap_or(&paired.address);
     let eph = seal::Eph::new()?;
     let mine = eph.public();
     send(&mut ws, json!({ "type": "hello", "device_id": device_id, "eph": mine })).await;
@@ -969,7 +963,20 @@ async fn open_session(
     }
     let theirs = hello["eph"].as_str().unwrap_or_default();
     if !handoff::verify(&paired.desktop_key, &hello_message(&mine, theirs), hello["sig"].as_str().unwrap_or_default()) {
-        return Err(format!("Whatever answered at {} isn't the main logger this computer paired with", paired.address));
+        return Err(format!("Whatever answered at {at} isn't the main logger this computer paired with"));
+    }
+    // It's the main logger: where it is now is kept.
+    if let Some(address) = &moved_to {
+        if let Some(db) = state.database.guard().as_ref() {
+            let mut now = paired.clone();
+            now.address = address.clone();
+            let _ = handoff::set_paired_with(db, &now);
+        }
+        crate::netlog::note(
+            "handoff",
+            true,
+            format!("\"{}\" moved from {} to {address}: found it there", paired.desktop_name, paired.address),
+        );
     }
     // And this computer shows the main logger it's the one paired.
     let proof = handoff::sign(&paired.key, &proof_message(&mine, theirs))?;
@@ -1209,7 +1216,6 @@ pub fn secrets(state: &AppState) -> Vec<String> {
     out
 }
 
-/// The sealed connection for a hand-off: one-off X25519 keys, and ChaCha20-Poly1305 with a key from both.
 /// Finding the main logger by its name, with mDNS (DNS-SD), as printers are found: it says "_qsoxchange._tcp" with
 /// its name, port and database ID, and a field logger asks who's there. It works on any port, and finds the main
 /// logger again if the router has given it a new address. Phones only hear it while they hold a multicast lock
@@ -1328,6 +1334,7 @@ mod name {
     }
 }
 
+/// The sealed connection for a hand-off: one-off X25519 keys, and ChaCha20-Poly1305 with a key from both.
 mod seal {
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD as B64;
