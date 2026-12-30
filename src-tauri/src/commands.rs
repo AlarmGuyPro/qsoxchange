@@ -3726,6 +3726,11 @@ pub async fn share_lists(app: &AppHandle) -> Option<crate::handoff_net::Synced> 
             if !synced.got.is_empty() {
                 let _ = app.emit(crate::handoff_net::LISTS_EVENT, serde_json::json!({ "got": synced.got }));
             }
+            // A chat key from the main logger: the chat connects again with it (it may have been refused without).
+            if synced.chat_keys > 0 {
+                crate::netlog::note("handoff", true, format!("Chat keys from \"{}\": {} taken", paired.desktop_name, synced.chat_keys));
+                let _ = app.emit(crate::handoff_net::CHAT_KEYS_EVENT, synced.chat_keys);
+            }
             Some(synced)
         }
         Err(e) => {

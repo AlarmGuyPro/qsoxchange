@@ -63,6 +63,8 @@ pub const PAIR_CLOSED_EVENT: &str = "handoff-pair-closed";
 pub const RECEIVED_EVENT: &str = "handoff-received";
 /// Newer lists came from the other computer: `{"got": ["country file", …]}`.
 pub const LISTS_EVENT: &str = "handoff-lists";
+/// Chat keys came from the main logger: the chat connects again with them.
+pub const CHAT_KEYS_EVENT: &str = "handoff-chat-keys";
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -534,6 +536,19 @@ async fn handoff_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin
                     say(ws, &mut channel, &json!({ "type": "list", "name": name, "updated": updated, "text": text })).await;
                 }
             }
+            "chat_keys" => {
+                // The keys the chat server gave this station's callsigns, so the field logger can chat as the same
+                // station: one key a callsign, kept on whichever device registered it first. Any the field logger has
+                // and this computer doesn't (it registered first) are kept here too.
+                let keys = {
+                    let mut s = state.settings.guard();
+                    if merge_chat_keys(&mut s.chat.keys, &msg["keys"], false) > 0 {
+                        let _ = s.save(&state.settings_path);
+                    }
+                    s.chat.keys.clone()
+                };
+                say(ws, &mut channel, &json!({ "type": "chat_keys", "keys": keys })).await;
+            }
             "peers" => {
                 // The other field loggers paired with this computer, for sharing an activation in the field (#47).
                 let peers = state.database.guard().as_ref().map(|db| crate::field_share::for_field_logger(db, device_id).unwrap_or_default()).unwrap_or_default();
@@ -884,6 +899,8 @@ pub struct Synced {
     pub gave: Vec<String>,
     /// How many other field loggers the main logger vouched for, to share an activation with (#47).
     pub peers: usize,
+    /// How many chat keys came from the main logger (new, or in place of this device's).
+    pub chat_keys: usize,
 }
 
 /// Bring this computer's lists and the main logger's level: each newer one to the other.
@@ -926,8 +943,53 @@ pub async fn sync_lists(state: &AppState, paired: &handoff::PairedWith, device_i
             crate::netlog::note("handoff", false, format!("The other field loggers weren't kept: {e}"));
         }
     }
+    // The chat server's keys for the station's callsigns, each way: the main logger's are the ones taken here. Asked
+    // after the peers, as a main logger before 26.12.49 ends the session at a question it doesn't know.
+    let mine = state.settings.guard().chat.keys.clone();
+    say(&mut ws, &mut channel, &json!({ "type": "chat_keys", "keys": mine })).await;
+    if let Some(reply) = hear(&mut ws, &mut channel, MESSAGE_WAIT).await
+        && reply["type"] == "chat_keys"
+    {
+        let mut s = state.settings.guard();
+        out.chat_keys = merge_chat_keys(&mut s.chat.keys, &reply["keys"], true);
+        if out.chat_keys > 0
+            && let Err(e) = s.save(&state.settings_path)
+        {
+            crate::netlog::note("handoff", false, format!("The chat keys from the main logger weren't kept: {e}"));
+            out.chat_keys = 0;
+        }
+    }
     let _ = ws.close(None).await;
     Ok(out)
+}
+
+/// The most chat keys taken from the other device, and the longest key and name: a server's keys are short.
+const MAX_CHAT_KEYS: usize = 50;
+const MAX_CHAT_KEY: usize = 128;
+const MAX_CHAT_KEY_NAME: usize = 300;
+
+/// Chat keys from the other device (`server|CALL` to key) into `keys`: new ones always, and ones already here only
+/// when `replace` (the main logger's are the station's). How many changed.
+fn merge_chat_keys(keys: &mut std::collections::BTreeMap<String, String>, incoming: &Value, replace: bool) -> usize {
+    let Some(incoming) = incoming.as_object() else { return 0 };
+    let mut changed = 0;
+    for (name, key) in incoming.iter().take(MAX_CHAT_KEYS) {
+        let Some(key) = key.as_str().filter(|k| !k.is_empty() && k.len() <= MAX_CHAT_KEY) else { continue };
+        // Only a name as the chat keeps them: a server, a bar, a callsign.
+        let Some((server, call)) = name.split_once('|').filter(|_| name.len() <= MAX_CHAT_KEY_NAME) else { continue };
+        if server.is_empty() || call.is_empty() || call.contains('|') {
+            continue;
+        }
+        let name = crate::settings::ChatConfig::key_name(server, call);
+        match keys.get(&name) {
+            Some(have) if have == key || !replace => {}
+            _ => {
+                keys.insert(name, key.to_string());
+                changed += 1;
+            }
+        }
+    }
+    changed
 }
 
 /// Connect to the main logger this computer is paired with, check it's that one, and open the sealed channel.
@@ -1424,6 +1486,29 @@ mod seal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_keys_shared_each_way() {
+        let mut here = std::collections::BTreeMap::from([("wss://chat.vk2yi.com/ws|VK2YI".to_string(), "phone".to_string())]);
+        let main = json!({
+            "wss://chat.vk2yi.com/ws|VK2YI": "main",
+            "WSS://Chat.vk2yi.com/ws|vk2abc": "abc",
+            "no bar": "x",
+            "wss://x|A|B": "x",
+            "wss://x|VK1AA": "",
+        });
+        // A field logger takes the main logger's: the station's.
+        assert_eq!(merge_chat_keys(&mut here, &main, true), 2);
+        assert_eq!(here["wss://chat.vk2yi.com/ws|VK2YI"], "main");
+        assert_eq!(here["wss://chat.vk2yi.com/ws|VK2ABC"], "abc", "kept as the chat names them");
+        assert_eq!(here.len(), 2, "names and keys that aren't a chat's are left out");
+        // The main logger keeps only what it hasn't got.
+        let mut main_keys = std::collections::BTreeMap::from([("wss://chat.vk2yi.com/ws|VK2YI".to_string(), "main".to_string())]);
+        let phone = json!({ "wss://chat.vk2yi.com/ws|VK2YI": "phone", "wss://chat.vk2yi.com/ws|VK2NEW": "new" });
+        assert_eq!(merge_chat_keys(&mut main_keys, &phone, false), 1);
+        assert_eq!(main_keys["wss://chat.vk2yi.com/ws|VK2YI"], "main");
+        assert_eq!(merge_chat_keys(&mut main_keys, &phone, false), 0, "nothing new the second time");
+    }
 
     #[test]
     fn the_network_to_ask_is_this_devices_own() {

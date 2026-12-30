@@ -3,6 +3,7 @@
   import PopOutButton from "./PopOutButton.svelte";
   import { api, type ChatConfig, type ChatMessage } from "$lib/api";
   import { ping } from "$lib/ping";
+  import { isMobile } from "$lib/platform";
   import { EMOJI, withEmoji } from "$lib/emoji";
   import { listen } from "@tauri-apps/api/event";
   import { CHAT_POST_EVENT, type ChatPost } from "$lib/chatpost";
@@ -447,8 +448,16 @@
     if (inSight && !hidden) scrollDown();
   });
 
+  /** Chat keys came from the main logger (a field logger's, when it syncs at home): connected again, with them. */
+  let keysCame = $state(0);
+  $effect(() => {
+    const unlisten = listen<number>("handoff-chat-keys", () => (keysCame += 1));
+    return () => void unlisten.then((f) => f());
+  });
+
   // Connect while chat is on, and reconnect (waiting longer each time) if the line drops.
   $effect(() => {
+    void keysCame;
     const server = config.enabled ? config.server.trim() : "";
     const station = call.trim().toUpperCase();
     if (!server || !station) {
@@ -586,6 +595,9 @@
           notePost(m.text as string);
         } else if (m.type === "error") {
           error = m.text as string;
+          // Most often this station's own other device (the main logger) has the callsign: pairing brings its key.
+          if (m.code === "taken")
+            error += ` If it's your main logger's, pair this ${isMobile ? "phone" : "computer"} with it (Settings › Other devices) and the key comes across when they next sync at home.`;
           api.noteChat(false, `${server} said: ${error}`);
           if (m.code === "taken" || m.code === "blocked" || m.code === "callsign") refused = true;
         }

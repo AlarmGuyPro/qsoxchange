@@ -14,6 +14,11 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 - **Chat on a phone:** a Chat tab beside Spots and Map, with the same rooms, private messages and callsign key as
   on a computer. It stays connected on the other tabs: a count of new messages shows on the tab, and a notification
   comes with QSOXchange in the background (when notifications are allowed). Chat is turned on in Settings › Chat.
+- **Chat as the same station on a phone and a computer:** the chat server gives each callsign one key, kept on the
+  device that registered it, so a phone chatting as the main logger's callsign was turned away as "registered to
+  another computer". A paired field logger (Settings › Other devices) now gets the main logger's chat keys when they
+  sync at home: when it's paired, when QSOXchange starts, and after a hand-off. A key the field logger registered
+  first goes to the main logger the same way. They travel only over the pairing's encrypted connection.
 - **Summit spots:** ParksnPeaks' spots of SOTA summits (VK2/CW-001) are listed with the parks' spots, as SOTA; they
   used to be left out. SOTA's own spots (SOTAwatch) wait, as its summit list does, for SOTA's approval.
 - **Protect the station when a storm comes** (on a computer: Settings › Weather alerts › Protect the station).
