@@ -45,7 +45,7 @@
   import { parkRefs } from "$lib/exchange";
   import { isMobile } from "$lib/platform";
   import { onBack } from "$lib/backstack";
-  import { describeFieldCommands, FIELD_HELP, looksLikeCall, multipleCalls, parseFieldCommand, type FieldCommand } from "$lib/fieldcmd";
+  import { callThenSpace, describeFieldCommands, FIELD_HELP, looksLikeCall, multipleCalls, parseFieldCommand, type FieldCommand } from "$lib/fieldcmd";
   import { isAusParks, isSiota, parkProgram } from "$lib/exchange";
 
   /** The log on a phone or tablet, out in the field: a big entry card (call, their park or summit, reports, band and
@@ -139,6 +139,8 @@
   let busy = $state(false);
   let error = $state("");
   let callInput: HTMLInputElement | undefined = $state();
+  /** The box after the call's: the report sent, where Space (and Enter, if chosen) goes on to. */
+  let sentInput: HTMLInputElement | undefined = $state();
 
   const rst = $derived(defaultRst(mode));
   const freqKhz = $derived(parseFreqKhz(freqText));
@@ -235,6 +237,13 @@
       ? words[1] + el.value.slice(words[1].length)
       : text.replace(/\S+/g, (w) => (/[A-Z]/.test(w) && !number(w) ? w.replace(/\./g, "/") : w));
     error = "";
+    // A space after a call: on to the reports.
+    const done = callThenSpace(call, cmdContext);
+    if (done) {
+      el.value = call = done;
+      sentInput?.focus();
+      return;
+    }
     el.value = call;
     if (at != null) el.setSelectionRange(at, at);
   }
@@ -286,9 +295,8 @@
 
   const lastFreq = $derived(view.qsos.findLast((q) => q.freq_khz != null)?.freq_khz ?? null);
   /** What's typed, read as commands (20m, CW, 14.074, 1432Z, SPOT…), or null for a call. */
-  const cmds = $derived(
-    parseFieldCommand(call, { bands: view.contest.bands, modes: view.contest.modes, freqKhz: freqKhz ?? radioKhz ?? lastFreq, now: new Date(now) }),
-  );
+  const cmdContext = $derived({ bands: view.contest.bands, modes: view.contest.modes, freqKhz: freqKhz ?? radioKhz ?? lastFreq, now: new Date(now) });
+  const cmds = $derived(parseFieldCommand(call, cmdContext));
 
   /** Several calls typed at once, with commas: each logged as its own contact. */
   const severalCalls = $derived(cmds ? null : multipleCalls(call));
@@ -379,6 +387,31 @@
     const to = el.selectionEnd ?? from;
     el.setRangeText(key, from, to, "end");
     el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  /** Enter after a call goes on to the reports, rather than logging it: a choice kept on this device. The last box's
+   * Enter logs, as the phone's keyboard has Next in the ones before. A command's Enter does it either way. */
+  const ENTER_NEXT_KEY = "qsoxchange.field.enternext";
+  let enterNext = $state(
+    (() => {
+      try {
+        return localStorage.getItem(ENTER_NEXT_KEY) === "1";
+      } catch {
+        return false;
+      }
+    })(),
+  );
+  $effect(() => {
+    const on = enterNext;
+    try {
+      localStorage.setItem(ENTER_NEXT_KEY, on ? "1" : "0");
+    } catch {
+      // Not kept: Enter logs again next time.
+    }
+  });
+  function callKey(e: KeyboardEvent) {
+    if (e.key !== "Enter" || !enterNext || !callThenSpace(`${call} `, cmdContext)) return;
+    e.preventDefault();
+    sentInput?.focus();
   }
   const NUM_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "/"];
   /** The keyboard's up: the page is made shorter by its height (MainActivity), so the window is well under the
@@ -1098,8 +1131,9 @@
           {:else if shown}
             {#if shown.result.dupe}<span class="bad">Dupe: worked on {band} {mode} already</span>
             {:else if shown.previous.length}<span class="warn">Worked {shown.previous.length}× before</span>{/if}
-            {#if country}<span>{country}</span>{/if}
+            <!-- The name first: it's what you say back to them. -->
             {#if shown.known_name}<b>{shown.known_name}</b>{:else if ownQrz?.name}<b title="From QRZ.com">{ownQrz.name}</b>{/if}
+            {#if country}<span>{country}</span>{/if}
             {#if qrzPlace}<span title="From QRZ.com">{qrzPlace}</span>{/if}
             {#if ownQrz?.grid}<span class="muted mono" title="Grid square, from QRZ.com">{ownQrz.grid}</span>{/if}
             {#if qrzError && qrzEnabled}<span class="muted" title="The QRZ.com lookup">{qrzError}</span>{/if}
@@ -1125,13 +1159,14 @@
               autocomplete="off"
               autocorrect="off"
               spellcheck="false"
-              enterkeyhint="send"
+              enterkeyhint={enterNext ? "go" : "send"}
+              onkeydown={callKey}
               placeholder="VK2ABC"
             />
           </label>
           <label class="rst">
             <span>Sent</span>
-            <input class="mono" bind:value={sentRst} inputmode="numeric" placeholder={rst} autocomplete="off" />
+            <input bind:this={sentInput} class="mono" bind:value={sentRst} inputmode="numeric" placeholder={rst} autocomplete="off" />
           </label>
           <label class="rst">
             <span>Rcvd</span>
@@ -1284,6 +1319,10 @@
           <label class="awake">
             <input type="checkbox" bind:checked={numRow} />
             <span><b>Number row under the call box</b>{" "}<span class="muted">while typing a call or a park: 1 to 0 and /, one tap each, with any keyboard. Gboard's own number row (Gboard › Preferences › Number row) can then stay off, which keeps the keyboard shorter.</span></span>
+          </label>
+          <label class="awake">
+            <input type="checkbox" bind:checked={enterNext} />
+            <span><b>Enter goes on to the reports</b>{" "}<span class="muted">after a call, rather than logging it: Enter in the last box logs. Space after a call goes on either way, and ⬆ always logs.</span></span>
           </label>
           <label class="awake">
             <input type="checkbox" bind:checked={awake} />
@@ -1981,6 +2020,28 @@
     gap: 8px;
     align-items: flex-end;
   }
+  /* A phone held upright: their park has a line of its own under the call. Beside it, neither had room to be read. */
+  .dock {
+    container-type: inline-size;
+  }
+  @container (max-width: 400px) {
+    .entry {
+      flex-wrap: wrap;
+    }
+    .entry .refbox {
+      order: 1;
+      flex: 1 0 100%;
+    }
+    /* A little shorter, for more of the log and the line with their name. */
+    .entry label input {
+      height: 42px;
+      min-height: 0;
+    }
+    .entry .log {
+      width: 48px;
+      height: 48px;
+    }
+  }
   nav.tabs.typing {
     display: none;
   }
@@ -2011,6 +2072,11 @@
   .entry .rst input {
     padding: 10px 6px;
     text-align: center;
+  }
+  /* The report a blank box logs (59, or 599), as plain as one typed: it's what will be sent. */
+  .entry .rst input::placeholder {
+    color: inherit;
+    opacity: 1;
   }
   .log {
     flex: none;

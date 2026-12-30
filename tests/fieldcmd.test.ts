@@ -1,7 +1,7 @@
 // The field view's call-box commands: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describeFieldCommands, looksLikeCall, multipleCalls, parseFieldCommand, type FieldContext } from "../src/lib/fieldcmd.ts";
+import { callThenSpace, describeFieldCommands, looksLikeCall, multipleCalls, parseFieldCommand, type FieldContext } from "../src/lib/fieldcmd.ts";
 
 const ctx: FieldContext = {
   bands: ["160m", "80m", "40m", "20m", "15m", "10m", "6m", "2m", "70cm"],
@@ -156,5 +156,13 @@ test("a call's shape: real ones pass, gibberish run on after a call doesn't", ()
   }
   for (const c of ["VK5IRJIBBERISH", "VK5IR JUNK", "20M", "HELLO", "12345", "VK", "ABC1"]) {
     assert.ok(!looksLikeCall(c), c);
+  }
+});
+
+test("a space after a call goes on to the reports; a space in a command doesn't", () => {
+  assert.equal(callThenSpace("W1AW ", ctx), "W1AW");
+  assert.equal(callThenSpace("VK2ABC/P ", ctx), "VK2ABC/P");
+  for (const t of ["W1AW", "SPOT ", "SPOT QRP ", "14.074 ", "20M ", "5W ", "OP/VK2ABC ", "NOTE W1AW ", "VK3ABC, ", "QRX ", ""]) {
+    assert.equal(callThenSpace(t, ctx), null, t);
   }
 });
