@@ -134,7 +134,7 @@
   }
   /* A park in the park box: bigger, ringed in the panel's colour, so it stands apart from you (blue). */
   .pin.chosen {
-    border-color: var(--text, #fff);
+    border-color: var(--fg);
     box-shadow: 0 0 0 3px var(--accent);
   }
   .you {
