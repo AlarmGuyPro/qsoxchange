@@ -20,8 +20,12 @@ impl Default for CheckUpdates {
     }
 }
 
-/// The chat server a new install talks on, until it's changed.
-pub const DEFAULT_CHAT_SERVER: &str = "wss://chat.vk2yi.com:23755/ws";
+/// The chat server a new install talks on, until it's changed: on the usual HTTPS port, so a hotel's or a field
+/// network's firewall lets it through.
+pub const DEFAULT_CHAT_SERVER: &str = "wss://chat.vk2yi.com/ws";
+/// The default before: the same server on its own port, which still answers. Settings still on it are moved to the
+/// new one, with the keys it gave.
+const OLD_CHAT_SERVER: &str = "wss://chat.vk2yi.com:23755/ws";
 
 /// The QSOXchange chat server to talk on.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,6 +57,23 @@ impl ChatConfig {
     /// Where a server's key for a callsign is kept.
     pub fn key_name(server: &str, call: &str) -> String {
         format!("{}|{}", server.trim().to_ascii_lowercase(), call.trim().to_ascii_uppercase())
+    }
+
+    /// Still on the old default address (the same server on its own port): moved to the new one, and the keys the
+    /// server gave are kept under it too, as they're what proves it's this station. The old ones stay, for going back.
+    pub fn move_from_old_default(&mut self) {
+        let old = OLD_CHAT_SERVER.to_ascii_lowercase();
+        let moved: Vec<(String, String)> = self
+            .keys
+            .iter()
+            .filter_map(|(k, v)| k.strip_prefix(&format!("{old}|")).map(|call| (Self::key_name(DEFAULT_CHAT_SERVER, call), v.clone())))
+            .collect();
+        for (k, v) in moved {
+            self.keys.entry(k).or_insert(v);
+        }
+        if self.server.trim().eq_ignore_ascii_case(OLD_CHAT_SERVER) {
+            self.server = DEFAULT_CHAT_SERVER.into();
+        }
     }
 }
 
@@ -123,6 +144,7 @@ impl Settings {
         if settings.chat.server.trim().is_empty() {
             settings.chat.server = DEFAULT_CHAT_SERVER.into();
         }
+        settings.chat.move_from_old_default();
         settings
     }
 
@@ -163,6 +185,21 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_old_chat_address_moves_with_its_keys() {
+        let mut chat = ChatConfig { server: OLD_CHAT_SERVER.into(), ..ChatConfig::default() };
+        chat.keys.insert(ChatConfig::key_name(OLD_CHAT_SERVER, "vk2yi"), "k1".into());
+        chat.keys.insert(ChatConfig::key_name("wss://other.example/ws", "VK2YI"), "k2".into());
+        chat.move_from_old_default();
+        assert_eq!(chat.server, DEFAULT_CHAT_SERVER);
+        assert_eq!(chat.keys.get(&ChatConfig::key_name(DEFAULT_CHAT_SERVER, "VK2YI")).map(String::as_str), Some("k1"));
+        assert_eq!(chat.keys.len(), 3, "the old key kept, the other server's untouched");
+        // Another server set by hand is left as it is.
+        let mut own = ChatConfig { server: "wss://other.example/ws".into(), ..ChatConfig::default() };
+        own.move_from_old_default();
+        assert_eq!(own.server, "wss://other.example/ws");
+    }
 
     fn scratch(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("qsoxchange-settings-{name}-{}", std::process::id()));

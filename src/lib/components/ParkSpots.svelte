@@ -9,17 +9,20 @@
     band = "",
     worked,
     onwork,
+    prefer,
   }: {
     /** The entry line's band, for "my band only". */
     band?: string;
     /** Whether a park is one worked before (for hunters): marked NEW otherwise. */
     worked?: (reference: string) => boolean;
     onwork: (spot: ParkSpot) => void;
+    /** The program the log is an activation of (POTA, SOTA): shown first when the log changes. */
+    prefer?: Filter["program"];
   } = $props();
 
   const FILTER_KEY = "qsoxchange.parkspots.filter";
-  type Filter = { myBand: boolean; program: "" | "POTA" | "WWFF" | "AUSPARKS" | "SIOTA" | "ZLOTA" | "WWBOTA"; country: string };
-  const PROGRAMS = ["POTA", "WWFF", "AUSPARKS", "SIOTA", "ZLOTA", "WWBOTA"];
+  type Filter = { myBand: boolean; program: "" | "POTA" | "WWFF" | "AUSPARKS" | "SIOTA" | "ZLOTA" | "WWBOTA" | "SOTA"; country: string };
+  const PROGRAMS = ["POTA", "WWFF", "AUSPARKS", "SIOTA", "ZLOTA", "WWBOTA", "SOTA"];
   function savedFilter(): Filter {
     try {
       const f = JSON.parse(localStorage.getItem(FILTER_KEY) ?? "{}");
@@ -37,7 +40,7 @@
    *  prefix without the FF (VKFF-0123), put with POTA's code for the same country so a country is listed once. POTA's
    *  older prefixes (VK-, JA-) are put there too. */
   const AS_ISO: Record<string, string> = {
-    VK: "AU", ZL: "NZ", JA: "JP", K: "US", VE: "CA", DL: "DE", F: "FR", I: "IT", EA: "ES", PA: "NL", ON: "BE",
+    VK: "AU", ZL: "NZ", W: "US", N: "US", JA: "JP", K: "US", VE: "CA", DL: "DE", F: "FR", I: "IT", EA: "ES", PA: "NL", ON: "BE",
     OE: "AT", G: "GB", HB: "CH", SP: "PL", OK: "CZ", OM: "SK", HA: "HU", S5: "SI", "9A": "HR", YO: "RO", LZ: "BG",
     SV: "GR", OH: "FI", SM: "SE", LA: "NO", OZ: "DK", CT: "PT", XE: "MX", PY: "BR", ZS: "ZA", DU: "PH", HL: "KR",
     BV: "TW", "9M": "MY", "4X": "IL", HS: "TH", BY: "CN", EI: "IE", GM: "GB", GW: "GB", GI: "GB",
@@ -56,6 +59,9 @@
   function countryOf(reference: string): string {
     // ZLOTA's places are New Zealand's; a bunker's country is its scheme's prefix (B/G-2055: G, the UK).
     if (/^ZL[PIHBVL]\//i.test(reference)) return "NZ";
+    // A summit's country is its association's prefix (VK2/CW-001: VK; W4C/CM-001: W, the US).
+    const summit = /^(\d?[A-Z]+)\d*[A-Z]?\/[A-Z0-9]{2}-\d{3}$/i.exec(reference.trim());
+    if (summit) return AS_ISO[summit[1].toUpperCase()] ?? summit[1].toUpperCase();
     const bunker = /^B\/([A-Z0-9]{1,3})-/i.exec(reference);
     if (bunker) return AS_ISO[bunker[1].toUpperCase()] ?? bunker[1].toUpperCase();
     const m = /^([A-Z0-9]+?)(FF)?-/i.exec(reference.trim().toUpperCase());
@@ -64,6 +70,10 @@
   }
   const countryLabel = (c: string) => (COUNTRY_NAMES[c] ? `${COUNTRY_NAMES[c]} (${c})` : c);
   let filter = $state<Filter>(savedFilter());
+  // A new log that's an activation: its own program first (the list can still be changed).
+  $effect(() => {
+    if (prefer !== undefined) filter.program = prefer;
+  });
   $effect(() => {
     const text = JSON.stringify(filter);
     try {
@@ -148,6 +158,7 @@
       <option value="SIOTA">SiOTA</option>
       <option value="ZLOTA">ZLOTA</option>
       <option value="WWBOTA">WWBOTA (bunkers)</option>
+      <option value="SOTA">SOTA (summits, from ParksnPeaks)</option>
     </select>
     <select bind:value={filter.country} aria-label="Which country" title="Only the parks in one country">
       <option value="">All countries</option>

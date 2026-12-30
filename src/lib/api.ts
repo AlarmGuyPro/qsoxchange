@@ -1224,7 +1224,7 @@ export interface ChatConfig {
 
 /** A message on the chat server. */
 /** The chat server used when none is set (as the app's settings have it). */
-export const DEFAULT_CHAT_SERVER = "wss://chat.vk2yi.com:23755/ws";
+export const DEFAULT_CHAT_SERVER = "wss://chat.vk2yi.com/ws";
 
 /** Something that happened to a connection (Settings › Connections). */
 export interface ConnectionEntry {

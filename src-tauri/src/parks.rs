@@ -53,7 +53,7 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 #[serde(default)]
 pub struct ParkInfo {
     pub reference: String,
-    /// "POTA", "WWFF", "AUSPARKS" or "SIOTA".
+    /// "POTA", "WWFF", "AUSPARKS", "SIOTA", "ZLOTA", "WWBOTA" or "SOTA" (a summit, from ParksnPeaks).
     pub program: String,
     pub name: String,
     /// "National Park", where the program says.
@@ -865,13 +865,21 @@ pub fn parse_pnp_spots(text: &str) -> Vec<ParkSpot> {
     let raw: Vec<Raw> = serde_json::from_str(text).unwrap_or_default();
     raw.into_iter()
         .filter_map(|r| {
-            let reference = rules::park_ref(&r.reference)?;
+            // A park, or a summit: ParksnPeaks spots VK's SOTA summits too (VK2/HU-001), as SOTA's own spots
+            // aren't read until SOTA has approved QSOXchange.
+            let (reference, program) = match rules::park_ref(&r.reference) {
+                Some(p) => {
+                    let program = rules::park_program(&p);
+                    (p, program)
+                }
+                None => (rules::summit_ref(&r.reference)?, "SOTA"),
+            };
             // "Heathcote National Park [VKFF-0232] {QF55lv}": the name alone.
             let name = r.name.split(['[', '{']).next().unwrap_or_default().trim().to_string();
             Some(ParkSpot {
                 activator: r.activator.trim().to_ascii_uppercase(),
                 // ParksnPeaks spots AUSParks parks (AUS-0133) as well as WWFF ones: each by its own program.
-                program: rules::park_program(&reference).into(),
+                program: program.into(),
                 reference,
                 park_name: name,
                 freq_khz: r.frequency.trim().parse().ok().filter(|f: &f64| *f > 0.0)?,
@@ -1328,6 +1336,10 @@ mod tests {
         // An AUSParks park spotted there is AUSParks', not POTA's.
         let aus = r#"[{"referenced_time":"2026-12-11T23:49:50Z","name":"Aranda Bushland Nature Reserve [AUS-0133]","reference":"AUS-0133","frequency":"7144.0","mode":"SSB","activator":"VK1AO"}]"#;
         assert_eq!(parse_pnp_spots(aus)[0].program, "AUSPARKS");
+        // A summit spotted there is SOTA's.
+        let summit = r#"[{"referenced_time":"2026-12-11T23:49:50Z","name":"Mount Canobolas [VK2/CW-001] {QF46}","reference":"vk2/cw-001","frequency":"7090","mode":"SSB","activator":"VK2XYZ"}]"#;
+        let s = parse_pnp_spots(summit);
+        assert_eq!((s[0].program.as_str(), s[0].reference.as_str(), s[0].park_name.as_str()), ("SOTA", "VK2/CW-001", "Mount Canobolas"));
     }
 
     #[test]

@@ -11,6 +11,11 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ### Added
 
+- **Chat on a phone:** a Chat tab beside Spots and Map, with the same rooms, private messages and callsign key as
+  on a computer. It stays connected on the other tabs: a count of new messages shows on the tab, and a notification
+  comes with QSOXchange in the background (when notifications are allowed). Chat is turned on in Settings › Chat.
+- **Summit spots:** ParksnPeaks' spots of SOTA summits (VK2/CW-001) are listed with the parks' spots, as SOTA; they
+  used to be left out. SOTA's own spots (SOTAwatch) wait, as its summit list does, for SOTA's approval.
 - **Protect the station when a storm comes** (on a computer: Settings › Weather alerts › Protect the station).
   - **The antennas:** a 4O3A Antenna Genius (the 8x2) switches radio A, B or both to no antenna, or to a spare port
     with nothing on it. It's never done while a radio is transmitting: QSOXchange waits up to 20 seconds for it to
@@ -36,6 +41,16 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
     it has cleared. The buttons have an antenna and a power sign.
   - **Putting things back** is always done by hand, on the warning or in Settings; nothing switches back on by
     itself. Settings also has Read antennas, Test, and buttons to do each one now.
+
+### Changed
+
+- **An activation's spots:** a park or summit log's Spots tab (on a phone) shows the activation spots, starting with
+  its own program (POTA, or SOTA), and an everyday log's the DX cluster. It's chosen again for each log: an
+  activation started from an everyday log used to stay on the DX cluster. On a computer, the park spots panel starts
+  with the log's program too.
+- **The chat server's address is now `wss://chat.vk2yi.com/ws`,** on the usual HTTPS port, which hotel and field
+  networks let through. Settings on the old one (`:23755`, which still answers) move across by themselves, with the
+  key the server gave your callsign.
 
 ## [26.12.48] - 2026-12-30
 

@@ -6,6 +6,7 @@
   import MySpots from "./MySpots.svelte";
   import { MySpots as MySpotsWatch } from "$lib/myspots.svelte";
   import ClusterPanel from "./ClusterPanel.svelte";
+  import ChatPanel from "./ChatPanel.svelte";
   import { spotMode } from "$lib/bandplan";
   import PlaceMap from "./PlaceMap.svelte";
   import { SOTA_DATA_ALLOWED } from "$lib/sota";
@@ -17,6 +18,7 @@
     errorText,
     qsoOf,
     type CheckResult,
+    type ChatConfig,
     type ClusterStatus,
     type LogView,
     type ParkSpot,
@@ -68,6 +70,8 @@
     onsave,
     clusterSpots = [],
     clusterStatus = null,
+    chat = null,
+    stationCall = "",
   }: {
     view: LogView;
     radioKhz?: number | null;
@@ -93,6 +97,9 @@
     /** The DX cluster's spots (as filtered in its settings) and its connection, for an everyday log's Spots tab. */
     clusterSpots?: Spot[];
     clusterStatus?: ClusterStatus | null;
+    /** The chat (Settings › Chat), for the Chat tab, and the callsign it chats as. */
+    chat?: ChatConfig | null;
+    stationCall?: string;
   } = $props();
 
   const pota = $derived(view.contest.number_rules === "pota");
@@ -830,6 +837,11 @@
   /** Which spots the Spots tab shows: the DX cluster's, or the parks' (POTA and ParksnPeaks). An activation starts on
    * the parks (park-to-park), an everyday log on the cluster: it showed only parks, which isn't DX. */
   let spotsFrom = $state<"cluster" | "parks">(untrack(() => (activation ? "parks" : "cluster")));
+  // Another log opened: an activation's spots (parks, summits) or an everyday log's (the DX cluster) again. It was
+  // chosen only once, so an activation started from an everyday log stayed on the cluster.
+  $effect(() => {
+    spotsFrom = activation ? "parks" : "cluster";
+  });
 
   /** A DX cluster spot tapped: its call, band, frequency and mode on the entry, and the radio there. */
   function workDx(s: Spot) {
@@ -902,8 +914,11 @@
   });
 
   /** On a phone, one pane at a time; on a tablet, the log and the side pane (activation or spots) together. */
-  let tab = $state<"log" | "activation" | "spots" | "map">("log");
-  const side = $derived(tab === "spots" ? "spots" : tab === "map" ? "map" : "activation");
+  let tab = $state<"log" | "activation" | "spots" | "map" | "chat">("log");
+  const side = $derived(tab === "spots" ? "spots" : tab === "map" ? "map" : tab === "chat" ? "chat" : "activation");
+  /** Chat messages from others that came in while the Chat tab wasn't showing, for its badge. */
+  let chatMissed = $state(0);
+  const chatOn = $derived(!!chat?.enabled && !!chat.server.trim() && !!stationCall.trim());
   // Back from another tab (the map zoomed in, the spots) comes back to the log, rather than leaving the app.
   $effect(() => {
     if (tab === "log") return;
@@ -1216,11 +1231,12 @@
       </form>
     </section>
 
-    <section class="side" aria-label={side === "spots" ? "Spots" : side === "map" ? "Map" : "Activation"}>
+    <section class="side" class:chatting={side === "chat"} aria-label={side === "spots" ? "Spots" : side === "map" ? "Map" : side === "chat" ? "Chat" : "Activation"}>
       <div class="seg">
         <button class:on={side === "activation"} onclick={() => (tab = "activation")}>Activation</button>
         <button class:on={side === "spots"} onclick={() => (tab = "spots")}>Spots</button>
         <button class:on={side === "map"} onclick={() => (tab = "map")}>Map</button>
+        <button class:on={side === "chat"} onclick={() => (tab = "chat")}>Chat{#if chatMissed}<i class="badge">{chatMissed}</i>{/if}</button>
       </div>
       <div class="sidebody">
         {#if side === "map"}
@@ -1240,7 +1256,7 @@
         {:else if side === "spots"}
           <div class="spotsfrom" role="radiogroup" aria-label="Which spots">
             <button role="radio" aria-checked={spotsFrom === "cluster"} class:on={spotsFrom === "cluster"} onclick={() => (spotsFrom = "cluster")}>DX cluster</button>
-            <button role="radio" aria-checked={spotsFrom === "parks"} class:on={spotsFrom === "parks"} onclick={() => (spotsFrom = "parks")}>Parks</button>
+            <button role="radio" aria-checked={spotsFrom === "parks"} class:on={spotsFrom === "parks"} onclick={() => (spotsFrom = "parks")}>{sota ? "Summits & parks" : "Parks"}</button>
           </div>
           {#if spotsFrom === "cluster"}
             {#if clusterStatus}
@@ -1259,7 +1275,16 @@
               <p class="muted pad">The DX cluster isn't set up: ⚙ › DX cluster.</p>
             {/if}
           {:else}
-            <ParkSpots {band} worked={(r) => parksWorked.has(r)} onwork={workSpot} />
+            <ParkSpots {band} worked={(r) => parksWorked.has(r)} onwork={workSpot} prefer={sota ? "SOTA" : pota ? "POTA" : undefined} />
+          {/if}
+        {:else if side === "chat"}
+          {#if !chatOn}
+            <div class="pad">
+              <p class="muted">
+                {!stationCall.trim() ? "Set your callsign in the log's setup for chat." : "Chat is off. Turn it on in Settings › Chat to talk with other QSOXchange stations."}
+              </p>
+              <button onclick={onsettings}>Settings</button>
+            </div>
           {/if}
         {:else if pota}
           <MySpots spots={mySpots} call={view.setup.station.callsign} error={heard.error} loaded={heard.loaded} {now} />
@@ -1268,6 +1293,12 @@
           <SummitPanel {view} />
         {:else}
           <p class="muted pad">This log isn't a park or summit activation: start one with ＋.</p>
+        {/if}
+        <!-- Always there while chat is on, so it stays connected (and notifies) with another tab showing. -->
+        {#if chatOn && chat}
+          <div class="chatpane" class:gone={side !== "chat"}>
+            <ChatPanel config={chat} call={stationCall} onmissed={(n) => (chatMissed = n)} />
+          </div>
         {/if}
         {#if side === "activation"}
           {#if todos.length}
@@ -1368,6 +1399,9 @@
     <button class:on={tab === "activation"} onclick={() => (tab = "activation")}>{activation ? "Activation" : "Info"}</button>
     <button class:on={tab === "spots"} onclick={() => (tab = "spots")}>Spots</button>
     <button class:on={tab === "map"} onclick={() => (tab = "map")}>Map</button>
+    <button class:on={tab === "chat"} onclick={() => (tab = "chat")} aria-label={chatMissed ? `Chat, ${chatMissed} new` : "Chat"}
+      >Chat{#if chatMissed}<i class="badge">{chatMissed}</i>{/if}</button
+    >
   </nav>
 </div>
 
@@ -2229,6 +2263,46 @@
     font-size: 0.95rem;
     font-weight: 600;
     border-top: 3px solid transparent;
+  }
+  /* Chat: the pane doesn't scroll as a whole; the messages do, with the box to write in kept at the foot. */
+  .side.chatting {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .side.chatting .sidebody {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  /* Chat: the panel fills the pane, and is kept (connected) but not shown on the other tabs. */
+  .chatpane {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+  }
+  .chatpane.gone {
+    display: none;
+  }
+  .chatpane > :global(section) {
+    flex: 1;
+    border-radius: 0;
+  }
+  .badge {
+    display: inline-block;
+    min-width: 1.3em;
+    margin-left: 5px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--bad);
+    color: #fff;
+    font-size: 0.72rem;
+    font-style: normal;
+    line-height: 1.35;
+    vertical-align: 1px;
   }
   .tabs button.on,
   .seg button.on {

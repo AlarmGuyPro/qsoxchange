@@ -15,6 +15,7 @@
     oncall,
     onpopout,
     hidden = false,
+    onmissed,
   }: {
     config: ChatConfig;
     /** The station's callsign, which it chats as. */
@@ -25,6 +26,8 @@
     onpopout?: () => void;
     /** Hidden from the side column: still connected, so it stays online, but quiet. */
     hidden?: boolean;
+    /** How many messages from others came in while it was out of sight (a phone's other tab): 0 once it's seen. */
+    onmissed?: (count: number) => void;
   } = $props();
 
   /** A room: the chat's own, or one a station made (open, or locked to its members). */
@@ -332,6 +335,12 @@
     watch.observe(panel);
     return () => watch.disconnect();
   });
+  /** Messages from others since it was last in sight, for a badge where it's tucked away. */
+  let missed = $state(0);
+  $effect(() => {
+    if (inSight) missed = 0;
+  });
+  $effect(() => onmissed?.(missed));
   /** One notification, and one ping, at a time for a burst of messages. */
   const NOTIFY_GAP_MS = 3000;
   let notifiedAt = 0;
@@ -550,6 +559,7 @@
           const key = keyOf(msg);
           if (key !== room) unread[key] = (unread[key] ?? 0) + 1;
           else scrollDown();
+          if (!inSight && msg.call.toUpperCase() !== me.toUpperCase()) missed += 1;
           notifyOf(msg);
         } else if (m.type === "stations") {
           stations = m.stations as StationView[];
