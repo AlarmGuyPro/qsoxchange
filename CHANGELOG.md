@@ -59,6 +59,12 @@ merged into OpenVKCL before the fork, are OpenVKCL's.
 
 ### Fixed
 
+- **A call that isn't one is asked about on a computer too** (VK5IRJIBBERISH): it says so and is logged as it is
+  only when Enter is pressed again, as on a phone. With the keyer, the TU isn't sent for it before it's asked about.
+- **On a phone, a command that fails** (a band or frequency typed in the call box) says why and stays in the box to
+  correct: it went without a word.
+- **On a phone, several calls logged at once** (VK2ABC VK3DEF): if one fails part way, Undo is offered for those
+  logged and only the rest are left in the box, so trying again doesn't log the first ones twice.
 - **Cabrillo from an everyday or park log:** its modes were written as logged (SSB, FT8, RTTY), which log checkers
   turn down. They're written as Cabrillo has them now: PH, DG, RY and CW. A contest log's were already.
 - **ADIF from loggers that count characters:** a field's length is counted in bytes by QSOXchange and most loggers,

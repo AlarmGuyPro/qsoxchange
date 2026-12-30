@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { looksLikeCall } from "$lib/fieldcmd";
   import { tick, untrack } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { namedMode, spotMode } from "$lib/bandplan";
@@ -690,8 +691,21 @@
     untrack(() => callInput?.focus());
   }
 
+  /** A call that doesn't look like one (VK5IRJIBBERISH): asked about once, as on a phone, then logged as it is if
+   * Enter is pressed again (a special one). */
+  let oddAsked = "";
+  function oddCall(): boolean {
+    const c = call.trim().toUpperCase();
+    if (looksLikeCall(c) || oddAsked === c) return false;
+    oddAsked = c;
+    error = `${c} doesn't look like a call. Check it, or press Enter again to log it as it is.`;
+    callInput?.focus();
+    return true;
+  }
+
   async function submit() {
     if (busy || !call.trim()) return;
+    if (oddCall()) return;
     if (rstProblem) {
       (sentProblem ? rstSentInput : rstInput)?.focus();
       return;
@@ -786,6 +800,8 @@
   async function esmEnter() {
     const a = esmNext;
     if (!a || !keyerBar) return submit();
+    // Not the TU for a call that's about to be asked about.
+    if (a.log && oddCall()) return;
     await keyerBar.sendKeys(a.set, a.keys, a.callFirst);
     if (a.sendsExch && callKey) {
       exchSent = true;
@@ -807,7 +823,7 @@
 
   /** ' : the TU (F3, with a corrected call first) and log, as in N1MM+. */
   async function tuAndLog() {
-    if (!callKey) return;
+    if (!callKey || oddCall()) return;
     if (keyerBar && keySet) await keyerBar.sendKeys(keySet, [2], exchSent && !!sentCall && sentCall !== callKey);
     await submit();
   }

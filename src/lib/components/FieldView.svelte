@@ -745,9 +745,12 @@
       busy = true;
       try {
         await apply(cmds);
+        call = "";
+      } catch (err) {
+        // Said, and left in the box to correct: it used to go without a word.
+        error = errorText(err);
       } finally {
         busy = false;
-        call = "";
         callInput?.focus();
       }
       return;
@@ -756,23 +759,36 @@
     if (several) {
       busy = true;
       error = "";
-      try {
-        const before = new Set(view.qsos.map((q) => q.id));
-        // Each its own contact, at the same time, band, mode and reports.
-        const base = { ...input(), name: "", rcvd_locator: "" };
-        for (const one of several) await onlog({ ...base, call: one });
+      const before = new Set(view.qsos.map((q) => q.id));
+      /** Those logged, so one failing part way still leaves Undo for the rest (and trying again doesn't log them twice). */
+      const logged: string[] = [];
+      const offerUndo = async () => {
         await tick();
         const added = view.qsos.filter((q) => !before.has(q.id)).map((q) => q.id);
         clearTimeout(undoTimer);
-        undo = added.length ? { ids: added, call: several.join(", ") } : null;
+        undo = added.length ? { ids: added, call: logged.join(", ") } : null;
         undoTimer = setTimeout(() => (undo = null), 8000);
+      };
+      try {
+        // Each its own contact, at the same time, band, mode and reports.
+        const base = { ...input(), name: "", rcvd_locator: "" };
+        for (const one of several) {
+          await onlog({ ...base, call: one });
+          logged.push(one);
+        }
+        await offerUndo();
         call = theirRef = sentRst = rcvdRst = name = comment = "";
         nextTime = null;
         p2p = more = false;
         check = null;
         callInput?.focus();
       } catch (err) {
-        error = errorText(err);
+        if (logged.length) {
+          await offerUndo();
+          // Only those not yet logged are left to try again.
+          call = several.filter((x) => !logged.includes(x)).join(" ");
+          error = `${logged.join(", ")} logged; ${several.find((x) => !logged.includes(x))}: ${errorText(err)}`;
+        } else error = errorText(err);
       } finally {
         busy = false;
       }
