@@ -5,6 +5,7 @@
 
 import { api } from "$lib/api";
 import { stormText, type StormKind } from "$lib/stormtext";
+import { LIGHTNING_ALLOWED, strikeText } from "$lib/lightning";
 
 export type StormPrefs = {
   /** Watching at all. */
@@ -16,10 +17,13 @@ export type StormPrefs = {
   gustKmh: number;
   /** How far ahead to warn, in hours (1 to 6). */
   hours: number;
+  /** Lightning detected within `lightningKm` (once Blitzortung agrees: LIGHTNING_ALLOWED). */
+  lightning: boolean;
+  lightningKm: number;
 };
 
 const KEY = "qsoxchange.stormwatch";
-export const STORM_DEFAULTS: StormPrefs = { on: true, storms: true, gusts: true, gustKmh: 60, hours: 2 };
+export const STORM_DEFAULTS: StormPrefs = { on: true, storms: true, gusts: true, gustKmh: 60, hours: 2, lightning: true, lightningKm: 30 };
 /** How often it looks, while QSOXchange is open. */
 export const STORM_EVERY_MS = 15 * 60_000;
 
@@ -41,7 +45,7 @@ export function saveStormPrefs() {
   }
 }
 
-export type StormAlert = { kind: StormKind; at: number; text: string };
+export type StormAlert = { kind: StormKind | "strike"; at: number; text: string };
 
 /** What the watch last found and said, for the banner and Settings. */
 export const storm = $state<{ alerts: StormAlert[]; checked: number | null; where: string; error: string }>({
@@ -80,5 +84,31 @@ export async function checkStorms(lat: number, lon: number, where: string): Prom
   } catch (e) {
     storm.error = String(e);
     return [];
+  }
+}
+
+const strikeState = { lastKm: Infinity, lastAt: 0 };
+
+/** Look for lightning within the set distance of `lat`, `lon`. A warning (to notify) the first time it's seen, and
+ * again when it's come 5 km or more nearer, or after a lull of half an hour. */
+export async function checkLightning(lat: number, lon: number): Promise<StormAlert | null> {
+  if (!LIGHTNING_ALLOWED || !stormPrefs.on || !stormPrefs.lightning) return null;
+  try {
+    const n = await api.lightningNear(lat, lon, stormPrefs.lightningKm);
+    const now = Date.now();
+    if (!n) {
+      storm.alerts = storm.alerts.filter((a) => a.kind !== "strike");
+      if (now - strikeState.lastAt > 30 * 60_000) strikeState.lastKm = Infinity;
+      return null;
+    }
+    const alert: StormAlert = { kind: "strike", at: now - n.minutes_ago * 60_000, text: strikeText(n) };
+    storm.alerts = [alert, ...storm.alerts.filter((a) => a.kind !== "strike")];
+    const fresh = n.km <= strikeState.lastKm - 5;
+    strikeState.lastAt = now;
+    if (fresh) strikeState.lastKm = n.km;
+    return fresh ? alert : null;
+  } catch (e) {
+    storm.error = String(e);
+    return null;
   }
 }

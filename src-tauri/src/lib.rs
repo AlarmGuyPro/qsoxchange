@@ -54,6 +54,7 @@ mod weather;
 mod settings;
 mod settings_backup;
 mod store;
+mod strikes;
 mod summits;
 mod tts;
 mod wsjtx;
@@ -280,6 +281,7 @@ pub fn run() {
             commands::my_spots,
             commands::weather_at,
             commands::weather_watch,
+            commands::lightning_near,
             commands::park_twins,
             commands::map_at,
             commands::area_map,

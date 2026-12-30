@@ -1,14 +1,14 @@
 name: CI
 
 # Minutes are billed on a private repository, so this skips what can't have changed:
-# notes and the chat server don't touch the app, "Release x.y.z" commits only change the
+# notes, the chat server and the lightning relay don't touch the app, "Release x.y.z" commits only change the
 # version (the commit before them was already tested), and a newer push cancels an older run.
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**", "chat-server/**"]
+    paths-ignore: ["**.md", "docs/**", "chat-server/**", "lightning-relay/**"]
   pull_request:
-    paths-ignore: ["**.md", "docs/**", "chat-server/**"]
+    paths-ignore: ["**.md", "docs/**", "chat-server/**", "lightning-relay/**"]
 
 concurrency:
   group: ci-${{ github.ref }}

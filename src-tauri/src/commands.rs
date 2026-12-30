@@ -2898,6 +2898,12 @@ pub async fn my_spots(call: String, references: Vec<String>) -> CmdResult<Vec<cr
     Ok(crate::parks::spots_of(&call, &references).await?)
 }
 
+/// Lightning detected within `radius_km` of a position in the last 15 minutes (switched off until Blitzortung agrees).
+#[tauri::command]
+pub async fn lightning_near(latitude: f64, longitude: f64, radius_km: f64) -> CmdResult<Option<crate::strikes::Near>> {
+    crate::strikes::near(latitude, longitude, radius_km).await
+}
+
 /// The storm watch at a position: a thunderstorm, or a gust of `gust_kmh` or more, in the next `hours`.
 #[tauri::command]
 pub async fn weather_watch(latitude: f64, longitude: f64, hours: u32, gust_kmh: f64) -> CmdResult<crate::weather::Watch> {

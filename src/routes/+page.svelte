@@ -90,7 +90,8 @@
   import ScorePanel, { PANEL_TITLES, TILE_ORDER_KEY, type PanelId } from "$lib/components/ScorePanel.svelte";
   import { bandOfKhz } from "$lib/bands";
   import { parkProgram, parkRefs } from "$lib/exchange";
-  import { checkStorms, storm, stormPrefs, STORM_EVERY_MS, type StormAlert } from "$lib/stormwatch.svelte";
+  import { checkLightning, checkStorms, storm, stormPrefs, STORM_EVERY_MS, type StormAlert } from "$lib/stormwatch.svelte";
+  import { LIGHTNING_ALLOWED, LIGHTNING_EVERY_MS } from "$lib/lightning";
   import { locate } from "$lib/location";
   import { parkData } from "$lib/parks.svelte";
   import { hiddenKey, setViewMode, viewForLog, viewMode, VIEW_MODES } from "$lib/viewmode.svelte";
@@ -573,6 +574,22 @@
     getCurrentWindow().requestUserAttention(UserAttentionType.Critical).catch(() => {});
     try {
       if (await mayNotify()) for (const a of fresh) sendNotification({ title: a.kind === "storm" ? "Storm watch" : "Wind watch", body: a.text });
+    } catch {
+      // No notifications here: the banner still shows.
+    }
+  }
+  /** Lightning detected near you (once Blitzortung agrees: LIGHTNING_ALLOWED): a warning when it's first seen, and
+   * again as it comes nearer. */
+  async function watchLightning() {
+    if (!LIGHTNING_ALLOWED || !stormPrefs.on || !stormPrefs.lightning) return;
+    const pos = await stormPosition();
+    if (!pos) return;
+    const alert = await checkLightning(pos.lat, pos.lon);
+    if (!alert) return;
+    stormShown = alert;
+    getCurrentWindow().requestUserAttention(UserAttentionType.Critical).catch(() => {});
+    try {
+      if (await mayNotify()) sendNotification({ title: "Lightning near you", body: alert.text });
     } catch {
       // No notifications here: the banner still shows.
     }
@@ -1103,6 +1120,8 @@
       // The storm watch: soon after starting, and every 15 minutes.
       setTimeout(() => void watchStorms(), 12_000);
       setInterval(() => void watchStorms(), STORM_EVERY_MS);
+      // Lightning detected near you, more often: once Blitzortung has agreed.
+      if (LIGHTNING_ALLOWED) setInterval(() => void watchLightning(), LIGHTNING_EVERY_MS);
     })();
     return () => {
       unlisten.then((f) => f());
@@ -3653,9 +3672,9 @@
 {#if stormShown}
   <div class="spotted-alert storm" class:up={fieldView} role="alert">
     <div class="sbody">
-      <span class="you">{stormShown.kind === "storm" ? "STORM WATCH" : "WIND WATCH"}</span>
+      <span class="you">{stormShown.kind === "strike" ? "LIGHTNING" : stormShown.kind === "storm" ? "STORM WATCH" : "WIND WATCH"}</span>
       <span>{stormShown.text}</span>
-      <span class="muted">From the forecast for {storm.where}: Settings › Weather alerts</span>
+      <span class="muted">{stormShown.kind === "strike" ? "Lightning data: Blitzortung.org and its contributors (CC BY-SA 4.0)" : `From the forecast for ${storm.where}`}: Settings › Weather alerts</span>
     </div>
     <button class="sclose" onclick={() => (stormShown = null)} aria-label="Dismiss">✕</button>
   </div>

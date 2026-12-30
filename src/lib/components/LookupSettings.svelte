@@ -62,6 +62,7 @@
 <script lang="ts">
   import { autoFetch, setAutoFetch } from "$lib/autofetch.svelte";
   import { saveStormPrefs, storm, stormPrefs } from "$lib/stormwatch.svelte";
+  import { LIGHTNING_ALLOWED } from "$lib/lightning";
   import { onMount } from "svelte";
   import { ping } from "$lib/ping";
   import { FILTER_BANDS, FILTER_MODES, HF_BANDS, MICROWAVE_ID } from "$lib/spotfilter";
@@ -1211,6 +1212,15 @@
       </label>
       <label class="port"><input type="number" bind:value={stormPrefs.gustKmh} onchange={saveStormPrefs} min="20" max="200" step="5" disabled={!stormPrefs.on || !stormPrefs.gusts} /> km/h or more</label>
     </div>
+    {#if LIGHTNING_ALLOWED}
+      <div class="row">
+        <label class="check">
+          <input type="checkbox" bind:checked={stormPrefs.lightning} onchange={saveStormPrefs} disabled={!stormPrefs.on} />
+          Lightning detected within
+        </label>
+        <label class="port"><input type="number" bind:value={stormPrefs.lightningKm} onchange={saveStormPrefs} min="5" max="100" step="5" disabled={!stormPrefs.on || !stormPrefs.lightning} /> km</label>
+      </div>
+    {/if}
     <label>
       Warn this far ahead
       <select bind:value={stormPrefs.hours} onchange={saveStormPrefs} disabled={!stormPrefs.on}>
@@ -1233,7 +1243,7 @@
       in 15-minute steps, and warns before a thunderstorm (with hail, it says so) or a gust over your limit arrives: a
       notification, and a banner in the window. Each warning comes once, and again when it's half an hour away. It's
       Open-Meteo's forecast, not lightning detected near you, so take it as a heads-up, and disconnect the antenna when
-      storms are near. {isMobile ? "On a phone, allow notifications (Settings › DX cluster) for the warning to show with QSOXchange in the background." : ""}
+      storms are near.{LIGHTNING_ALLOWED ? " Lightning detected near you is looked at every 3 minutes, from Blitzortung.org's volunteer network (its data under CC BY-SA 4.0): a warning when it's first within the distance, and again as it comes nearer." : ""} {isMobile ? "On a phone, allow notifications (Settings › DX cluster) for the warning to show with QSOXchange in the background." : ""}
       Kept on this {isMobile ? "phone" : "computer"}.
     </p>
     {/if}

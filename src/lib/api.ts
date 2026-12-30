@@ -1688,6 +1688,9 @@ export const api = {
   /** The weather at a position, in a line. */
   /** The storm watch at a position: the first thunderstorm, and the first gust of `gustKmh` or more, in the next
    * `hours` (times in Unix seconds; a storm's value its WMO code, a gust's its km/h). */
+  /** Lightning detected near a position in the last 15 minutes (off until Blitzortung agrees: an error then). */
+  lightningNear: (latitude: number, longitude: number, radiusKm: number) =>
+    invoke<import("$lib/lightning").Near | null>("lightning_near", { latitude, longitude, radiusKm }),
   weatherWatch: (latitude: number, longitude: number, hours: number, gustKmh: number) =>
     invoke<{ storm: { at: number; value: number } | null; gust: { at: number; value: number } | null }>("weather_watch", { latitude, longitude, hours, gustKmh }),
   weatherAt: (latitude: number, longitude: number) => invoke<string>("weather_at", { latitude, longitude }),
